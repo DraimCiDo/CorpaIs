@@ -20,6 +20,7 @@ mod power;
 mod record;
 mod settings;
 mod sound;
+mod steam;
 mod system;
 mod update;
 mod voice;

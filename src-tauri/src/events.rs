@@ -7,18 +7,20 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Globalization::LCIDToLocaleName;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
-use crate::{audio, system};
+use crate::settings::Current;
+use crate::{audio, steam, system};
 
 const CONSENT: &str =
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
-const LOW_BATTERY: u8 = 20;
 
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct Indicators {
@@ -27,6 +29,10 @@ pub struct Indicators {
     muted: bool,
     layout: String,
     caps: bool,
+    /// Номер или имя виртуального стола, если столов больше одного.
+    desktop: String,
+    /// Имя сетевого адаптера включённого VPN.
+    vpn: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -80,6 +86,119 @@ fn caps() -> bool {
     }
 }
 
+fn desktop() -> String {
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
+    let read = || -> Option<String> {
+        let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey(KEY).ok()?;
+        let all = key.get_raw_value("VirtualDesktopIDs").ok()?.bytes;
+        let current = key.get_raw_value("CurrentVirtualDesktop").ok()?.bytes;
+        if all.len() / 16 < 2 || current.len() < 16 {
+            return None;
+        }
+        let index = all.chunks(16).position(|id| id == &current[..])?;
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02X}")).collect::<String>();
+        let guid = format!(
+            "{{{:08X}-{:04X}-{:04X}-{}-{}}}",
+            u32::from_le_bytes(current[0..4].try_into().ok()?),
+            u16::from_le_bytes(current[4..6].try_into().ok()?),
+            u16::from_le_bytes(current[6..8].try_into().ok()?),
+            hex(&current[8..10]),
+            hex(&current[10..16]),
+        );
+        let name = key
+            .open_subkey(format!(r"Desktops\{guid}"))
+            .and_then(|k| k.get_value::<String, _>("Name"))
+            .unwrap_or_default();
+        Some(if name.is_empty() { (index + 1).to_string() } else { name })
+    };
+    read().unwrap_or_default()
+}
+
+/// Включённый VPN узнаётся по виду сетевого адаптера.
+fn vpn() -> String {
+    unsafe {
+        let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        if GetIfTable2(&mut table).is_err() {
+            return String::new();
+        }
+        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+        let text = |raw: &[u16]| {
+            let end = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+            String::from_utf16_lossy(&raw[..end])
+        };
+        let found = rows
+            .iter()
+            .filter(|row| row.OperStatus == IfOperStatusUp)
+            .find_map(|row| {
+                is_vpn(row.Type, &text(&row.Description)).then(|| text(&row.Alias))
+            });
+        FreeMibTable(table as *const _);
+        found.unwrap_or_default()
+    }
+}
+
+fn is_vpn(kind: u32, description: &str) -> bool {
+    let name = description.to_lowercase();
+    // Служебные фильтры повторяют адаптеры и не считаются.
+    if name.contains("filter") || name.contains("teredo") || name.contains("isatap") {
+        return false;
+    }
+    // 23 — PPP: так выглядят подключения самой Windows.
+    kind == 23
+        || ["wintun", "wireguard", "tap-windows", "openvpn", "vpn", "warp", "sing-tun"]
+            .iter()
+            .any(|mark| name.contains(mark))
+}
+
+/// Совпадение с маской, где «*» — любые знаки, «?» — один.
+fn matches_mask(name: &str, mask: &str) -> bool {
+    let name: Vec<char> = name.to_lowercase().chars().collect();
+    let mask: Vec<char> = mask.trim().to_lowercase().chars().collect();
+    let (mut n, mut m, mut star, mut resume) = (0, 0, None, 0);
+    while n < name.len() {
+        if m < mask.len() && (mask[m] == '?' || mask[m] == name[n]) {
+            n += 1;
+            m += 1;
+        } else if m < mask.len() && mask[m] == '*' {
+            star = Some(m);
+            resume = n;
+            m += 1;
+        } else if let Some(s) = star {
+            m = s + 1;
+            resume += 1;
+            n = resume;
+        } else {
+            return false;
+        }
+    }
+    mask[m..].iter().all(|&c| c == '*')
+}
+
+fn watch_steam(app: &AppHandle, last: &mut HashMap<String, steam::Update>) {
+    let now: HashMap<String, steam::Update> = steam::updates()
+        .into_iter()
+        .map(|u| (u.id.clone(), u))
+        .collect();
+    let mut active = None;
+    for (id, update) in &now {
+        let Some(before) = last.get(id) else { continue };
+        if update.done > before.done {
+            if update.done >= update.total {
+                let _ = app.emit("steam-done", update.name.clone());
+            } else {
+                active = Some(Download {
+                    name: format!("{} · {} %", update.name, update.done * 100 / update.total),
+                    size: update.done,
+                    // Манифесты читаются раз в три секунды.
+                    speed: (update.done - before.done) / 3,
+                });
+            }
+        }
+    }
+    let _ = app.emit("steam", active);
+    *last = now;
+}
+
 fn current(app: &AppHandle) -> Indicators {
     Indicators {
         mic: in_use("microphone"),
@@ -87,6 +206,8 @@ fn current(app: &AppHandle) -> Indicators {
         muted: audio::microphone_muted(app),
         layout: layout(),
         caps: caps(),
+        desktop: desktop(),
+        vpn: vpn(),
     }
 }
 
@@ -197,15 +318,39 @@ pub fn watch(app: AppHandle) {
     });
 
     thread::spawn(move || {
-        let folder = downloads_folder();
+        let mut folder = downloads_folder();
         let mut downloads = Downloads::default();
         let mut downloading = false;
         let mut warned: HashSet<String> = HashSet::new();
-        let mut battery_check = Instant::now();
+        let mut battery_check: Option<Instant> = None;
+        let mut devices: Option<HashSet<String>> = None;
+        let mut steam: HashMap<String, steam::Update> = HashMap::new();
+        let mut ticks = 0u32;
         loop {
             thread::sleep(Duration::from_secs(1));
+            ticks += 1;
+            let (custom, masks, threshold) = app
+                .state::<Current>()
+                .0
+                .lock()
+                .map(|s| (s.download_folder.clone(), s.download_ignore.clone(), s.bt_threshold as u8))
+                .unwrap_or_default();
+            let wanted = if custom.is_empty() {
+                downloads_folder()
+            } else {
+                Some(PathBuf::from(custom))
+            };
+            if wanted != folder {
+                folder = wanted;
+                downloads = Downloads::default();
+            }
+            if ticks % 3 == 0 {
+                watch_steam(&app, &mut steam);
+            }
             if let Some(folder) = &folder {
-                let (active, finished) = downloads.update(&listing(folder));
+                let mut files = listing(folder);
+                files.retain(|name, _| !masks.iter().any(|mask| matches_mask(name, mask)));
+                let (active, finished) = downloads.update(&files);
                 if active.is_some() || downloading {
                     downloading = active.is_some();
                     let payload = active.map(|(name, size, speed)| Download { name, size, speed });
@@ -216,15 +361,26 @@ pub fn watch(app: AppHandle) {
                     let _ = app.emit("downloaded", Finished { name, size, path });
                 }
             }
-            if battery_check.elapsed() >= Duration::from_secs(180) {
-                battery_check = Instant::now();
-                for (name, level) in system::batteries() {
-                    if level <= LOW_BATTERY && warned.insert(name.clone()) {
-                        let _ = app.emit("low-battery", LowBattery { name, level });
-                    } else if level > LOW_BATTERY + 10 {
-                        warned.remove(&name);
+            if battery_check.is_none_or(|at| at.elapsed() >= Duration::from_secs(30)) {
+                battery_check = Some(Instant::now());
+                let levels = system::batteries();
+                let all: Vec<LowBattery> = levels
+                    .iter()
+                    .map(|(name, level)| LowBattery { name: name.clone(), level: *level })
+                    .collect();
+                let _ = app.emit("device-batteries", all.clone());
+                for device in &all {
+                    // Появилось после запуска — значит только что подключили.
+                    if devices.as_ref().is_some_and(|known| !known.contains(&device.name)) {
+                        let _ = app.emit("device-connected", device.clone());
+                    }
+                    if device.level <= threshold && warned.insert(device.name.clone()) {
+                        let _ = app.emit("low-battery", device.clone());
+                    } else if device.level > threshold.saturating_add(10) {
+                        warned.remove(&device.name);
                     }
                 }
+                devices = Some(levels.into_iter().map(|(name, _)| name).collect());
             }
         }
     });
@@ -247,6 +403,17 @@ mod tests {
         assert_eq!(active, Some(("x.crdownload".into(), 30, 20)));
         let (active, done) = d.update(&folder(&[("old.zip", 5), ("film.mp4", 40)]));
         assert_eq!((active, done), (None, vec![("film.mp4".into(), 40)]));
+    }
+
+    #[test]
+    fn masks_and_vpn_adapters() {
+        assert!(matches_mask("Setup-1.2.EXE", "setup-*.exe"));
+        assert!(matches_mask("a.crdownload", "*.crdownload"));
+        assert!(!matches_mask("a.crdownload.zip", "*.crdownload"));
+        assert!(is_vpn(53, "WireGuard Tunnel"));
+        assert!(is_vpn(23, "My connection"));
+        assert!(!is_vpn(6, "Realtek Gaming GbE Family Controller"));
+        assert!(!is_vpn(53, "Wintun Userspace Tunnel-WFP Filter"));
     }
 
     #[test]

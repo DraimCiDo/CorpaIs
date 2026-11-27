@@ -15,6 +15,7 @@ import {
   Sparkles,
   Volume2,
   X,
+  Zap,
 } from "lucide-react";
 import { AiConfig, Devices, UpdateStatus, call } from "./bridge";
 import { ISLAND_COLORS } from "./behavior";
@@ -576,6 +577,92 @@ function Agents({ onError }: PageProps) {
   );
 }
 
+const METERS: [string, string][] = [["cpu", "Процессор"], ["memory", "Память"], ["gpu", "Видеокарта"], ["net", "Сеть"]];
+
+/** Строки списка из текстового поля: сохраняются, когда поле покидают. */
+function Lines({ label, value, placeholder, change }: { label: string; value: string[]; placeholder: string; change: (lines: string[]) => void }) {
+  const [text, setText] = useState(value.join("\n"));
+  useEffect(() => setText(value.join("\n")), [value.join("\n")]);
+  return (
+    <div className="form-box programs">
+      <textarea aria-label={label} placeholder={placeholder} value={text} spellCheck={false} onChange={(e) => setText(e.target.value)} onBlur={() => change(text.split("\n").map((l) => l.trim()).filter(Boolean))} />
+    </div>
+  );
+}
+
+type Flag = "evVolume" | "evPrivacy" | "evDownloads" | "evSteam" | "evLayout" | "evCaps" | "evVpn" | "vpnGeo" | "evAgents" | "layoutPill" | "desktopPill";
+
+function Events({ settings, save }: PageProps) {
+  const [folder, setFolder] = useState(settings.downloadFolder);
+  useEffect(() => setFolder(settings.downloadFolder), [settings.downloadFolder]);
+  const toggle = (title: string, key: Flag, note?: string) => (
+    <Switch title={title} note={note} on={settings[key]} change={(on) => save({ [key]: on })} />
+  );
+  return (
+    <>
+      <Card title="Карточки">
+        <Row title="Сколько держится карточка" note="Напоминания и таймер ждут ответа всегда">
+          <Choice value={settings.cardTime} options={[["short", "Короче"], ["normal", "Обычно"], ["long", "Дольше"]]} change={(cardTime) => save({ cardTime })} />
+        </Row>
+        {toggle("Громкость", "evVolume", "Полоска при изменении громкости")}
+        {toggle("Микрофон и камера", "evPrivacy", "Точки в острове, пока приложение слушает или снимает")}
+        {toggle("Смена раскладки", "evLayout")}
+        {toggle("Caps Lock", "evCaps")}
+        <Row title="Звук таймера и напоминаний">
+          <span className="links">
+            <select aria-label="Звук таймера" value={settings.timerSound} onChange={(e) => save({ timerSound: e.target.value as Settings["timerSound"] })}>
+              <option value="asterisk">Звонкий</option>
+              <option value="exclamation">Восклицание</option>
+              <option value="hand">Настойчивый</option>
+              <option value="none">Без звука</option>
+            </select>
+            <button className="plain" onClick={() => void call("beep", { sound: settings.timerSound })}>Прослушать</button>
+          </span>
+        </Row>
+      </Card>
+
+      <Card title="Загрузки">
+        {toggle("Загрузки", "evDownloads", "Ход загрузки и карточка с готовым файлом")}
+        <Row title="В свёрнутом острове">
+          <Choice value={settings.downloadStyle} options={[["pill", "Пилюлей"], ["icon", "Значком"]]} change={(downloadStyle) => save({ downloadStyle })} />
+        </Row>
+        <Row title="Не показывать эти файлы" note="Маски имён по одной на строку: *.torrent, setup-*.exe" />
+        <Lines label="Маски файлов" value={settings.downloadIgnore} placeholder="setup-*.exe" change={(downloadIgnore) => save({ downloadIgnore })} />
+        <Row title="Папка загрузок" note="Пусто — системная папка «Загрузки»" wide>
+          <input className="path" aria-label="Папка загрузок" value={folder} onChange={(e) => setFolder(e.target.value)} onBlur={() => save({ downloadFolder: folder.trim() })} />
+        </Row>
+        {toggle("Загрузки Steam", "evSteam", "Игры и обновления, которые качает Steam")}
+      </Card>
+
+      <Card title="Устройства и компьютер">
+        <Row title="Заряд Bluetooth-устройств" note="Только то, что устройство сообщает Windows">
+          <Choice value={settings.btMode} options={[["off", "Не показывать"], ["low", "Когда мало"], ["always", "Всегда"]]} change={(btMode) => save({ btMode })} />
+        </Row>
+        <Row title="Мало заряда — это">
+          <Slider label="Порог заряда" value={settings.btThreshold} min={5} max={50} unit="%" change={(btThreshold) => save({ btThreshold })} />
+        </Row>
+        <Row title="Нагрузка компьютера в острове" note="Ничего не выбрано — она и не измеряется" wide>
+          <span className="switch">
+            {METERS.map(([id, name]) => (
+              <button type="button" key={id} aria-pressed={settings.loadPill.includes(id)} onClick={() => save({ loadPill: settings.loadPill.includes(id) ? settings.loadPill.filter((m) => m !== id) : [...settings.loadPill, id] })}>
+                {name}
+              </button>
+            ))}
+          </span>
+        </Row>
+        {toggle("Раскладка в пилюле", "layoutPill")}
+        {toggle("Виртуальный стол в пилюле", "desktopPill", "Пока столов больше одного")}
+      </Card>
+
+      <Card title="Сеть и агенты">
+        {toggle("VPN", "evVpn", "Значок в острове и карточка о подключении")}
+        {toggle("Узнавать страну и IP", "vpnGeo", "Запрос к ipwho.is при подключении VPN")}
+        {toggle("Статус ИИ-агентов", "evAgents", "Само подключение — в разделе «ИИ-агенты»")}
+      </Card>
+    </>
+  );
+}
+
 type Release = { tag_name: string; body: string };
 
 function Updates({ settings, save, onError }: PageProps) {
@@ -658,6 +745,7 @@ const PAGES: Page[] = [
   { id: "voice", name: "Голос в текст", icon: Mic, body: Voice, group: 1, added: "0.8" },
   { id: "weather", name: "Погода", icon: CloudSun, body: WeatherPage, preview: true, group: 1, added: "0.8" },
   { id: "sound", name: "Звук", icon: Volume2, body: Sound, group: 1, added: "0.9" },
+  { id: "events", name: "Живые события", icon: Zap, body: Events, group: 1, added: "0.9" },
   { id: "agents", name: "ИИ-агенты", icon: Bot, body: Agents, group: 1 },
   { id: "modules", name: "Модули", icon: LayoutGrid, body: Modules, group: 1 },
   { id: "updates", name: "Обновления", icon: RefreshCw, body: Updates, group: 2 },

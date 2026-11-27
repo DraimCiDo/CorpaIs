@@ -1,8 +1,8 @@
 import { ReactNode, useEffect, useState } from "react";
-import { BatteryCharging, BatteryMedium, Bot, Download, Inbox, MicOff } from "lucide-react";
-import { Battery, Indicators, Track, call } from "./bridge";
+import { BatteryCharging, BatteryMedium, Bot, Download, Headphones, Inbox, MicOff } from "lucide-react";
+import { Battery, Indicators, Load, Track, call } from "./bridge";
 import { bytes } from "./format";
-import { AgentEvent, Downloading } from "./live";
+import { AgentEvent, DeviceBattery, Downloading } from "./live";
 import { countdown, timeLeft } from "./schedule";
 import { useStore } from "./store";
 import { scheduleStore, shelfStore } from "./stores";
@@ -22,10 +22,11 @@ type Props = {
   weather: Forecast | null;
   character: ReactNode;
   agent: AgentEvent | null;
+  devices: DeviceBattery[];
 };
 
 /** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
-export function Pill({ settings, track, indicators, download, weather, character, agent }: Props) {
+export function Pill({ settings, track, indicators, download, weather, character, agent, devices }: Props) {
   const [now, setNow] = useState(() => new Date());
   const [battery, setBattery] = useState<Battery | null>(null);
   const { timer } = useStore(scheduleStore);
@@ -40,6 +41,13 @@ export function Pill({ settings, track, indicators, download, weather, character
   const Icon = battery?.charging ? BatteryCharging : BatteryMedium;
 
   const music = track && settings.pillMusic !== "normal" ? track : null;
+  const [load, setLoad] = useState<Load | null>(null);
+  // Нагрузка измеряется, только если её просят показывать.
+  usePoll(async () => setLoad(await call("load_meter")), 2000, settings.loadPill.length > 0);
+  const meters: Record<string, [string, string]> = load
+    ? { cpu: ["ЦП", `${load.cpu}%`], memory: ["ОЗУ", `${load.memory}%`], gpu: ["ГП", load.gpu === null ? "—" : `${load.gpu}%`], net: ["↓", bytes(load.down)] }
+    : {};
+  const low = settings.btMode === "off" ? [] : devices.filter((d) => settings.btMode === "always" || d.level <= settings.btThreshold);
 
   return (
     <div className="pill">
@@ -63,7 +71,19 @@ export function Pill({ settings, track, indicators, download, weather, character
           <Inbox size={13} /> {files}
         </span>
       )}
-      {download && (
+      {settings.loadPill.map((key) => meters[key] && (
+        <span key={key} className="pill-meter"><small>{meters[key][0]}</small>{meters[key][1]}</span>
+      ))}
+      {low.length > 0 && (
+        <span className="pill-meter" title={low[0].name}>
+          <Headphones size={13} />{low[0].level}%
+        </span>
+      )}
+      {settings.layoutPill && indicators?.layout && <span className="pill-chip">{indicators.layout}</span>}
+      {settings.desktopPill && indicators?.desktop && <span className="pill-chip" title="Виртуальный стол">{indicators.desktop}</span>}
+      {settings.evVpn && indicators?.vpn && <span className="pill-chip" title={indicators.vpn}>VPN</span>}
+      {download && settings.downloadStyle === "icon" && <span className="pill-download" title={download.name}><Download size={14} /></span>}
+      {download && settings.downloadStyle === "pill" && (
         <span className="pill-download" title={download.name}>
           <Download size={14} />
           <span className="line">{download.name.replace(/\.(crdownload|part|partial|opdownload|download)$/i, "")}</span>
@@ -83,8 +103,8 @@ export function Pill({ settings, track, indicators, download, weather, character
           {battery.percent}%
         </span>
       )}
-      {indicators?.camera && <span className="dot camera" title="Камера используется" />}
-      {indicators?.mic &&
+      {settings.evPrivacy && indicators?.camera && <span className="dot camera" title="Камера используется" />}
+      {settings.evPrivacy && indicators?.mic &&
         (indicators.muted ? (
           <button className="pill-mic" title="Включить микрофон" onClick={() => void call("toggle_mic")}>
             <MicOff size={13} />

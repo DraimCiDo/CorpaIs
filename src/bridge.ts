@@ -39,7 +39,15 @@ export type Switches = { wifi: boolean | null; bluetooth: boolean | null; networ
 export type Device = { name: string; connected: boolean; battery: number | null };
 export type Screen = { name: string; level: number };
 export type Load = { cpu: number; memory: number; gpu: number | null; down: number; up: number };
-export type Indicators = { mic: boolean; camera: boolean; muted: boolean; layout: string; caps: boolean };
+export type Indicators = {
+  mic: boolean;
+  camera: boolean;
+  muted: boolean;
+  layout: string;
+  caps: boolean;
+  desktop: string;
+  vpn: string;
+};
 export type UpdateStatus = { current: string; available: { version: string; notes: string } | null };
 export type AudioDevice = { id: string; name: string; default: boolean };
 export type Devices = { outputs: AudioDevice[]; inputs: AudioDevice[] };
@@ -67,7 +75,7 @@ type Commands = {
   reveal: [{ path: string }, void];
   run_console: [{ line: string }, void];
   power_action: [{ action: "shutdown" | "restart" | "cancel" | "lock"; seconds: number }, void];
-  beep: [undefined, void];
+  beep: [{ sound: string }, void];
   switches: [undefined, Switches];
   set_radio: [{ kind: "wifi" | "bluetooth"; on: boolean }, void];
   set_dark: [{ on: boolean }, void];

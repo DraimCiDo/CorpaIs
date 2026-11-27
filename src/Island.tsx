@@ -96,7 +96,7 @@ export function Island() {
   const shelved = useStore(shelfStore).length;
 
   const { settings, save } = useSettings();
-  const live = useLive(setError, settings.autoUpdate);
+  const live = useLive(setError, settings);
   const latestSettings = useRef({ settings, save });
   latestSettings.current = { settings, save };
   const [revealed, setRevealed] = useState(false);
@@ -135,7 +135,9 @@ export function Island() {
   const musicWidth = track ? MUSIC_WIDTH[settings.pillMusic] : 0;
   const closedWidth = Math.min(
     SIZES.open.width,
-    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast && settings.pillTemperature ? 60 : 0) + (body ? (settings.characterLarge ? 56 : 40) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
+    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? (settings.downloadStyle === "icon" ? 30 : 230) : 0) + settings.loadPill.length * 56 +
+      (settings.layoutPill ? 30 : 0) + (settings.desktopPill && live.indicators?.desktop ? 40 : 0) + (settings.evVpn && live.indicators?.vpn ? 46 : 0) +
+      (settings.btMode !== "off" && live.devices.some((d) => settings.btMode === "always" || d.level <= settings.btThreshold) ? 52 : 0) + (forecast && settings.pillTemperature ? 60 : 0) + (body ? (settings.characterLarge ? 56 : 40) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
       (settings.showClock ? 0 : 50) - (settings.showBattery ? 0 : 40) + musicWidth,
   );
   // Мини-плеер открывается щелчком: иначе до его кнопок не добраться.
@@ -296,7 +298,7 @@ export function Island() {
       const current = scheduleStore.get();
       if (tick(current, Date.now()) !== current) {
         scheduleStore.set((s) => tick(s, Date.now()));
-        void call("beep");
+        void call("beep", { sound: latestSettings.current.settings.timerSound });
       }
     }, 500);
     return () => clearInterval(clock);
@@ -461,12 +463,14 @@ export function Island() {
             if (!v) return;
             const level = Math.max(0, Math.min(100, v.level + step));
             await call("set_volume", { level, muted: false });
-            live.show({ kind: "volume", title: `Громкость ${level}`, note: v.device, value: String(level), time: 1500 });
+            // Если слежение за громкостью включено, карточку покажет оно.
+            if (!settings.evVolume) live.show({ kind: "volume", title: `Громкость ${level}`, note: v.device, value: String(level), time: 1500 });
           });
         }}
       >
         <Pill settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature ? forecast : null}
           agent={live.agent}
+          devices={live.devices}
           character={
             <Character
               kind={character}

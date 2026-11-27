@@ -31,7 +31,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https://www.cbr-xml-daily.ru https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.github.com https://lrclib.net"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https://www.cbr-xml-daily.ru https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.github.com https://lrclib.net https://ipwho.is"
     }
   },
   "plugins": {

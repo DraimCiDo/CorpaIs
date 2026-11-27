@@ -69,6 +69,29 @@ pub struct Settings {
     pub character_music: String,
     pub liquid_under: bool,
     pub character_large: bool,
+    /// «short», «normal» или «long».
+    pub card_time: String,
+    pub ev_volume: bool,
+    pub ev_privacy: bool,
+    pub ev_downloads: bool,
+    /// «pill» или «icon».
+    pub download_style: String,
+    pub download_ignore: Vec<String>,
+    pub download_folder: String,
+    pub ev_layout: bool,
+    pub ev_caps: bool,
+    /// «off», «low» или «always».
+    pub bt_mode: String,
+    pub bt_threshold: u32,
+    pub load_pill: Vec<String>,
+    pub layout_pill: bool,
+    pub desktop_pill: bool,
+    pub ev_steam: bool,
+    pub ev_vpn: bool,
+    pub vpn_geo: bool,
+    pub ev_agents: bool,
+    /// «asterisk», «exclamation», «hand» или «none».
+    pub timer_sound: String,
     /// «notch» (вырез от края) или «capsule».
     pub shape: String,
     /// Свой цвет острова «#rrggbb»; пусто — цвет темы.
@@ -139,6 +162,25 @@ impl Default for Settings {
             character_music: String::new(),
             liquid_under: true,
             character_large: false,
+            card_time: "normal".into(),
+            ev_volume: true,
+            ev_privacy: true,
+            ev_downloads: true,
+            download_style: "pill".into(),
+            download_ignore: Vec::new(),
+            download_folder: String::new(),
+            ev_layout: true,
+            ev_caps: true,
+            bt_mode: "low".into(),
+            bt_threshold: 20,
+            load_pill: Vec::new(),
+            layout_pill: false,
+            desktop_pill: false,
+            ev_steam: true,
+            ev_vpn: true,
+            vpn_geo: false,
+            ev_agents: true,
+            timer_sound: "asterisk".into(),
             shape: "notch".into(),
             island_color: String::new(),
             through_opacity: 45,
@@ -186,6 +228,7 @@ impl Settings {
         self.through_opacity = self.through_opacity.clamp(20, 100);
         self.open_delay = self.open_delay.min(600);
         self.snow_density = self.snow_density.clamp(25, 300);
+        self.bt_threshold = self.bt_threshold.clamp(5, 50);
         // Названия из прежних версий.
         match self.holiday.as_str() {
             "on" => self.holiday = "always".into(),

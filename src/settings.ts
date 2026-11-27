@@ -29,6 +29,25 @@ export type Settings = {
   characterMusic: string;
   liquidUnder: boolean;
   characterLarge: boolean;
+  cardTime: "short" | "normal" | "long";
+  evVolume: boolean;
+  evPrivacy: boolean;
+  evDownloads: boolean;
+  downloadStyle: "pill" | "icon";
+  downloadIgnore: string[];
+  downloadFolder: string;
+  evLayout: boolean;
+  evCaps: boolean;
+  btMode: "off" | "low" | "always";
+  btThreshold: number;
+  loadPill: string[];
+  layoutPill: boolean;
+  desktopPill: boolean;
+  evSteam: boolean;
+  evVpn: boolean;
+  vpnGeo: boolean;
+  evAgents: boolean;
+  timerSound: "asterisk" | "exclamation" | "hand" | "none";
   hiddenTabs: string[];
   pillTemperature: boolean;
   rainWarning: boolean;
@@ -88,6 +107,25 @@ export const DEFAULTS: Settings = {
   characterMusic: "",
   liquidUnder: true,
   characterLarge: false,
+  cardTime: "normal",
+  evVolume: true,
+  evPrivacy: true,
+  evDownloads: true,
+  downloadStyle: "pill",
+  downloadIgnore: [],
+  downloadFolder: "",
+  evLayout: true,
+  evCaps: true,
+  btMode: "low",
+  btThreshold: 20,
+  loadPill: [],
+  layoutPill: false,
+  desktopPill: false,
+  evSteam: true,
+  evVpn: true,
+  vpnGeo: false,
+  evAgents: true,
+  timerSound: "asterisk",
   hiddenTabs: [],
   pillTemperature: true,
   rainWarning: true,

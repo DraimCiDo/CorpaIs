@@ -2792,3 +2792,31 @@ kbd {
   position: absolute;
   left: 0;
 }
+/* Значки событий в пилюле */
+
+.pill-meter,
+.pill-chip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pill-meter small {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.pill-chip {
+  padding: 1px 6px;
+  border-radius: 7px;
+  background: var(--card);
+}
+
+.settings input.path {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #111113;
+}

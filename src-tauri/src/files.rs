@@ -251,11 +251,17 @@ pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn beep() {
+pub fn beep(sound: String) {
     use windows::Win32::System::Diagnostics::Debug::MessageBeep;
-    use windows::Win32::UI::WindowsAndMessaging::MB_ICONASTERISK;
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONASTERISK, MB_ICONEXCLAMATION, MB_ICONHAND};
+    let kind = match sound.as_str() {
+        "none" => return,
+        "exclamation" => MB_ICONEXCLAMATION,
+        "hand" => MB_ICONHAND,
+        _ => MB_ICONASTERISK,
+    };
     unsafe {
-        let _ = MessageBeep(MB_ICONASTERISK);
+        let _ = MessageBeep(kind);
     }
 }
 

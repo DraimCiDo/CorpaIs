@@ -117,7 +117,7 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
           Перевести
         </button>
       )}
-      {(kind === "screenshot" || kind === "downloaded" || kind === "video" || (kind === "phone" && value)) && (
+      {(kind === "screenshot" || (kind === "downloaded" && value) || kind === "video" || (kind === "phone" && value)) && (
         <button className="alert-round" aria-label="Показать в папке" onClick={() => run(call("reveal", { path: value! }))}>
           <FolderOpen size={16} />
         </button>

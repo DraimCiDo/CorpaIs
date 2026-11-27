@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Indicators, call, subscribe } from "./bridge";
 import { bytes, rgb } from "./format";
 import { addToShelf } from "./stores";
+import type { Settings } from "./settings";
 
 export type Notice = {
   id: number;
@@ -22,9 +23,18 @@ export type AgentEvent = { state: "working" | "waiting" | "done" | "ended"; proj
 const COLORS = "colors";
 export const colorHistory = (): string[] => JSON.parse(localStorage.getItem(COLORS) ?? "[]");
 
-export function useLive(onFailure: (message: string) => void, autoUpdate: boolean) {
+export type DeviceBattery = { name: string; level: number };
+
+const SPEED = { short: 0.6, normal: 1, long: 1.8 };
+
+export function useLive(onFailure: (message: string) => void, settings: Settings) {
+  const autoUpdate = settings.autoUpdate;
+  const latest = useRef(settings);
+  latest.current = settings;
   const [indicators, setIndicators] = useState<Indicators | null>(null);
   const [download, setDownload] = useState<Downloading | null>(null);
+  const [steam, setSteam] = useState<Downloading | null>(null);
+  const [devices, setDevices] = useState<DeviceBattery[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [agent, setAgent] = useState<AgentEvent | null>(null);
 
@@ -72,12 +82,38 @@ export function useLive(onFailure: (message: string) => void, autoUpdate: boolea
 
   useEffect(() => {
     let last: Indicators | null = null;
+    const wants = () => latest.current;
     const show = (next: Omit<Notice, "id" | "time">, time = 6000) =>
-      setNotice({ ...next, id: Date.now(), time });
+      setNotice({ ...next, id: Date.now(), time: time * SPEED[wants().cardTime] });
+    let volumeSeen: string | null = null;
+    // Громкость могли изменить и не через остров: об этом тоже сообщается.
+    const volumeWatch = setInterval(() => {
+      if (!wants().evVolume) return void (volumeSeen = null);
+      void call("volume").then((v) => {
+        if (!v) return;
+        const now = `${v.level}:${v.muted}`;
+        if (volumeSeen !== null && now !== volumeSeen) {
+          show({ kind: "volume", title: v.muted ? "Звук выключен" : `Громкость ${v.level}`, note: v.device, value: String(v.muted ? 0 : v.level) }, 1500);
+        }
+        volumeSeen = now;
+      });
+    }, 700);
 
     const apply = (next: Indicators) => {
-      if (last && next.layout && (next.layout !== last.layout || next.caps !== last.caps)) {
-        const capsChanged = next.caps !== last.caps;
+      const capsChanged = last !== null && next.caps !== last.caps;
+      const layoutChanged = Boolean(last?.layout && next.layout) && next.layout !== last!.layout;
+      if (last && wants().evVpn && next.vpn !== last.vpn) {
+        const title = next.vpn ? "VPN подключён" : "VPN отключён";
+        const note = next.vpn || last.vpn;
+        show({ kind: "layout", title, note }, 4000);
+        if (next.vpn && wants().vpnGeo) {
+          void fetch("https://ipwho.is/")
+            .then((r) => r.json())
+            .then((d: { country?: string; ip?: string }) => show({ kind: "layout", title, note: [d.country, d.ip, note].filter(Boolean).join(" · ") }, 5000))
+            .catch(() => {});
+        }
+      }
+      if ((capsChanged && wants().evCaps) || (layoutChanged && wants().evLayout)) {
         show(
           {
             kind: "layout",
@@ -94,10 +130,18 @@ export function useLive(onFailure: (message: string) => void, autoUpdate: boolea
 
     const stops = [
       subscribe<Indicators>("indicators", apply),
-      subscribe<Downloading | null>("download", setDownload),
-      subscribe<{ name: string; size: number; path: string }>("downloaded", (file) =>
-        show({ kind: "downloaded", title: "Загружено", note: `${file.name} · ${bytes(file.size)}`, value: file.path }),
-      ),
+      subscribe<Downloading | null>("download", (next) => setDownload(wants().evDownloads ? next : null)),
+      subscribe<Downloading | null>("steam", (next) => setSteam(wants().evSteam ? next : null)),
+      subscribe<string>("steam-done", (name) => {
+        if (wants().evSteam) show({ kind: "downloaded", title: "Steam скачал", note: name }, 8000);
+      }),
+      subscribe<DeviceBattery[]>("device-batteries", setDevices),
+      subscribe<DeviceBattery>("device-connected", (device) => {
+        if (wants().btMode !== "off") show({ kind: "battery", title: device.name, note: `Подключено · ${device.level} %` }, 5000);
+      }),
+      subscribe<{ name: string; size: number; path: string }>("downloaded", (file) => {
+        if (wants().evDownloads) show({ kind: "downloaded", title: "Загружено", note: `${file.name} · ${bytes(file.size)}`, value: file.path });
+      }),
       subscribe<{ path: string; preview: string; width: number; height: number }>("screenshot", (shot) =>
         show(
           { kind: "screenshot", title: "Скриншот готов", note: `${shot.width}×${shot.height} · в буфере`, value: shot.path, preview: shot.preview },
@@ -114,10 +158,11 @@ export function useLive(onFailure: (message: string) => void, autoUpdate: boolea
       subscribe<string>("picked-ocr", (text) =>
         show({ kind: "ocr", title: text, note: "Текст с экрана · в буфере", value: text }, 10_000),
       ),
-      subscribe<{ name: string; level: number }>("low-battery", (device) =>
-        show({ kind: "battery", title: device.name, note: `Мало заряда · ${device.level} %` }, 8000),
-      ),
+      subscribe<DeviceBattery>("low-battery", (device) => {
+        if (wants().btMode !== "off") show({ kind: "battery", title: device.name, note: `Мало заряда · ${device.level} %` }, 8000);
+      }),
       subscribe<AgentEvent>("agent", (event) => {
+        if (!wants().evAgents) return;
         setAgent(event.state === "ended" ? null : event);
         if (event.state === "waiting" || event.state === "done") {
           show(
@@ -142,7 +187,10 @@ export function useLive(onFailure: (message: string) => void, autoUpdate: boolea
       ),
       subscribe<string>("failure", (message) => failure.current(message)),
     ];
-    return () => stops.forEach((stop) => stop());
+    return () => {
+      clearInterval(volumeWatch);
+      stops.forEach((stop) => stop());
+    };
   }, []);
 
   const show = useCallback(
@@ -150,5 +198,5 @@ export function useLive(onFailure: (message: string) => void, autoUpdate: boolea
     [],
   );
 
-  return { indicators, download, agent, notice, show, dismiss: () => setNotice(null) };
+  return { indicators, download: download ?? steam, devices, agent, notice, show, dismiss: () => setNotice(null) };
 }
