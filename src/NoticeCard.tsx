@@ -29,6 +29,8 @@ const ICONS: Record<Notice["kind"], LucideIcon> = {
   downloaded: Download,
   battery: BatteryLow,
   layout: Keyboard,
+  // Раскладка показывается своей маленькой пилюлей, значок ей не нужен.
+  lang: Keyboard,
   mic: Mic,
   ocr: ScanText,
   voice: Mic,

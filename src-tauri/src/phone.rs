@@ -216,9 +216,7 @@ fn serve(mut request: Request, context: &Context) {
             let read = request.as_reader().take(MAX_TEXT).read_to_string(&mut text);
             let copied = read.is_ok()
                 && !text.trim().is_empty()
-                && arboard::Clipboard::new()
-                    .and_then(|mut c| c.set_text(text.clone()))
-                    .is_ok();
+                && crate::clipboard::with_clipboard(|c| c.set_text(text.clone())).is_ok();
             if copied {
                 let _ = context.app.emit("phone-text", text);
                 reply(request, 200, "text/plain", "ok".into());

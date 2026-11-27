@@ -17,7 +17,7 @@ import {
   SquareDashedMousePointer,
   Video,
 } from "lucide-react";
-import { Clip, Shortcut, call } from "../bridge";
+import { Clip, Player as PlayerInfo, Shortcut, call } from "../bridge";
 import { VolumeRow } from "../Mixer";
 import { current, useSettings } from "../settings";
 import { stopTyping, typingProps } from "../typing";
@@ -30,7 +30,7 @@ const clock = (seconds: number) =>
 function Player({ active }: { active: boolean }) {
   const { track, refresh } = useTrack(1000, active);
   const { settings, save } = useSettings(false);
-  const [players, setPlayers] = useState<string[]>([]);
+  const [players, setPlayers] = useState<PlayerInfo[]>([]);
   usePoll(async () => setPlayers(await call("media_players")), 4000, active);
 
   const control = async (action: "toggle" | "next" | "previous") => {
@@ -49,7 +49,7 @@ function Player({ active }: { active: boolean }) {
   }
 
   const style = settings.homePlayer;
-  const others = players.filter((id) => !settings.hiddenPlayers.includes(id));
+  const others = players.filter((p) => !settings.hiddenPlayers.includes(p.id));
 
   return (
     <section className={`card player is-${style}`}>
@@ -61,7 +61,7 @@ function Player({ active }: { active: boolean }) {
           value={track.source}
           onChange={(e) => void save({ player: e.target.value }).then(() => setTimeout(() => void refresh(), 200))}
         >
-          {others.map((id) => <option key={id} value={id}>{id.replace(/\.exe$/i, "").split("!")[0]}</option>)}
+          {others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       )}
       {track.art ? <img className="art" src={track.art} alt="" /> : <div className="art"><Music /></div>}

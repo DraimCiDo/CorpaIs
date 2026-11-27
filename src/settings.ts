@@ -38,7 +38,8 @@ export type Settings = {
   downloadFolder: string;
   evLayout: boolean;
   evCaps: boolean;
-  btMode: "off" | "low" | "always";
+  batteryMode: "off" | "low" | "always";
+  hiddenDevices: string[];
   btThreshold: number;
   loadPill: string[];
   layoutPill: boolean;
@@ -134,7 +135,8 @@ export const DEFAULTS: Settings = {
   downloadFolder: "",
   evLayout: true,
   evCaps: true,
-  btMode: "low",
+  batteryMode: "always",
+  hiddenDevices: [],
   btThreshold: 20,
   loadPill: [],
   layoutPill: false,
@@ -211,11 +213,8 @@ function paint({ theme, accent, islandColor }: Settings, themed: boolean): () =>
     root.style.setProperty("--accent", accent);
     if (themed && islandColor) {
       root.style.setProperty("--bg", islandColor);
-      for (const [name, part] of [["--panel", 7], ["--card", 13], ["--line", 22]] as const) {
-        root.style.setProperty(name, `color-mix(in srgb, ${islandColor}, var(--text) ${part}%)`);
-      }
     } else {
-      for (const name of ["--bg", "--panel", "--card", "--line"]) root.style.removeProperty(name);
+      root.style.removeProperty("--bg");
     }
   };
   apply();

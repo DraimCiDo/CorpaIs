@@ -1,6 +1,6 @@
 [package]
 name = "corpais"
-version = "0.9.0"
+version = "0.9.1"
 edition = "2021"
 
 [build-dependencies]
@@ -32,6 +32,7 @@ windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
 winreg = "0.56"
 windows-collections = "0.3"
 windows-core = "0.62"
+hidapi = { version = "2", default-features = false, features = ["windows-native"] }
 windows = { version = "0.62", features = [
   "Devices_Bluetooth",
   "Devices_Enumeration",

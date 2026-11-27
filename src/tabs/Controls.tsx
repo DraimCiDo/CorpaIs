@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useState } from "react";
 import {
   BatteryMedium,
   Bluetooth,
+  Cable,
   Contrast,
   List,
   Lock,
@@ -55,6 +56,8 @@ export function Controls({ active, onError }: Props) {
   const [screens, setScreens] = useState<Screen[]>([]);
   const [devices, setDevices] = useState<Device[] | "loading" | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
+  const [peripherals, setPeripherals] = useState<{ name: string; level: number }[]>([]);
+  usePoll(async () => setPeripherals(await call("peripherals")), 15_000, active);
 
   usePoll(async () => setSwitches(await call("switches")), 3000, active);
   usePoll(async () => setBattery(await call("battery")), 20_000, active);
@@ -99,6 +102,19 @@ export function Controls({ active, onError }: Props) {
   return (
     <div className="controls-tab">
       <div className="tiles">
+        {switches && switches.wifi === null ? (
+          <Tile
+            icon={Cable}
+            title="Сеть"
+            note={switches.network || "Нет подключения"}
+            on={Boolean(switches.network)}
+            extra={
+              <button className="tile-more" title="Параметры сети" onClick={() => run(call("open_target", { target: "ms-settings:network", admin: false }))}>
+                <List size={16} />
+              </button>
+            }
+          />
+        ) : (
         <Tile
           icon={Wifi}
           title="Wi-Fi"
@@ -111,6 +127,7 @@ export function Controls({ active, onError }: Props) {
             </button>
           }
         />
+        )}
         <Tile
           icon={Bluetooth}
           title="Bluetooth"
@@ -137,12 +154,28 @@ export function Controls({ active, onError }: Props) {
               : undefined
           }
         />
-        <Tile
-          icon={BatteryMedium}
-          title="Батарея"
-          note={battery ? `${battery.percent} % · ${battery.charging ? "от сети" : "от батареи"}` : "Нет батареи"}
-          on={false}
-        />
+        {battery ? (
+          <Tile
+            icon={BatteryMedium}
+            title="Батарея"
+            note={`${battery.percent} % · ${battery.charging ? "от сети" : "от батареи"}`}
+            on={false}
+          />
+        ) : (
+          <div className="card tile peripherals">
+            <strong>Устройства</strong>
+            {peripherals.length === 0 ? (
+              <span className="dim">Никто не сообщает заряд</span>
+            ) : (
+              peripherals.slice(0, 4).map((d) => (
+                <span key={d.name} className="peripheral" title={d.name}>
+                  <span className="line">{d.name}</span>
+                  <strong>{d.level}%</strong>
+                </span>
+              ))
+            )}
+          </div>
+        )}
       </div>
 
       {devices ? (

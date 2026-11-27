@@ -17,7 +17,7 @@ use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
 use crate::settings::Current;
-use crate::{audio, steam, system};
+use crate::{audio, periph, steam};
 
 const CONSENT: &str =
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
@@ -363,10 +363,9 @@ pub fn watch(app: AppHandle) {
             }
             if battery_check.is_none_or(|at| at.elapsed() >= Duration::from_secs(30)) {
                 battery_check = Some(Instant::now());
-                let levels = system::batteries();
-                let all: Vec<LowBattery> = levels
-                    .iter()
-                    .map(|(name, level)| LowBattery { name: name.clone(), level: *level })
+                let all: Vec<LowBattery> = periph::read_all()
+                    .into_iter()
+                    .map(|p| LowBattery { name: p.name, level: p.level })
                     .collect();
                 let _ = app.emit("device-batteries", all.clone());
                 for device in &all {
@@ -380,7 +379,7 @@ pub fn watch(app: AppHandle) {
                         warned.remove(&device.name);
                     }
                 }
-                devices = Some(levels.into_iter().map(|(name, _)| name).collect());
+                devices = Some(all.into_iter().map(|d| d.name).collect());
             }
         }
     });

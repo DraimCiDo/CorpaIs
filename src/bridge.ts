@@ -52,6 +52,7 @@ export type UpdateStatus = { current: string; available: { version: string; note
 export type AudioDevice = { id: string; name: string; default: boolean };
 export type Devices = { outputs: AudioDevice[]; inputs: AudioDevice[] };
 export type AppVolume = { pid: number; name: string; level: number; muted: boolean };
+export type Player = { id: string; name: string };
 export type CaptureMode = "shot" | "color" | "qr" | "ocr" | "edit";
 export type AiConfig = {
   baseUrl: string;
@@ -139,7 +140,8 @@ type Commands = {
   app_volumes: [undefined, AppVolume[]];
   set_app_volume: [{ pid: number; level?: number; muted?: boolean }, void];
   spectrum_set: [{ on: boolean }, void];
-  media_players: [undefined, string[]];
+  media_players: [undefined, Player[]];
+  peripherals: [undefined, { name: string; level: number }[]];
   shortcuts: [undefined, Shortcut[]];
   shortcut_open: [{ index: number }, void];
   shortcut_pick: [undefined, void];

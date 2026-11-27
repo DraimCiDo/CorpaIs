@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { usePoll } from "./usePoll";
+import { coverColor, normalize, wavePath } from "./wave";
 import {
   AudioLines,
   ClipboardList,
@@ -9,10 +11,11 @@ import {
   NotebookPen,
   Pin,
   Settings2,
+  TriangleAlert,
   SlidersHorizontal,
   Type,
 } from "lucide-react";
-import { Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
+import { Battery, Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
 import { Card } from "./Card";
 import { CommandBar } from "./CommandBar";
 import { send, useBusy } from "./ai";
@@ -46,7 +49,7 @@ import { isTyping, stopTyping } from "./typing";
 const WINDOW_WIDTH = 760;
 const CENTER = WINDOW_WIDTH / 2;
 
-type View = "closed" | "open" | "card" | "command" | "strip";
+type View = "closed" | "open" | "card" | "command" | "strip" | "chip" | "error";
 type Size = { width: number; height: number; radius: number };
 
 const SIZES: Record<View, Size> = {
@@ -55,6 +58,8 @@ const SIZES: Record<View, Size> = {
   card: { width: 460, height: 78, radius: 28 },
   command: { width: 600, height: 400, radius: 30 },
   strip: { width: 340, height: 42, radius: 20 },
+  chip: { width: 108, height: 38, radius: 18 },
+  error: { width: 440, height: 66, radius: 26 },
 };
 
 const TABS = [
@@ -119,7 +124,12 @@ export function Island() {
   });
   const { forecast } = useForecast();
   const recording = recorders.voice !== null || recorders.recording !== null;
-  const view: View = command ? "command" : open ? "open" : alert || live.notice ? "card" : recording ? "strip" : "closed";
+  const chip = live.notice?.kind === "lang";
+  // Ошибка у свёрнутого острова показывается своей карточкой: в пилюле её не прочесть.
+  const view: View = command ? "command" : open ? "open" : error ? "error" : alert || (live.notice && !chip) ? "card"
+    : recording ? "strip" : chip ? "chip" : "closed";
+  const [battery, setBattery] = useState<Battery | null>(null);
+  usePoll(async () => setBattery(await call("battery")), 20_000);
 
   // Карточка о дожде один раз, пока он не начнётся и не кончится.
   const soon = forecast && precipitationSoon(forecast);
@@ -144,14 +154,23 @@ export function Island() {
     SIZES.open.width,
     SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? (settings.downloadStyle === "icon" ? 30 : 230) : 0) + settings.loadPill.length * 56 +
       (settings.layoutPill ? 30 : 0) + (settings.desktopPill && live.indicators?.desktop ? 40 : 0) + (settings.evVpn && live.indicators?.vpn ? 46 : 0) +
-      (settings.btMode !== "off" && live.devices.some((d) => settings.btMode === "always" || d.level <= settings.btThreshold) ? 52 : 0) + (forecast && settings.pillTemperature ? 60 : 0) + (body ? (settings.characterLarge ? 56 : 40) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
-      (settings.showClock ? 0 : 50) - (settings.showBattery ? 0 : 40) + musicWidth,
+      Math.min(3, settings.batteryMode === "off" ? 0 : live.devices.filter((d) => settings.batteryMode === "always" || d.level <= settings.btThreshold).length) * 54 + (forecast && settings.pillTemperature ? 60 : 0) + (body ? (settings.characterLarge ? 56 : 40) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
+      (settings.showClock ? 0 : 50) - (settings.showBattery && battery ? 0 : 62) + musicWidth,
   );
   // Мини-плеер открывается щелчком: иначе до его кнопок не добраться.
   const byClick = track !== null && settings.pillMusic === "mini";
 
   const bands = useRef<number[]>([]);
-  const listening = settings.edgeSpectrum && Boolean(track?.playing) && view !== "command" && !hidden0(settings, front);
+  const phase = useRef(0);
+  const peak = useRef(0);
+  const waveRef = useRef<SVGPathElement>(null);
+  const [waveColor, setWaveColor] = useState("");
+  const waving = Boolean(track?.playing) && (settings.edgeSpectrum || settings.character === "liquid" || settings.liquidUnder);
+  const listening = waving && !hidden0(settings, front) && (settings.edgeSpectrum || settings.character === "liquid" || settings.liquidUnder);
+  useEffect(() => {
+    setWaveColor("");
+    if (track?.art) void coverColor(track.art).then(setWaveColor, () => {});
+  }, [track?.art]);
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth, height: closedHeight } : SIZES[view];
   // Прячется только свёрнутый остров: карточки, команды и запись выходят сами.
   const reason = view === "closed" ? hideReason(settings, front, Boolean(track?.playing)) : null;
@@ -229,7 +248,16 @@ export function Island() {
       const pullGoal = near && state.current.liquid ? Math.max(0, 9 - Math.abs(c.y - m.height) / 8) : 0;
       m.pull += (pullGoal - m.pull) * Math.min(dt * 10, 1);
 
-      pathRef.current?.setAttribute("d", islandPath({ center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, bands: bands.current, wave: state.current.ripple ? now / 700 : undefined }));
+      pathRef.current?.setAttribute("d", islandPath({ center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, wave: state.current.ripple ? now / 700 : undefined }));
+      const { view: shownView } = state.current;
+      const withWave = bands.current.length > 0 && (shownView === "closed" || shownView === "open");
+      waveRef.current?.setAttribute("d", withWave
+        ? wavePath({
+            center: CENTER, width: m.width, radius: m.radius, bands: bands.current, phase: phase.current,
+            bottom: m.height + (state.current.capsule ? CAPSULE_GAP : 0),
+            byFrequency: latestSettings.current.settings.edgeSpectrum,
+          })
+        : "");
       if (bodyRef.current) {
         bodyRef.current.style.width = `${m.width}px`;
         bodyRef.current.style.height = `${m.height}px`;
@@ -252,7 +280,7 @@ export function Island() {
 
   useEffect(() => {
     void call("set_hit_area", { area: state.current.area });
-    if (view === "closed" || view === "card" || view === "strip") stopTyping();
+    if (view !== "open" && view !== "command") stopTyping();
     animate();
   }, [view, size.width, size.height, passing, gap, ripple, settings.scale, animate]);
 
@@ -260,8 +288,12 @@ export function Island() {
   useEffect(() => {
     if (!listening) return;
     void call("spectrum_set", { on: true });
-    const stop = subscribe<number[]>("spectrum", (next) => {
+    const stop = subscribe<number[]>("spectrum", (raw) => {
+      const gained = normalize(raw, peak.current);
+      peak.current = gained.peak;
+      const next = gained.bands;
       bands.current = next.map((v, i) => Math.max(v, (bands.current[i] ?? 0) * 0.7));
+      phase.current += 0.45;
       animate();
     });
     return () => {
@@ -456,21 +488,23 @@ export function Island() {
   }, [animate, recorders.toggleDictation, recorders.toggleVoiceCommand, recorders.toggleRecording]);
 
   const isOpen = view === "open";
+  const fade =
+    (view === "closed" ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
+      : view === "open" || view === "command" ? settings.opacityOpen
+      : settings.opacityClosed) / 100;
 
   return (
     <>
       <svg
         className={hidden ? "shape is-hidden" : "shape"}
-        style={{
-          opacity:
-            (view === "closed" ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
-              : view === "open" || view === "command" ? settings.opacityOpen
-              : settings.opacityClosed) / 100,
-        }}
+        style={{ opacity: fade }}
         width={WINDOW_WIDTH}
         height={460}
       >
         <path ref={pathRef} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, capsule: gap > 0 })} />
+      </svg>
+      <svg className="shape" width={WINDOW_WIDTH} height={460}>
+        <path ref={waveRef} className={hidden || !waving ? "wave-line is-hidden" : "wave-line"} style={{ stroke: waveColor || "var(--accent)" }} />
       </svg>
 
       {view === "closed" && !hidden && festive && (
@@ -481,8 +515,8 @@ export function Island() {
 
       <div
         ref={bodyRef}
-        className={`body is-${view}${hidden ? " is-hidden" : ""}`}
-        style={{ width: SIZES.closed.width, height: SIZES.closed.height, top: gap }}
+        className={`body island-faded is-${view}${hidden ? " is-hidden" : ""}`}
+        style={{ width: SIZES.closed.width, height: SIZES.closed.height, top: gap, "--fade": fade } as CSSProperties}
         onClick={() => view === "closed" && byClick && setOpen(true)}
         onWheel={(e) => {
           // Колесо над свёрнутым островом меняет громкость.
@@ -498,6 +532,7 @@ export function Island() {
         }}
       >
         <Pill settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature && !settings.hiddenBlocks.includes("weather") ? forecast : null}
+          battery={battery}
           agent={live.agent}
           devices={live.devices}
           character={
@@ -518,6 +553,15 @@ export function Island() {
           }
         />
 
+        {view === "chip" && (
+          <div className="chip-card" role="status" aria-label={live.notice!.note}>{live.notice!.title}</div>
+        )}
+        {view === "error" && (
+          <div className="error-card" role="alert">
+            <TriangleAlert size={20} />
+            <span>{error}</span>
+          </div>
+        )}
         {view === "card" &&
           (alert ? <Card alert={alert} /> : <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} />)}
         {view === "strip" && <RecordStrip recorders={recorders} />}
@@ -600,7 +644,7 @@ export function Island() {
             </div>
           </main>
         </div>
-        {error && <div className="toast" role="alert">{error}</div>}
+        {error && view !== "error" && <div className="toast" role="alert">{error}</div>}
       </div>
     </>
   );

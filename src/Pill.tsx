@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
-import { BatteryCharging, BatteryMedium, Bot, Download, Headphones, Inbox, MicOff } from "lucide-react";
+import { BatteryCharging, BatteryMedium, Bot, Download, Headphones, Inbox, Mouse, Smartphone, MicOff } from "lucide-react";
 import { Battery, Indicators, Load, Track, call } from "./bridge";
 import { bytes } from "./format";
 import { AgentEvent, DeviceBattery, Downloading } from "./live";
@@ -23,12 +23,13 @@ type Props = {
   character: ReactNode;
   agent: AgentEvent | null;
   devices: DeviceBattery[];
+  /** `null` на компьютерах без аккумулятора. */
+  battery: Battery | null;
 };
 
 /** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
-export function Pill({ settings, track, indicators, download, weather, character, agent, devices }: Props) {
+export function Pill({ settings, track, indicators, download, weather, character, agent, devices, battery }: Props) {
   const [now, setNow] = useState(() => new Date());
-  const [battery, setBattery] = useState<Battery | null>(null);
   const { timer } = useStore(scheduleStore);
   const files = useStore(shelfStore).length;
 
@@ -36,7 +37,6 @@ export function Pill({ settings, track, indicators, download, weather, character
     const clock = window.setInterval(() => setNow(new Date()), 500);
     return () => clearInterval(clock);
   }, []);
-  usePoll(async () => setBattery(await call("battery")), 20_000);
 
   const Icon = battery?.charging ? BatteryCharging : BatteryMedium;
 
@@ -47,7 +47,7 @@ export function Pill({ settings, track, indicators, download, weather, character
   const meters: Record<string, [string, string]> = load
     ? { cpu: ["ЦП", `${load.cpu}%`], memory: ["ОЗУ", `${load.memory}%`], gpu: ["ГП", load.gpu === null ? "—" : `${load.gpu}%`], net: ["↓", bytes(load.down)] }
     : {};
-  const low = settings.btMode === "off" ? [] : devices.filter((d) => settings.btMode === "always" || d.level <= settings.btThreshold);
+  const low = settings.batteryMode === "off" ? [] : devices.filter((d) => settings.batteryMode === "always" || d.level <= settings.btThreshold);
 
   return (
     <div className="pill">
@@ -74,11 +74,16 @@ export function Pill({ settings, track, indicators, download, weather, character
       {settings.loadPill.map((key) => meters[key] && (
         <span key={key} className="pill-meter"><small>{meters[key][0]}</small>{meters[key][1]}</span>
       ))}
-      {low.length > 0 && (
-        <span className="pill-meter" title={low[0].name}>
-          <Headphones size={13} />{low[0].level}%
-        </span>
-      )}
+      {low.slice(0, 3).map((device) => {
+        const Glyph = /phone|bt|buds|head|audio|наушник/i.test(device.name) && !/receiver|mouse/i.test(device.name)
+          ? Headphones
+          : /s\d\d|iphone|galaxy|pixel|пользовател/i.test(device.name) ? Smartphone : Mouse;
+        return (
+          <span key={device.name} className={device.level <= settings.btThreshold ? "pill-meter is-low" : "pill-meter"} title={`${device.name}: ${device.level}%`}>
+            <Glyph size={13} />{device.level}%
+          </span>
+        );
+      })}
       {settings.layoutPill && indicators?.layout && <span className="pill-chip">{indicators.layout}</span>}
       {settings.desktopPill && indicators?.desktop && <span className="pill-chip" title="Виртуальный стол">{indicators.desktop}</span>}
       {settings.evVpn && indicators?.vpn && <span className="pill-chip" title={indicators.vpn}>VPN</span>}

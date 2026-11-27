@@ -7,7 +7,7 @@ import type { Settings } from "./settings";
 
 export type Notice = {
   id: number;
-  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "agent" | "phone" | "volume" | "update" | "downloaded" | "battery" | "layout" | "mic";
+  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "agent" | "phone" | "volume" | "update" | "downloaded" | "battery" | "layout" | "lang" | "mic";
   title: string;
   note: string;
   /** Путь к файлу, цвет или картинка — по виду карточки. */
@@ -113,15 +113,11 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
             .catch(() => {});
         }
       }
-      if ((capsChanged && wants().evCaps) || (layoutChanged && wants().evLayout)) {
-        show(
-          {
-            kind: "layout",
-            title: capsChanged ? `Caps Lock ${next.caps ? "включён" : "выключен"}` : `Раскладка: ${next.layout}`,
-            note: next.layout,
-          },
-          1300,
-        );
+      // Раскладка и Caps Lock — маленькая пилюля, а не карточка.
+      if (capsChanged && wants().evCaps) {
+        show({ kind: "lang", title: next.caps ? "⇪ ВКЛ" : "⇪ выкл", note: "Caps Lock" }, 1100);
+      } else if (layoutChanged && wants().evLayout) {
+        show({ kind: "lang", title: next.layout, note: "Раскладка" }, 1100);
       }
       last = next;
       setIndicators(next);
@@ -137,7 +133,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       }),
       subscribe<DeviceBattery[]>("device-batteries", setDevices),
       subscribe<DeviceBattery>("device-connected", (device) => {
-        if (wants().btMode !== "off") show({ kind: "battery", title: device.name, note: `Подключено · ${device.level} %` }, 5000);
+        if (wants().batteryMode !== "off" && !wants().hiddenDevices.includes(device.name)) show({ kind: "battery", title: device.name, note: `Подключено · ${device.level} %` }, 5000);
       }),
       subscribe<{ name: string; size: number; path: string }>("downloaded", (file) => {
         if (wants().evDownloads) show({ kind: "downloaded", title: "Загружено", note: `${file.name} · ${bytes(file.size)}`, value: file.path });
@@ -159,7 +155,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
         show({ kind: "ocr", title: text, note: "Текст с экрана · в буфере", value: text }, 10_000),
       ),
       subscribe<DeviceBattery>("low-battery", (device) => {
-        if (wants().btMode !== "off") show({ kind: "battery", title: device.name, note: `Мало заряда · ${device.level} %` }, 8000);
+        if (wants().batteryMode !== "off" && !wants().hiddenDevices.includes(device.name)) show({ kind: "battery", title: device.name, note: `Мало заряда · ${device.level} %` }, 8000);
       }),
       subscribe<AgentEvent>("agent", (event) => {
         if (!wants().evAgents) return;
@@ -198,5 +194,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     [],
   );
 
-  return { indicators, download: download ?? steam, devices, agent, notice, show, dismiss: () => setNotice(null) };
+  const shownDevices = devices.filter((d) => !settings.hiddenDevices.includes(d.name));
+
+  return { indicators, download: download ?? steam, devices: shownDevices, agent, notice, show, dismiss: () => setNotice(null) };
 }

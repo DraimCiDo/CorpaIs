@@ -176,9 +176,7 @@ pub async fn voice_stop(
     if text.is_empty() {
         return Err("Речь не распознана".into());
     }
-    arboard::Clipboard::new()
-        .and_then(|mut c| c.set_text(text.clone()))
-        .map_err(|e| e.to_string())?;
+    crate::clipboard::with_clipboard(|c| c.set_text(text.clone()))?;
     if ai::read_config(&dir).auto_insert {
         input::paste(&window, &typing)?;
     }

@@ -13,10 +13,10 @@ import { WeatherIcon } from "./WeatherIcon";
 const HEIGHT = 38;
 
 /** Ширина пилюли при данных настройках: те же прибавки, что у настоящей. */
-export function previewWidth(s: Settings, weather: boolean, music: boolean): number {
+export function previewWidth(s: Settings, weather: boolean, music: boolean, battery = true): number {
   return (
     250 + (hasBody(s.character) ? (s.characterLarge ? 56 : 40) : 0) + (s.seconds ? 22 : 0) + (weather ? 60 : 0) + (music ? 20 : 0) -
-    (s.showClock ? 0 : 50) - (s.showBattery ? 0 : 40)
+    (s.showClock ? 0 : 50) - (s.showBattery && battery ? 0 : 62)
   );
 }
 
@@ -48,7 +48,7 @@ export function Preview({ settings, mood = "idle" }: { settings: Settings; mood?
   }, []);
 
   const weather = settings.pillTemperature;
-  const width = previewWidth(settings, weather, music);
+  const width = previewWidth(settings, weather, music, battery !== null);
   const body = hasBody(settings.character);
   const height = HEIGHT + (body && settings.characterLarge ? 14 : 0);
   const [phase, setPhase] = useState(0);
@@ -88,10 +88,10 @@ export function Preview({ settings, mood = "idle" }: { settings: Settings; mood?
               {forecast ? temperature(forecast.now.temperature) : "18°"}
             </span>
           )}
-          {settings.showBattery && (
+          {settings.showBattery && battery && (
             <span className="battery">
               <BatteryMedium size={18} />
-              {battery?.percent ?? 76}%
+              {battery.percent}%
             </span>
           )}
           {playing && (

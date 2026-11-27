@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use arboard::{Clipboard, ImageData};
+use arboard::ImageData;
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -14,6 +14,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
+use crate::clipboard::with_clipboard;
 use crate::data::DataDir;
 use crate::image;
 use crate::settings::Current;
@@ -186,14 +187,14 @@ fn keep(app: &AppHandle, png: &[u8]) -> Result<(), String> {
     let preview = image::encode_png(small_width, small_height, &small)
         .map(|png| image::data_url("image/png", &png))
         .unwrap_or_default();
-    let picture = ImageData {
-        width: width as usize,
-        height: height as usize,
-        bytes: rgba.into(),
-    };
-    Clipboard::new()
-        .and_then(|mut c| c.set_image(picture))
-        .map_err(|e| e.to_string())?;
+    // Файл уже сохранён: занятый буфер не должен отменять карточку.
+    let copied = with_clipboard(|c| {
+        c.set_image(ImageData {
+            width: width as usize,
+            height: height as usize,
+            bytes: rgba.as_slice().into(),
+        })
+    });
 
     let shot = Shot {
         path: path.to_string_lossy().into_owned(),
@@ -201,7 +202,8 @@ fn keep(app: &AppHandle, png: &[u8]) -> Result<(), String> {
         width,
         height,
     };
-    app.emit("screenshot", shot).map_err(|e| e.to_string())
+    app.emit("screenshot", shot).map_err(|e| e.to_string())?;
+    copied
 }
 
 pub fn full_screen(app: &AppHandle) -> Result<(), String> {
@@ -269,9 +271,7 @@ pub fn capture_close(result: Option<(String, String)>, app: AppHandle) -> Result
     close(&app);
     if let Some((kind, value)) = result {
         if matches!(kind.as_str(), "color" | "qr" | "ocr") {
-            Clipboard::new()
-                .and_then(|mut c| c.set_text(value.clone()))
-                .map_err(|e| e.to_string())?;
+            with_clipboard(|c| c.set_text(value.clone()))?;
             app.emit(&format!("picked-{kind}"), value)
                 .map_err(|e| e.to_string())?;
         }

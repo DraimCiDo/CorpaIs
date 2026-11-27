@@ -15,6 +15,7 @@ mod island;
 mod launcher;
 mod media;
 mod ocr;
+mod periph;
 mod phone;
 mod power;
 mod record;
@@ -99,6 +100,7 @@ fn main() {
             audio::set_app_volume,
             audio::spectrum_set,
             media::media_players,
+            periph::peripherals,
             launcher::shortcuts,
             launcher::shortcut_open,
             launcher::shortcut_pick,

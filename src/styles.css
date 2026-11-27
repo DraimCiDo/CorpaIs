@@ -3,13 +3,20 @@
   --text: #f4f4f5;
   --dim: #8a8a90;
   --bg: #000;
-  --panel: #101011;
-  --line: #333336;
-  --card: #1c1c1e;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   color: var(--text);
   user-select: none;
   color-scheme: dark;
+}
+
+/* --fade приглушает поверхности вместе с прозрачностью самого острова. */
+:root,
+[data-theme] {
+  --fade: 1;
+  --panel: color-mix(in srgb, var(--text) calc(6% * var(--fade)), transparent);
+  --card: color-mix(in srgb, var(--text) calc(11% * var(--fade)), transparent);
+  --line: color-mix(in srgb, var(--text) calc(18% * var(--fade)), transparent);
+  --solid: color-mix(in srgb, var(--bg), var(--text) 12%);
 }
 
 :root,
@@ -17,18 +24,12 @@
   --text: #f4f4f5;
   --dim: #8a8a90;
   --bg: #000;
-  --panel: #101011;
-  --line: #333336;
-  --card: #1c1c1e;
 }
 
 [data-theme="light"] {
   --text: #18181b;
   --dim: #6b6b73;
   --bg: #f7f7f9;
-  --panel: #ececf0;
-  --line: #d3d3da;
-  --card: #e2e2e8;
   color-scheme: light;
 }
 
@@ -2841,4 +2842,123 @@ kbd {
 .recent button {
   text-align: left;
   line-height: 1.7;
+}
+
+/* Всплывающее поверх карточек остаётся непрозрачным. */
+.app-mixer,
+.player-choice,
+.volume select,
+select option {
+  background: var(--solid);
+}
+
+.island-faded {
+  --panel: color-mix(in srgb, var(--text) calc(6% * var(--fade)), transparent);
+  --card: color-mix(in srgb, var(--text) calc(11% * var(--fade)), transparent);
+  --line: color-mix(in srgb, var(--text) calc(18% * var(--fade)), transparent);
+}
+
+.island-faded .sky,
+.island-faded .player .backdrop,
+.island-faded .controls .play,
+.island-faded .round.is-on {
+  opacity: var(--fade);
+}
+
+.island-faded .player .backdrop {
+  opacity: calc(0.28 * var(--fade));
+}
+
+/* Волна под музыку */
+
+.wave-line {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wave-line.is-hidden {
+  display: none;
+}
+
+/* Маленькая пилюля раскладки */
+
+.chip-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.error-card {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 440px;
+  height: 66px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.error-card svg {
+  flex: none;
+  color: #ff6b61;
+}
+
+.toast {
+  max-width: 600px;
+  white-space: normal;
+  text-align: center;
+  color: #fff;
+}
+
+.player-choice {
+  max-width: 104px;
+  font-size: 11px;
+}
+/* Заряд устройств */
+
+.tile.peripherals {
+  justify-content: flex-start;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.peripheral {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.pill-meter.is-low {
+  color: #ff6b61;
+}
+
+/* Плеер: подписи не сжимаются, уступает обложка. */
+
+.player > strong,
+.player > .line,
+.player > .progress,
+.player > .controls {
+  flex: none;
+}
+
+.player:not(.is-compact) > .art {
+  flex: 0 1 90px;
+  min-height: 0;
+  height: auto;
+  width: auto;
+  aspect-ratio: 1;
 }

@@ -30,6 +30,31 @@ const MAX_PIXELS: usize = 40_000_000;
 
 pub struct Store(pub Mutex<History>);
 
+/// Windows даёт открыть буфер только одному: свои потоки встают в очередь.
+static CLIPBOARD: Mutex<()> = Mutex::new(());
+
+pub fn with_clipboard<T>(
+    mut action: impl FnMut(&mut Clipboard) -> Result<T, arboard::Error>,
+) -> Result<T, String> {
+    let _turn = CLIPBOARD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut last = None;
+    for attempt in 0..6 {
+        if attempt > 0 {
+            thread::sleep(Duration::from_millis(40 * attempt));
+        }
+        match Clipboard::new().and_then(|mut clipboard| action(&mut clipboard)) {
+            Ok(value) => return Ok(value),
+            // Нужного содержимого нет — повторять незачем.
+            Err(arboard::Error::ContentNotAvailable) => {
+                return Err("В буфере нет подходящего содержимого".into())
+            }
+            Err(error) => last = Some(error),
+        }
+    }
+    eprintln!("буфер обмена: {last:?}");
+    Err("Буфер обмена занят другой программой. Попробуйте ещё раз".into())
+}
+
 fn with<T>(
     store: &State<'_, Store>,
     action: impl FnOnce(&History) -> rusqlite::Result<T>,
@@ -62,9 +87,6 @@ fn capture(app: &AppHandle) -> bool {
     if is_private() {
         return false;
     }
-    let Ok(mut clipboard) = Clipboard::new() else {
-        return false;
-    };
     let source = source_name();
     let (limit, ignored) = app
         .state::<Current>()
@@ -82,13 +104,13 @@ fn capture(app: &AppHandle) -> bool {
         .unwrap_or_default();
     let store = app.state::<Store>();
 
-    if let Ok(text) = clipboard.get_text() {
+    if let Ok(text) = with_clipboard(|c| c.get_text()) {
         if text.trim().is_empty() || text.len() > MAX_TEXT {
             return false;
         }
         return with(&store, |h| h.add(Content::Text(&text), &source, now, limit)).is_ok();
     }
-    let Ok(picture) = clipboard.get_image() else {
+    let Ok(picture) = with_clipboard(|c| c.get_image()) else {
         return false;
     };
     let (width, height) = (picture.width as u32, picture.height as u32);
@@ -190,16 +212,16 @@ pub fn clip_use(
     typing: State<'_, Typing>,
 ) -> Result<(), String> {
     let (text, png) = with(&store, |h| h.content(id))?;
-    let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
     if let Some(text) = text {
-        clipboard.set_text(text).map_err(|e| e.to_string())?;
+        with_clipboard(|c| c.set_text(text.clone()))?;
     } else if let Some((width, height, bytes)) = png.as_deref().and_then(image::decode_png) {
-        let picture = ImageData {
-            width: width as usize,
-            height: height as usize,
-            bytes: Cow::Owned(bytes),
-        };
-        clipboard.set_image(picture).map_err(|e| e.to_string())?;
+        with_clipboard(|c| {
+            c.set_image(ImageData {
+                width: width as usize,
+                height: height as usize,
+                bytes: Cow::Borrowed(&bytes),
+            })
+        })?;
     }
     if paste {
         input::paste(&window, &typing)?;
@@ -224,23 +246,18 @@ pub fn clip_clear(store: State<'_, Store>) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub fn clipboard_text() -> String {
-    Clipboard::new()
-        .and_then(|mut c| c.get_text())
-        .unwrap_or_default()
+    with_clipboard(|c| c.get_text()).unwrap_or_default()
 }
 
 #[tauri::command(async)]
 pub fn copy_text(text: String) -> Result<(), String> {
-    Clipboard::new()
-        .and_then(|mut c| c.set_text(text))
-        .map_err(|e| e.to_string())
+    with_clipboard(|c| c.set_text(text.clone()))
 }
 
 /// Вставка без форматирования: в буфере остаётся только сам текст.
 #[tauri::command(async)]
 pub fn paste_plain(window: WebviewWindow, typing: State<'_, Typing>) -> Result<(), String> {
-    let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
-    let text = clipboard.get_text().map_err(|_| "В буфере нет текста".to_string())?;
-    clipboard.set_text(text).map_err(|e| e.to_string())?;
+    let text = with_clipboard(|c| c.get_text()).map_err(|_| "В буфере нет текста".to_string())?;
+    with_clipboard(|c| c.set_text(text.clone()))?;
     input::paste(&window, &typing)
 }

@@ -9,7 +9,10 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as Manager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
+use windows::core::HSTRING;
 use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
+use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED};
+use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
 
 use crate::image;
 use crate::settings::Current;
@@ -43,6 +46,44 @@ fn source_of(session: &Session) -> String {
         .unwrap_or_default()
 }
 
+#[derive(Serialize)]
+pub struct Player {
+    id: String,
+    name: String,
+}
+
+/// Имя приложения из папки «Приложения»: так его называет сама Windows.
+fn shell_name(id: &str) -> Option<String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let item: IShellItem =
+            SHCreateItemFromParsingName(&HSTRING::from(format!(r"shell:AppsFolder\{id}")), None)
+                .ok()?;
+        let raw = item.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?;
+        let name = raw.to_string().ok();
+        CoTaskMemFree(Some(raw.0 as *const _));
+        name.filter(|n| !n.is_empty())
+    }
+}
+
+/// Запасной вариант: «chrome.exe» → «chrome», «Maker.App_hash!App» → «App».
+fn tidy_name(id: &str) -> String {
+    let id = id.split('!').next().unwrap_or(id);
+    let id = id.split('_').next().unwrap_or(id);
+    let id = id.trim_end_matches(".exe").trim_end_matches(".EXE");
+    let name = id.rsplit(['.', '\\']).next().unwrap_or(id);
+    // Одни шестнадцатеричные знаки человеку ничего не говорят.
+    if name.len() >= 8 && name.chars().all(|c| c.is_ascii_hexdigit()) {
+        "Плеер".into()
+    } else {
+        name.into()
+    }
+}
+
+fn friendly(id: &str) -> String {
+    shell_name(id).unwrap_or_else(|| tidy_name(id))
+}
+
 /// Выбранный плеер; иначе текущий по мнению Windows; скрытые пропускаются.
 fn session(app: &AppHandle) -> windows::core::Result<Session> {
     let manager = Manager::RequestAsync()?.join()?;
@@ -66,7 +107,7 @@ fn session(app: &AppHandle) -> windows::core::Result<Session> {
 
 /// Все плееры, о которых знает Windows, вместе со скрытыми.
 #[tauri::command(async)]
-pub fn media_players() -> Vec<String> {
+pub fn media_players() -> Vec<Player> {
     let list = || -> windows::core::Result<Vec<String>> {
         let mut found: Vec<String> = Manager::RequestAsync()?
             .join()?
@@ -78,7 +119,26 @@ pub fn media_players() -> Vec<String> {
         found.dedup();
         Ok(found)
     };
-    list().unwrap_or_default()
+    list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|id| Player {
+            name: friendly(&id),
+            id,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tidy_name;
+
+    #[test]
+    fn identifiers_become_readable_names() {
+        assert_eq!(tidy_name("chrome.exe"), "chrome");
+        assert_eq!(tidy_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "SpotifyMusic");
+        assert_eq!(tidy_name("308046B0AF4A39CB"), "Плеер");
+    }
 }
 
 fn read_art(reference: IRandomAccessStreamReference) -> windows::core::Result<String> {

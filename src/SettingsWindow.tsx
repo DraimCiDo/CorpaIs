@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { AiConfig, Devices, UpdateStatus, call } from "./bridge";
+import { AiConfig, Devices, Player, UpdateStatus, call } from "./bridge";
 import { ISLAND_COLORS } from "./behavior";
 import { CHARACTERS, Character, GROUPS, MOODS, Mood, hasBody } from "./Character";
 import { Preview } from "./Preview";
@@ -162,14 +162,15 @@ function Programs({ apps, change }: { apps: string[]; change: (apps: string[]) =
 }
 
 function Players({ hidden, change }: { hidden: string[]; change: (hidden: string[]) => void }) {
-  const [players, setPlayers] = useState<string[]>([]);
+  const [players, setPlayers] = useState<Player[]>([]);
   useEffect(() => void call("media_players").then(setPlayers), []);
-  const all = [...new Set([...players, ...hidden])];
+  const names = Object.fromEntries(players.map((p) => [p.id, p.name]));
+  const all = [...new Set([...players.map((p) => p.id), ...hidden])];
   return (
     <>
       <Row title="Какие плееры показывать" note={all.length ? "Выключенные не попадают на остров" : "Сейчас ни один плеер не открыт"} />
       {all.map((id) => (
-        <Switch key={id} title={id} on={!hidden.includes(id)} change={(on) => change(on ? hidden.filter((h) => h !== id) : [...hidden, id])} />
+        <Switch key={id} title={names[id] ?? id} on={!hidden.includes(id)} change={(on) => change(on ? hidden.filter((h) => h !== id) : [...hidden, id])} />
       ))}
     </>
   );
@@ -198,6 +199,8 @@ function Sound({ settings, save }: PageProps) {
 
 function General({ settings, save, peek }: PageProps) {
   const [monitors, setMonitors] = useState<string[]>([]);
+  const [hasBattery, setHasBattery] = useState(false);
+  useEffect(() => void call("battery").then((b) => setHasBattery(b !== null)), []);
   useEffect(() => void call("monitors").then(setMonitors), []);
 
   /** Ползунок прозрачности: в настройках хранится непрозрачность. */
@@ -275,7 +278,7 @@ function General({ settings, save, peek }: PageProps) {
         <Row title="Формат времени">
           <Choice value={settings.timeFormat} options={[["auto", "Авто"], ["24", "24 часа"], ["12", "12 часов"]]} change={(timeFormat) => save({ timeFormat })} />
         </Row>
-        <Switch title="Заряд батареи" note="На компьютере с аккумулятором" on={settings.showBattery} change={(showBattery) => save({ showBattery })} />
+        {hasBattery && <Switch title="Заряд батареи" on={settings.showBattery} change={(showBattery) => save({ showBattery })} />}
         <Switch title="Сквозной режим" note="Свёрнутый остров пропускает клики и не раскрывается под курсором. Открывается клавишами" on={settings.through} change={(through) => save({ through })} />
         {transparency("Прозрачность в сквозном режиме", "throughOpacity")}
         <Row title="Задержка открытия" note="Сколько держать курсор на острове">
@@ -668,6 +671,22 @@ function Lines({ label, value, placeholder, change }: { label: string; value: st
   );
 }
 
+function Devices({ hidden, change }: { hidden: string[]; change: (hidden: string[]) => void }) {
+  const [found, setFound] = useState<{ name: string; level: number }[]>([]);
+  useEffect(() => void call("peripherals").then(setFound), []);
+  const names = [...new Set([...found.map((d) => d.name), ...hidden])];
+  return (
+    <>
+      {names.map((name) => {
+        const level = found.find((d) => d.name === name)?.level;
+        return (
+          <Switch key={name} title={name} note={level === undefined ? "Сейчас не отвечает" : `Заряд ${level} %`} on={!hidden.includes(name)} change={(on) => change(on ? hidden.filter((h) => h !== name) : [...hidden, name])} />
+        );
+      })}
+    </>
+  );
+}
+
 type Flag = "evVolume" | "evPrivacy" | "evDownloads" | "evSteam" | "evLayout" | "evCaps" | "evVpn" | "vpnGeo" | "evAgents" | "layoutPill" | "desktopPill";
 
 function Events({ settings, save }: PageProps) {
@@ -713,9 +732,10 @@ function Events({ settings, save }: PageProps) {
       </Card>
 
       <Card title="Устройства и компьютер">
-        <Row title="Заряд Bluetooth-устройств" note="Только то, что устройство сообщает Windows">
-          <Choice value={settings.btMode} options={[["off", "Не показывать"], ["low", "Когда мало"], ["always", "Всегда"]]} change={(btMode) => save({ btMode })} />
+        <Row title="Заряд мыши, наушников и других устройств" note="Bluetooth, а также приёмники ASUS ROG и Logitech">
+          <Choice value={settings.batteryMode} options={[["off", "Не показывать"], ["low", "Когда мало"], ["always", "Всегда"]]} change={(batteryMode) => save({ batteryMode })} />
         </Row>
+        <Devices hidden={settings.hiddenDevices} change={(hiddenDevices) => save({ hiddenDevices })} />
         <Row title="Мало заряда — это">
           <Slider label="Порог заряда" value={settings.btThreshold} min={5} max={50} unit="%" change={(btThreshold) => save({ btThreshold })} />
         </Row>
