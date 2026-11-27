@@ -54,8 +54,21 @@ pub struct Settings {
     pub opacity_open: u32,
     pub seconds: bool,
     pub character: String,
-    /// «off», «on» или «winter».
+    /// «off», «always» или «dates».
     pub holiday: String,
+    /// «MM-DD», обе даты включительно.
+    pub holiday_from: String,
+    pub holiday_to: String,
+    pub snow: bool,
+    pub snow_cap: bool,
+    /// «off», «blink», «wave» или «music».
+    pub garland: String,
+    pub snow_density: u32,
+    pub screen_snow: bool,
+    /// Персонаж на время музыки; пусто — тот же.
+    pub character_music: String,
+    pub liquid_under: bool,
+    pub character_large: bool,
     /// «notch» (вырез от края) или «capsule».
     pub shape: String,
     /// Свой цвет острова «#rrggbb»; пусто — цвет темы.
@@ -114,8 +127,18 @@ impl Default for Settings {
             opacity_closed: 100,
             opacity_open: 100,
             seconds: false,
-            character: "none".into(),
+            character: "liquid".into(),
             holiday: "off".into(),
+            holiday_from: "12-15".into(),
+            holiday_to: "01-15".into(),
+            snow: true,
+            snow_cap: true,
+            garland: "blink".into(),
+            snow_density: 100,
+            screen_snow: false,
+            character_music: String::new(),
+            liquid_under: true,
+            character_large: false,
             shape: "notch".into(),
             island_color: String::new(),
             through_opacity: 45,
@@ -162,6 +185,13 @@ impl Settings {
         self.opacity_open = self.opacity_open.clamp(20, 100);
         self.through_opacity = self.through_opacity.clamp(20, 100);
         self.open_delay = self.open_delay.min(600);
+        self.snow_density = self.snow_density.clamp(25, 300);
+        // Названия из прежних версий.
+        match self.holiday.as_str() {
+            "on" => self.holiday = "always".into(),
+            "winter" => self.holiday = "dates".into(),
+            _ => {}
+        }
         self.close_delay = self.close_delay.clamp(100, 1500);
         self.apps = self
             .apps
@@ -290,6 +320,53 @@ pub fn gpu_wanted() -> bool {
     dir.is_none_or(|dir| load(&DataDir(dir)).gpu)
 }
 
+/// Окно снега по всему экрану появляется и убирается вместе с настройкой.
+fn sync_snow(app: &AppHandle, on: bool) {
+    let existing = app.get_webview_window("snow");
+    if !on {
+        if let Some(window) = existing {
+            let _ = window.close();
+        }
+        return;
+    }
+    if existing.is_some() {
+        return;
+    }
+    let app = app.clone();
+    // Окно нельзя создавать из потока событий: Windows зависает.
+    std::thread::spawn(move || {
+        let build = || -> tauri::Result<()> {
+            let Some(monitor) = app.primary_monitor()? else {
+                return Ok(());
+            };
+            let window = WebviewWindowBuilder::new(&app, "snow", WebviewUrl::App("index.html".into()))
+                .title("CorpaIs — снег")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .resizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focused(false)
+                .focusable(false)
+                .content_protected(true)
+                .visible(false)
+                .build()?;
+            window.set_ignore_cursor_events(true)?;
+            window.set_position(*monitor.position())?;
+            window.set_size(*monitor.size())?;
+            window.show()
+        };
+        if let Err(error) = build() {
+            eprintln!("снег: {error}");
+        }
+    });
+}
+
+pub fn screen_snow(app: &AppHandle, on: bool) {
+    sync_snow(app, on);
+}
+
 /// Применяет настройки к окну и клавишам.
 pub fn apply(app: &AppHandle, settings: &Settings) -> Result<Vec<String>, String> {
     let window = app
@@ -381,6 +458,12 @@ pub fn system_24h() -> bool {
         .open_subkey(r"Control Panel\International")
         .and_then(|key| key.get_value::<String, _>("sShortTime"))
         .map_or(true, |format| format.contains('H'))
+}
+
+/// Идёт ли снег по экрану прямо сейчас, решает интерфейс: он знает даты.
+#[tauri::command(async)]
+pub fn snow_set(on: bool, app: AppHandle) {
+    screen_snow(&app, on);
 }
 
 #[tauri::command]

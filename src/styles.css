@@ -2633,3 +2633,162 @@ kbd {
 .row select {
   max-width: 100%;
 }
+/* Персонажи и праздники */
+
+.character {
+  color: var(--text);
+}
+
+.settings .preview .character {
+  color: #fff;
+}
+
+.settings h3 {
+  padding: 12px 12px 0;
+  font-size: 11px;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+
+.settings .group > div > .gallery {
+  border: 0;
+}
+
+.island-sample {
+  width: 64px;
+  height: 24px;
+  align-self: start;
+  border-radius: 0 0 11px 11px;
+  background: #000;
+  box-shadow: 0 0 0 1px #333;
+}
+
+.island-sample.is-liquid {
+  border-bottom: 2px solid #8ea2ff;
+}
+
+.character-wag {
+  transform-origin: 16px 6px;
+  animation: wag 1.2s ease-in-out infinite alternate;
+}
+
+.character-sway {
+  transform-origin: 16px 2px;
+  animation: wag 2.2s ease-in-out infinite alternate;
+}
+
+.is-music .character-wag,
+.is-done .character-wag {
+  animation-duration: 0.4s;
+}
+
+.character-blink {
+  animation: glow 1s ease-in-out infinite alternate;
+}
+
+.character-flicker {
+  transform-origin: 16px 24px;
+  animation: flicker 0.7s ease-in-out infinite alternate;
+}
+
+.character-float {
+  animation: float 2.4s ease-in-out infinite alternate;
+}
+
+.character-swim {
+  animation: swim 2.8s ease-in-out infinite alternate;
+}
+
+.character-spin {
+  transform-origin: 16px 16px;
+  animation: spin 6s linear infinite;
+}
+
+.character-spin.is-fast,
+.is-thinking .character-spin {
+  animation-duration: 1.4s;
+}
+
+.character-bubbles circle {
+  animation: bubble 3s ease-in-out infinite alternate;
+}
+
+.character-bubbles circle:nth-child(2) {
+  animation-delay: -1s;
+}
+
+.character-bubbles circle:nth-child(3) {
+  animation-delay: -2s;
+}
+
+.character-ball {
+  transform-origin: 9px 4px;
+  animation: ball 0.9s ease-in-out infinite alternate;
+}
+
+.character-ball.is-right {
+  transform-origin: 23px 4px;
+  animation-name: ball-right;
+}
+
+.character-pulse {
+  stroke-dasharray: 90 10;
+  animation: dash 1.4s linear infinite;
+}
+
+.character.is-done {
+  animation: hop 0.35s ease-in-out infinite alternate;
+}
+
+.character.is-file {
+  animation: shake 0.8s ease-in-out infinite;
+}
+
+@keyframes wag {
+  from { rotate: -7deg; }
+  to { rotate: 7deg; }
+}
+
+@keyframes flicker {
+  to { scale: 0.92 1.07; }
+}
+
+@keyframes float {
+  to { translate: 0 -2.5px; }
+}
+
+@keyframes swim {
+  from { translate: -3px 1px; }
+  to { translate: 3px -1px; }
+}
+
+@keyframes bubble {
+  to { translate: 0 -6px; }
+}
+
+@keyframes ball {
+  0% { rotate: 24deg; }
+  50%, 100% { rotate: 0deg; }
+}
+
+@keyframes ball-right {
+  0%, 50% { rotate: 0deg; }
+  100% { rotate: -24deg; }
+}
+
+@keyframes dash {
+  to { stroke-dashoffset: -100; }
+}
+
+.garland-wave .lamp {
+  animation-duration: 0.9s;
+}
+
+.is-playing .garland-music .lamp {
+  animation-duration: 0.25s;
+}
+
+.snow-cap {
+  position: absolute;
+  left: 0;
+}

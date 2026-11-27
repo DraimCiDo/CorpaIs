@@ -12,6 +12,8 @@ export type Shape = {
   pull: number;
   /** Спектр звука: низкие слева, высокие справа, 0..1. */
   bands?: number[];
+  /** Фаза собственной ряби жидкого острова; без неё край спокоен. */
+  wave?: number;
 };
 
 const EAR = 14;
@@ -20,7 +22,7 @@ const STEP = 6;
 /** Отступ капсулы от края экрана. */
 export const CAPSULE_GAP = 6;
 
-export function islandPath({ center, width, height, radius, pullX, pull, capsule, bands }: Shape): string {
+export function islandPath({ center, width, height, radius, pullX, pull, capsule, bands, wave: phase }: Shape): string {
   const left = center - width / 2;
   const right = center + width / 2;
   if (capsule) {
@@ -45,12 +47,12 @@ export function islandPath({ center, width, height, radius, pullX, pull, capsule
     // На концах прогиб гаснет, чтобы край сходился с углами без ступенек.
     const envelope = Math.sin((Math.PI * (x - from)) / (to - from));
     const bulge = pull * Math.exp(-(((x - pullX) / 34) ** 2));
-    let wave = 0;
+    let wave = phase === undefined ? 0 : (Math.sin(x / 14 + phase) + Math.sin(x / 31 - phase * 0.7)) * 0.9;
     if (bands?.length) {
       const place = ((x - from) / (to - from)) * (bands.length - 1);
       const i = Math.floor(place);
       const level = bands[i] + ((bands[i + 1] ?? bands[i]) - bands[i]) * (place - i);
-      wave = level * 12;
+      wave += level * 12;
     }
     d += ` L ${x.toFixed(1)} ${(height + (bulge + wave) * envelope).toFixed(2)}`;
   }

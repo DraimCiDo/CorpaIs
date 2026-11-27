@@ -18,9 +18,12 @@ describe("настройки", () => {
     expect(press("KeyA", { shiftKey: true })).toBeNull();
     expect(press("ControlLeft", { ctrlKey: true })).toBeNull();
   });
-  it("зимой включает праздник только в декабре и январе", () => {
-    expect(holidayNow("winter", new Date(2026, 11, 1))).toBe(true);
-    expect(holidayNow("winter", new Date(2026, 10, 27))).toBe(false);
-    expect(holidayNow("off", new Date(2026, 11, 1))).toBe(false);
+  it("праздник по датам переходит через Новый год", () => {
+    const s = { holiday: "dates" as const, holidayFrom: "12-15", holidayTo: "01-15" };
+    expect(holidayNow(s, new Date(2026, 11, 15))).toBe(true);
+    expect(holidayNow(s, new Date(2027, 0, 15))).toBe(true);
+    expect(holidayNow(s, new Date(2026, 10, 27))).toBe(false);
+    expect(holidayNow({ ...s, holiday: "off" }, new Date(2026, 11, 20))).toBe(false);
+    expect(holidayNow({ ...s, holidayFrom: "03-01", holidayTo: "03-10" }, new Date(2026, 2, 5))).toBe(true);
   });
 });

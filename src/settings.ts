@@ -18,7 +18,17 @@ export type Settings = {
   opacityOpen: number;
   seconds: boolean;
   character: string;
-  holiday: "off" | "on" | "winter";
+  holiday: "off" | "always" | "dates";
+  holidayFrom: string;
+  holidayTo: string;
+  snow: boolean;
+  snowCap: boolean;
+  garland: "off" | "blink" | "wave" | "music";
+  snowDensity: number;
+  screenSnow: boolean;
+  characterMusic: string;
+  liquidUnder: boolean;
+  characterLarge: boolean;
   hiddenTabs: string[];
   pillTemperature: boolean;
   rainWarning: boolean;
@@ -66,8 +76,18 @@ export const DEFAULTS: Settings = {
   opacityClosed: 100,
   opacityOpen: 100,
   seconds: false,
-  character: "none",
+  character: "liquid",
   holiday: "off",
+  holidayFrom: "12-15",
+  holidayTo: "01-15",
+  snow: true,
+  snowCap: true,
+  garland: "blink",
+  snowDensity: 100,
+  screenSnow: false,
+  characterMusic: "",
+  liquidUnder: true,
+  characterLarge: false,
   hiddenTabs: [],
   pillTemperature: true,
   rainWarning: true,
@@ -101,8 +121,14 @@ export const DEFAULTS: Settings = {
   hotkeys: {},
 };
 
-export const holidayNow = (holiday: Settings["holiday"], date: Date) =>
-  holiday === "on" || (holiday === "winter" && (date.getMonth() === 11 || date.getMonth() === 0));
+/** Идёт ли праздник сегодня. Промежуток может переходить через Новый год. */
+export function holidayNow(s: Pick<Settings, "holiday" | "holidayFrom" | "holidayTo">, date: Date): boolean {
+  if (s.holiday !== "dates") return s.holiday === "always";
+  const today = `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return s.holidayFrom <= s.holidayTo
+    ? today >= s.holidayFrom && today <= s.holidayTo
+    : today >= s.holidayFrom || today <= s.holidayTo;
+}
 
 /** Тема и цвет для всего окна. */
 function paint({ theme, accent, islandColor }: Settings, themed: boolean): () => void {

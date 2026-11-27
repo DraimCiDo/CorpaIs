@@ -15,8 +15,8 @@ import {
 import { Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
 import { Card } from "./Card";
 import { CommandBar } from "./CommandBar";
-import { send } from "./ai";
-import { Character, Mood } from "./Character";
+import { send, useBusy } from "./ai";
+import { Character, Mood, hasBody } from "./Character";
 import { Holiday } from "./Holiday";
 import { holidayNow, useSettings } from "./settings";
 import { useLive } from "./live";
@@ -123,10 +123,19 @@ export function Island() {
     }
   }, [soon, show]);
   // Пилюле с таймером, загрузкой и значками нужно больше места.
+  const thinking = useBusy();
+  const [done, setDone] = useState(false);
+  const [carrying, setCarrying] = useState(false);
+  // Другой персонаж на время музыки.
+  const character = (track?.playing && settings.characterMusic) || settings.character;
+  const body = hasBody(character);
+  // Жидкий край: сам по себе или под персонажем.
+  const liquid = character === "liquid" || (body && settings.liquidUnder);
+  const closedHeight = SIZES.closed.height + (body && settings.characterLarge ? 14 : 0);
   const musicWidth = track ? MUSIC_WIDTH[settings.pillMusic] : 0;
   const closedWidth = Math.min(
     SIZES.open.width,
-    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast && settings.pillTemperature ? 60 : 0) + (settings.character !== "none" ? 40 : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
+    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast && settings.pillTemperature ? 60 : 0) + (body ? (settings.characterLarge ? 56 : 40) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
       (settings.showClock ? 0 : 50) - (settings.showBattery ? 0 : 40) + musicWidth,
   );
   // Мини-плеер открывается щелчком: иначе до его кнопок не добраться.
@@ -134,12 +143,23 @@ export function Island() {
 
   const bands = useRef<number[]>([]);
   const listening = settings.edgeSpectrum && Boolean(track?.playing) && view !== "command" && !hidden0(settings, front);
-  const size = view === "closed" ? { ...SIZES.closed, width: closedWidth } : SIZES[view];
+  const size = view === "closed" ? { ...SIZES.closed, width: closedWidth, height: closedHeight } : SIZES[view];
   // Прячется только свёрнутый остров: карточки, команды и запись выходят сами.
   const reason = view === "closed" ? hideReason(settings, front, Boolean(track?.playing)) : null;
   const revealable = canReveal(reason, settings);
   const hidden = reason !== null && !(revealed && revealable);
   const gap = settings.shape === "capsule" ? CAPSULE_GAP : 0;
+  const festive = holidayNow(settings, new Date());
+  useEffect(() => void call("snow_set", { on: festive && settings.screenSnow && !front.fullscreen }), [festive, settings.screenSnow, front.fullscreen]);
+
+  // Короткая радость после удачного действия.
+  const lastNotice = live.notice?.id;
+  useEffect(() => {
+    if (!live.notice || !["screenshot", "downloaded", "video", "voice", "ocr", "color"].includes(live.notice.kind)) return;
+    setDone(true);
+    const timer = setTimeout(() => setDone(false), 2500);
+    return () => clearTimeout(timer);
+  }, [lastNotice]);
   // Нулевая область: клики проходят сквозь остров, и он не раскрывается.
   const passing = view === "closed" && (settings.through || hidden);
   const area = passing
@@ -149,8 +169,9 @@ export function Island() {
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
-  const state = useRef({ view, pinned, size, area, hidden, revealable, byClick, capsule: gap > 0 });
-  state.current = { view, pinned, size, area, hidden, revealable, byClick, capsule: gap > 0 };
+  const ripple = liquid && view === "closed" && !hidden && !gap;
+  const state = useRef({ view, pinned, size, area, hidden, revealable, byClick, capsule: gap > 0, liquid, ripple });
+  state.current = { view, pinned, size, area, hidden, revealable, byClick, capsule: gap > 0, liquid, ripple };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -195,10 +216,10 @@ export function Island() {
       m.radius += (goal.radius - m.radius) * Math.min(dt * 12, 1);
 
       const near = Math.abs(c.x - CENTER) < m.width / 2 && c.y - m.height < 70;
-      const pullGoal = near ? Math.max(0, 9 - Math.abs(c.y - m.height) / 8) : 0;
+      const pullGoal = near && state.current.liquid ? Math.max(0, 9 - Math.abs(c.y - m.height) / 8) : 0;
       m.pull += (pullGoal - m.pull) * Math.min(dt * 10, 1);
 
-      pathRef.current?.setAttribute("d", islandPath({ center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, bands: bands.current }));
+      pathRef.current?.setAttribute("d", islandPath({ center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, bands: bands.current, wave: state.current.ripple ? now / 700 : undefined }));
       if (bodyRef.current) {
         bodyRef.current.style.width = `${m.width}px`;
         bodyRef.current.style.height = `${m.height}px`;
@@ -209,7 +230,12 @@ export function Island() {
         Math.abs(goal.height - m.height) < 0.2 &&
         Math.abs(m.vw) + Math.abs(m.vh) < 1 &&
         Math.abs(pullGoal - m.pull) < 0.05;
-      frame.current = settled ? 0 : requestAnimationFrame(step);
+      // Жидкий край не замирает; кадры берутся реже, когда больше ничего не движется.
+      frame.current = !settled
+        ? requestAnimationFrame(step)
+        : state.current.ripple
+          ? window.setTimeout(() => requestAnimationFrame(step), 66)
+          : 0;
     };
     frame.current = requestAnimationFrame(step);
   }, []);
@@ -218,7 +244,7 @@ export function Island() {
     void call("set_hit_area", { area: state.current.area });
     if (view === "closed" || view === "card" || view === "strip") stopTyping();
     animate();
-  }, [view, size.width, passing, gap, settings.scale, animate]);
+  }, [view, size.width, size.height, passing, gap, ripple, settings.scale, animate]);
 
   // Край-эквалайзер: Rust присылает спектр, только пока его просят.
   useEffect(() => {
@@ -384,6 +410,7 @@ export function Island() {
       subscribe("record", () => void recorders.toggleRecording()),
       onFileDrag((event) => {
         plan(null);
+        setCarrying(event.type !== "drop");
         setCommand(false);
         setTab("shelf");
         setOpen(true);
@@ -415,8 +442,10 @@ export function Island() {
         <path ref={pathRef} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, capsule: gap > 0 })} />
       </svg>
 
-      {view === "closed" && !hidden && holidayNow(settings.holiday, new Date()) && (
-        <Holiday width={closedWidth} height={SIZES.closed.height} />
+      {view === "closed" && !hidden && festive && (
+        <div className={track?.playing ? "festive is-playing" : "festive"}>
+          <Holiday width={closedWidth} height={closedHeight + gap} settings={settings} capTop={gap || undefined} />
+        </div>
       )}
 
       <div
@@ -440,9 +469,18 @@ export function Island() {
           agent={live.agent}
           character={
             <Character
-              kind={settings.character}
+              kind={character}
+              size={settings.characterLarge ? 40 : 28}
               look={look}
-              mood={(alert || live.agent?.state === "waiting" ? "alert" : asleep ? "sleep" : "idle") as Mood}
+              mood={
+                (carrying ? "file"
+                  : alert || live.agent?.state === "waiting" ? "alert"
+                  : thinking || live.agent?.state === "working" ? "thinking"
+                  : done || live.agent?.state === "done" ? "done"
+                  : track?.playing ? "music"
+                  : asleep ? "sleep"
+                  : "idle") as Mood
+              }
             />
           }
         />

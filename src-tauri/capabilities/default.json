@@ -1,5 +1,5 @@
 {
   "identifier": "default",
-  "windows": ["island", "capture", "settings"],
+  "windows": ["island", "capture", "settings", "snow"],
   "permissions": ["core:default", "drag:default"]
 }

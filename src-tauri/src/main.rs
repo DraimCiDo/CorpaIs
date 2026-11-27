@@ -150,6 +150,7 @@ fn main() {
             settings::monitors,
             settings::settings_open,
             settings::quit,
+            settings::snow_set,
             settings::system_24h,
             agents::agent_connected,
             agents::agent_connect,

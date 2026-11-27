@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { AiConfig, Devices, UpdateStatus, call } from "./bridge";
 import { ISLAND_COLORS } from "./behavior";
-import { CHARACTERS, Character, Mood } from "./Character";
+import { CHARACTERS, Character, GROUPS, MOODS, Mood, hasBody } from "./Character";
 import { Preview } from "./Preview";
 import { Settings, hotkeyFrom, useSettings } from "./settings";
 import { useStore } from "./store";
@@ -303,32 +303,96 @@ function General({ settings, save, peek }: PageProps) {
 
 function Characters({ settings, save, mood, setMood }: PageProps) {
   return (
-    <Card>
-      <Row title="Посмотреть реакцию">
-        <Choice value={mood} options={[["idle", "Покой"], ["music", "Музыка"], ["alert", "Внимание"], ["sleep", "Сон"]]} change={setMood} />
-      </Row>
-      <div className="gallery">
-        {CHARACTERS.map(([id, name]) => (
-          <button key={id} aria-pressed={settings.character === id} onClick={() => save({ character: id })}>
-            <span className="preview"><Character kind={id} mood={mood} size={56} /></span>
-            {name}
-          </button>
+    <>
+      <Card>
+        <Row title="Пока играет музыка" note="Другой персонаж на это время: например, котик в покое, а танцует медуза">
+          <select aria-label="Персонаж во время музыки" value={settings.characterMusic} onChange={(e) => save({ characterMusic: e.target.value })}>
+            <option value="">Тот же, что всегда</option>
+            {CHARACTERS.filter(([id]) => hasBody(id)).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </Row>
+        <Switch title="Жидкий край под персонажем" note="Край тянется к курсору и колышется" on={settings.liquidUnder} change={(liquidUnder) => save({ liquidUnder })} />
+        <Row title="Размер в пилюле" note="Крупному персонажу нужна пилюля повыше">
+          <Choice value={settings.characterLarge ? "large" : "normal"} options={[["normal", "Обычный"], ["large", "Крупный"]]} change={(size) => save({ characterLarge: size === "large" })} />
+        </Row>
+      </Card>
+      <Card>
+        <Row title="Посмотреть реакцию" wide>
+          <Choice value={mood} options={MOODS} change={setMood} />
+        </Row>
+        {GROUPS.map(([group, list]) => (
+          <div key={group}>
+            <h3>{group}</h3>
+            <div className="gallery">
+              {list.map(([id, name]) => (
+                <button key={id} aria-pressed={settings.character === id} onClick={() => save({ character: id })}>
+                  <span className="preview">
+                    {hasBody(id) ? <Character kind={id} mood={mood} size={56} /> : <span className={`island-sample is-${id}`} />}
+                  </span>
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
-      </div>
-    </Card>
+      </Card>
+    </>
+  );
+}
+
+const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function DayPicker({ label, value, change }: { label: string; value: string; change: (value: string) => void }) {
+  const [month, day] = value.split("-").map(Number);
+  const days = new Date(2028, month, 0).getDate();
+  return (
+    <span className="links">
+      <select aria-label={`${label}: день`} value={day} onChange={(e) => change(`${pad(month)}-${pad(Number(e.target.value))}`)}>
+        {Array.from({ length: days }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+      </select>
+      <select
+        aria-label={`${label}: месяц`}
+        value={month}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          change(`${pad(next)}-${pad(Math.min(day, new Date(2028, next, 0).getDate()))}`);
+        }}
+      >
+        {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+      </select>
+    </span>
   );
 }
 
 function Holidays({ settings, save }: PageProps) {
   return (
-    <Card>
-      <Row title="Гирлянда и снег на острове" note="«Зимой» — в декабре и январе">
-        <Choice value={settings.holiday} options={[["off", "Выключены"], ["winter", "Зимой"], ["on", "Всегда"]]} change={(holiday) => save({ holiday })} />
-      </Row>
-    </Card>
+    <>
+      <Card>
+        <Row title="Новый год на острове" note="Снег и гирлянда: по датам, всегда или никогда">
+          <Choice value={settings.holiday} options={[["dates", "По датам"], ["always", "Всегда"], ["off", "Нет"]]} change={(holiday) => save({ holiday })} />
+        </Row>
+        <Row title="С" note="Каждый год, обе даты включительно">
+          <DayPicker label="Начало" value={settings.holidayFrom} change={(holidayFrom) => save({ holidayFrom })} />
+        </Row>
+        <Row title="По">
+          <DayPicker label="Конец" value={settings.holidayTo} change={(holidayTo) => save({ holidayTo })} />
+        </Row>
+      </Card>
+      <Card title="Что показывать">
+        <Switch title="Снег из-под острова" on={settings.snow} change={(snow) => save({ snow })} />
+        <Switch title="Шапка снега" note="Только у формы «Капсула»: на вырезе снегу лежать не на чем" on={settings.snowCap} change={(snowCap) => save({ snowCap })} />
+        <Row title="Гирлянда" note="«Под музыку» мигает чаще, пока что-то играет" wide>
+          <Choice value={settings.garland} options={[["off", "Нет"], ["blink", "Мигает"], ["wave", "Волна"], ["music", "Под музыку"]]} change={(garland) => save({ garland })} />
+        </Row>
+        <Row title="Сколько снега" note="100 % — как обычно">
+          <Slider label="Сколько снега" value={settings.snowDensity} min={25} max={300} unit="%" change={(snowDensity) => save({ snowDensity })} />
+        </Row>
+        <Switch title="Снег по всему экрану" note="Идёт поверх окон, щелчки проходят сквозь него. Над программами на весь экран его нет" on={settings.screenSnow} change={(screenSnow) => save({ screenSnow })} />
+      </Card>
+    </>
   );
 }
-
 const ACTIONS: [string, string][] = [
   ["toggle", "Открыть или закрыть остров"], ["command", "Командная строка"], ["history", "История буфера"],
   ["paste-plain", "Вставить без форматирования"], ["shot", "Снимок области"], ["screen", "Снимок экрана"],

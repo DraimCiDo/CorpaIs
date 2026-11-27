@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { BatteryMedium } from "lucide-react";
 import { Battery, call } from "./bridge";
-import { Character, Mood } from "./Character";
+import { Character, Mood, hasBody } from "./Character";
 import { Holiday } from "./Holiday";
 import { Settings, holidayNow } from "./settings";
 import { CAPSULE_GAP, islandPath } from "./shape";
@@ -15,7 +15,7 @@ const HEIGHT = 38;
 /** Ширина пилюли при данных настройках: те же прибавки, что у настоящей. */
 export function previewWidth(s: Settings, weather: boolean, music: boolean): number {
   return (
-    250 + (s.character !== "none" ? 40 : 0) + (s.seconds ? 22 : 0) + (weather ? 60 : 0) + (music ? 20 : 0) -
+    250 + (hasBody(s.character) ? (s.characterLarge ? 56 : 40) : 0) + (s.seconds ? 22 : 0) + (weather ? 60 : 0) + (music ? 20 : 0) -
     (s.showClock ? 0 : 50) - (s.showBattery ? 0 : 40)
   );
 }
@@ -49,12 +49,22 @@ export function Preview({ settings, mood = "idle" }: { settings: Settings; mood?
 
   const weather = settings.pillTemperature;
   const width = previewWidth(settings, weather, music);
+  const body = hasBody(settings.character);
+  const height = HEIGHT + (body && settings.characterLarge ? 14 : 0);
+  const [phase, setPhase] = useState(0);
+  const liquid = settings.character === "liquid" || (body && settings.liquidUnder);
+  useEffect(() => {
+    if (!liquid) return;
+    const timer = setInterval(() => setPhase((p) => p + 0.1), 70);
+    return () => clearInterval(timer);
+  }, [liquid]);
   // Очень крупный остров ужимается, чтобы уместиться в рамке.
   const zoom = Math.min(settings.scale / 100, 500 / width);
   const time = formatClock(now, settings.timeFormat, settings.seconds);
   const playing = music || mood === "music";
   // Праздник «зимой» вне сезона показывается всё равно: это предпросмотр.
   const festive = settings.holiday !== "off";
+  const kind = (playing && settings.characterMusic) || settings.character;
 
   return (
     <figure className="island-preview">
@@ -64,12 +74,12 @@ export function Preview({ settings, mood = "idle" }: { settings: Settings; mood?
         style={{ transform: `scale(${zoom})`, ...(color ? { "--bg": color } : {}) }}
       >
         <div className="island-preview-body" style={{ width, opacity: settings.opacityClosed / 100 }}>
-          <svg width={width + 40} height={HEIGHT + 16} aria-hidden>
-            <path d={islandPath({ center: width / 2 + 20, width, height: HEIGHT, radius: 18, pullX: 0, pull: 0, capsule })} />
+          <svg width={width + 40} height={height + 20} aria-hidden>
+            <path d={islandPath({ center: width / 2 + 20, width, height, radius: 18, pullX: 0, pull: 0, capsule, wave: liquid ? phase : undefined })} />
           </svg>
         </div>
-        <div className="island-preview-pill" style={{ width, top: capsule ? CAPSULE_GAP : 0 }}>
-          <Character kind={settings.character} mood={playing && mood === "idle" ? "music" : mood} />
+        <div className="island-preview-pill" style={{ width, height, top: capsule ? CAPSULE_GAP : 0 }}>
+          <Character kind={kind} size={settings.characterLarge ? 40 : 28} mood={playing && mood === "idle" ? "music" : mood} />
           {playing && <span className="island-preview-art" />}
           {settings.showClock && <span>{time}</span>}
           {weather && (
@@ -91,15 +101,15 @@ export function Preview({ settings, mood = "idle" }: { settings: Settings; mood?
           )}
         </div>
         {festive && (
-          <div className="island-preview-holiday">
-            <Holiday width={width} height={HEIGHT} />
+          <div className={playing ? "island-preview-holiday is-playing" : "island-preview-holiday"}>
+            <Holiday width={width} height={height + (capsule ? CAPSULE_GAP : 0)} settings={settings} capTop={capsule ? CAPSULE_GAP : undefined} />
           </div>
         )}
       </div>
       <figcaption>
         <span>
           Свёрнутый остров
-          {settings.holiday === "winter" && !holidayNow("winter", now) && " · гирлянда включится в декабре"}
+          {settings.holiday === "dates" && !holidayNow(settings, now) && " · сегодня не те даты, это предпросмотр"}
         </span>
         <button type="button" aria-pressed={music} onClick={() => setMusic((m) => !m)}>
           Пока играет музыка
