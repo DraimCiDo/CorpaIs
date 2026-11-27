@@ -1,10 +1,18 @@
 // Что открыто на вкладке «Чат»: свой чат или один из сайтов ИИ.
 import { useSyncExternalStore } from "react";
 
+// Сначала те, где поле для вопроса открыто и без учётной записи, потом требующие входа.
 export const SITES = [
-  ["gemini", "Gemini"],
-  ["deepseek", "DeepSeek"],
-  ["chatgpt", "ChatGPT"],
+  ["chatgpt", "ChatGPT", false],
+  ["gemini", "Gemini", false],
+  ["duckai", "Duck.ai", false],
+  ["perplexity", "Perplexity", false],
+  ["qwen", "Qwen", false],
+  ["grok", "Grok", false],
+  ["deepseek", "DeepSeek", true],
+  ["claude", "Claude", true],
+  ["copilot", "Copilot", true],
+  ["mistral", "Mistral", true],
 ] as const;
 
 export type Source = "own" | (typeof SITES)[number][0];

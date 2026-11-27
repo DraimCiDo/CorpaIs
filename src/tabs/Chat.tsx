@@ -1,4 +1,4 @@
-import { ClipboardEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { ClipboardEvent, FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { ArrowUp, Copy, ExternalLink, Paperclip, RotateCcw, Settings2, Square, SquarePen, X } from "lucide-react";
 import { chatStore, clearChat, retry, send, stop, useBusy } from "../ai";
@@ -31,6 +31,11 @@ export function Chat({ active, onError }: { active: boolean; onError: (message: 
   const [setup, setSetup] = useState<boolean | null>(null);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const source = useSource(configured === true);
+  const sources = useRef<HTMLDivElement>(null);
+  // Выбранный сайт не должен оставаться за краем ряда.
+  useEffect(() => {
+    sources.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [source, setup, active]);
   const list = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -77,10 +82,16 @@ export function Chat({ active, onError }: { active: boolean; onError: (message: 
 
   const top = (
     <nav className="chat-top">
-      <button aria-pressed={source === "own"} title="Чат через ваш ключ" onClick={() => setSource("own")}>Свой ключ</button>
-      {SITES.map(([id, name]) => (
-        <button key={id} aria-pressed={source === id} title="Бесплатный сайт, вход — ваш" onClick={() => { stopTyping(); setSource(id); }}>{name}</button>
-      ))}
+      {/* Сайтов много: ряд прокручивается колесом. */}
+      <div className="chat-sources" ref={sources} onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY + e.deltaX; }}>
+        <button aria-pressed={source === "own"} title="Чат через ваш ключ" onClick={() => setSource("own")}>Свой ключ</button>
+        {SITES.map(([id, name, login], i) => (
+          <Fragment key={id}>
+            {login && !SITES[i - 1]?.[2] && <span className="chat-group">Со входом</span>}
+            <button aria-pressed={source === id} title={login ? "Нужно войти в учётную запись" : "Можно без входа"} onClick={() => { stopTyping(); setSource(id); }}>{name}</button>
+          </Fragment>
+        ))}
+      </div>
       <span className="spacer" />
       {source === "own" ? (
         <>

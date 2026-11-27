@@ -3,7 +3,9 @@ import {
   Bot,
   Smartphone,
   RefreshCw,
+  Volume1,
   Volume2,
+  VolumeX,
   CloudRain,
   Copy,
   ScanText,
@@ -59,6 +61,18 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
   };
   const isLink = kind === "qr" && /^https?:\/\//i.test(value ?? "");
 
+  // Громкость — только значок и полоска.
+  if (kind === "volume") {
+    const level = Number(value ?? 0);
+    const Speaker = level === 0 ? VolumeX : level < 50 ? Volume1 : Volume2;
+    return (
+      <div className="level-card" role="status" aria-label={title}>
+        <Speaker size={18} />
+        <span className="volume-bar"><span style={{ width: `${level}%` }} /></span>
+      </div>
+    );
+  }
+
   return (
     <div className="alert" role="status">
       {preview ? (
@@ -70,11 +84,7 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
       )}
       <span className="body-text">
         <strong className="line">{title}</strong>
-        {kind === "volume" ? (
-          <span className="volume-bar"><span style={{ width: `${value}%` }} /></span>
-        ) : (
-          <span className="line dim">{note}</span>
-        )}
+        <span className="line dim">{note}</span>
       </span>
 
       {kind === "color" &&

@@ -16,6 +16,16 @@ pub struct Update {
     pub total: u64,
 }
 
+/// Подпись загрузки. Steam записывает скачанное не всегда по ходу дела, поэтому
+/// процент показывается, только если цифра изменилась уже во время этой загрузки:
+/// иначе это был бы процент с прошлой паузы.
+pub fn label(update: &Update, first: u64) -> String {
+    if update.done == first {
+        return update.name.clone();
+    }
+    format!("{} · {} %", update.name, update.done * 100 / update.total)
+}
+
 /// Значения ключа из текстового формата Valve: `"ключ"  "значение"`.
 fn values<'a>(text: &'a str, key: &'a str) -> impl Iterator<Item = &'a str> {
     text.lines().filter_map(move |line| {
@@ -136,6 +146,13 @@ mod tests {
             Some(Update { id: "10".into(), name: "Game".into(), done: 50, total: 200 })
         );
         assert_eq!(parse("\"AppState\" {}"), None);
+    }
+
+    #[test]
+    fn shows_percent_only_when_it_moves() {
+        let update = Update { id: "10".into(), name: "Game".into(), done: 50, total: 200 };
+        assert_eq!(label(&update, 50), "Game");
+        assert_eq!(label(&update, 20), "Game · 25 %");
     }
 
     #[test]

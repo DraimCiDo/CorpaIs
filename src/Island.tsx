@@ -51,7 +51,7 @@ import { setSource } from "./sites";
 const WINDOW_WIDTH = 760;
 const CENTER = WINDOW_WIDTH / 2;
 
-type View = "closed" | "open" | "card" | "command" | "strip" | "chip" | "error";
+type View = "closed" | "open" | "card" | "command" | "strip" | "chip" | "level" | "error";
 type Size = { width: number; height: number; radius: number };
 
 const SIZES: Record<View, Size> = {
@@ -61,6 +61,7 @@ const SIZES: Record<View, Size> = {
   command: { width: 600, height: 400, radius: 30 },
   strip: { width: 340, height: 42, radius: 20 },
   chip: { width: 108, height: 38, radius: 18 },
+  level: { width: 280, height: 44, radius: 22 },
   error: { width: 440, height: 66, radius: 26 },
 };
 
@@ -128,8 +129,10 @@ export function Island() {
   const { forecast } = useForecast();
   const recording = recorders.voice !== null || recorders.recording !== null;
   const chip = live.notice?.kind === "lang";
+  const level = live.notice?.kind === "volume";
   // Ошибка у свёрнутого острова показывается своей карточкой: в пилюле её не прочесть.
-  const view: View = command ? "command" : open ? "open" : error ? "error" : alert || (live.notice && !chip) ? "card"
+  const view: View = command ? "command" : open ? "open" : error ? "error" : alert || (live.notice && !chip && !level) ? "card"
+    : level ? "level"
     : recording ? "strip" : chip ? "chip" : "closed";
   const [battery, setBattery] = useState<Battery | null>(null);
   usePoll(async () => setBattery(await call("battery")), 20_000);
@@ -571,6 +574,7 @@ export function Island() {
           }
         />
 
+        {view === "level" && <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} />}
         {view === "chip" && (
           <div className="chip-card" role="status" aria-label={live.notice!.note}>{live.notice!.title}</div>
         )}

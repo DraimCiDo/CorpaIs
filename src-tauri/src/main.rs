@@ -27,6 +27,7 @@ mod steam;
 mod system;
 mod update;
 mod voice;
+mod volkeys;
 
 use std::sync::Mutex;
 
@@ -187,6 +188,7 @@ fn main() {
             app.manage(capture::Shots::new(app.handle())?);
             clipboard::watch(app.handle().clone());
             events::watch(app.handle().clone());
+            volkeys::watch(app.handle().clone());
 
             agents::watch(app.handle().clone(), data.clone());
 

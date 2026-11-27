@@ -175,8 +175,14 @@ fn matches_mask(name: &str, mask: &str) -> bool {
 }
 
 /// Вызывается раз в три секунды. `received` — счётчик принятых байт сети на
-/// прошлом вызове: сколько скачано, Steam по ходу дела никуда не пишет.
-fn watch_steam(app: &AppHandle, last: &mut HashMap<String, steam::Update>, received: &mut u64) {
+/// прошлом вызове, по нему считается скорость. `first` — сколько было скачано,
+/// когда идущая загрузка попалась на глаза.
+fn watch_steam(
+    app: &AppHandle,
+    last: &mut HashMap<String, steam::Update>,
+    received: &mut u64,
+    first: &mut Option<(String, u64)>,
+) {
     let now: HashMap<String, steam::Update> = steam::updates()
         .into_iter()
         .map(|u| (u.id.clone(), u))
@@ -189,8 +195,12 @@ fn watch_steam(app: &AppHandle, last: &mut HashMap<String, steam::Update>, recei
     let total = system::traffic().0;
     let speed = if *received == 0 { 0 } else { total.saturating_sub(*received) / 3 };
     *received = total;
-    let active = steam::running().into_iter().find_map(|id| now.get(&id)).map(|update| Download {
-        name: update.name.clone(),
+    let running = steam::running().into_iter().find_map(|id| now.get(&id));
+    if first.as_ref().map(|(id, _)| id) != running.map(|u| &u.id) {
+        *first = running.map(|u| (u.id.clone(), u.done));
+    }
+    let active = running.map(|update| Download {
+        name: steam::label(update, first.as_ref().map_or(update.done, |(_, done)| *done)),
         size: update.total,
         speed,
     });
@@ -326,6 +336,7 @@ pub fn watch(app: AppHandle) {
         let mut devices: Option<HashSet<String>> = None;
         let mut steam: HashMap<String, steam::Update> = HashMap::new();
         let mut received = 0u64;
+        let mut first_seen = None;
         let mut ticks = 0u32;
         loop {
             thread::sleep(Duration::from_secs(1));
@@ -346,7 +357,7 @@ pub fn watch(app: AppHandle) {
                 downloads = Downloads::default();
             }
             if ticks % 3 == 0 {
-                watch_steam(&app, &mut steam, &mut received);
+                watch_steam(&app, &mut steam, &mut received, &mut first_seen);
             }
             if let Some(folder) = &folder {
                 let mut files = listing(folder);

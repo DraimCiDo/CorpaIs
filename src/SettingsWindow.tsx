@@ -682,7 +682,7 @@ function Devices({ hidden, change }: { hidden: string[]; change: (hidden: string
   );
 }
 
-type Flag = "evVolume" | "evPrivacy" | "evDownloads" | "evSteam" | "evLayout" | "evCaps" | "evVpn" | "vpnGeo" | "evAgents" | "layoutPill" | "desktopPill";
+type Flag = "evVolume" | "evPrivacy" | "evDownloads" | "evSteam" | "evLayout" | "evCaps" | "evVpn" | "vpnGeo" | "evAgents" | "volumeOnlyIsland" | "layoutPill" | "desktopPill";
 
 function Events({ settings, save }: PageProps) {
   const [folder, setFolder] = useState(settings.downloadFolder);
@@ -697,6 +697,7 @@ function Events({ settings, save }: PageProps) {
           <Choice value={settings.cardTime} options={[["short", "Короче"], ["normal", "Обычно"], ["long", "Дольше"]]} change={(cardTime) => save({ cardTime })} />
         </Row>
         {toggle("Громкость", "evVolume", "Полоска при изменении громкости")}
+        {toggle("Только на острове", "volumeOnlyIsland", "Остров сам обрабатывает клавиши громкости, и полоска Windows не появляется")}
         {toggle("Микрофон и камера", "evPrivacy", "Точки в острове, пока приложение слушает или снимает")}
         {toggle("Смена раскладки", "evLayout")}
         {toggle("Caps Lock", "evCaps")}

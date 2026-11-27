@@ -10,5 +10,6 @@ describe("что открыть на вкладке «Чат»", () => {
     expect(pickSource("deepseek", true)).toBe("deepseek");
     expect(pickSource("own", false)).toBe("own");
     expect(pickSource("bing", false)).toBe("gemini");
+    expect(pickSource("perplexity", false)).toBe("perplexity");
   });
 });

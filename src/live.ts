@@ -1,6 +1,6 @@
 // Живые события: индикаторы пилюли, идущая загрузка и короткие карточки.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Indicators, call, subscribe } from "./bridge";
+import { Indicators, Volume, call, subscribe } from "./bridge";
 import { bytes, rgb } from "./format";
 import { addToShelf } from "./stores";
 import type { Settings } from "./settings";
@@ -86,6 +86,8 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     const show = (next: Omit<Notice, "id" | "time">, time = 6000) =>
       setNotice({ ...next, id: Date.now(), time: time * SPEED[wants().cardTime] });
     let volumeSeen: string | null = null;
+    const showVolume = (v: Volume) =>
+      show({ kind: "volume", title: v.muted ? "Звук выключен" : `Громкость ${v.level}`, note: v.device, value: String(v.muted ? 0 : v.level) }, 1500);
     // Громкость могли изменить и не через остров: об этом тоже сообщается.
     const volumeWatch = setInterval(() => {
       if (!wants().evVolume) return void (volumeSeen = null);
@@ -93,7 +95,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
         if (!v) return;
         const now = `${v.level}:${v.muted}`;
         if (volumeSeen !== null && now !== volumeSeen) {
-          show({ kind: "volume", title: v.muted ? "Звук выключен" : `Громкость ${v.level}`, note: v.device, value: String(v.muted ? 0 : v.level) }, 1500);
+          showVolume(v);
         }
         volumeSeen = now;
       });
@@ -125,6 +127,11 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     void call("indicators").then(apply);
 
     const stops = [
+      // Клавиша показывает полоску и тогда, когда громкость уже на краю.
+      subscribe<Volume>("volume-key", (v) => {
+        volumeSeen = `${v.level}:${v.muted}`;
+        showVolume(v);
+      }),
       subscribe<Indicators>("indicators", apply),
       subscribe<Downloading | null>("download", (next) => setDownload(wants().evDownloads ? next : null)),
       subscribe<Downloading | null>("steam", (next) => setSteam(wants().evSteam ? next : null)),

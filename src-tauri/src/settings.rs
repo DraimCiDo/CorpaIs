@@ -78,6 +78,8 @@ pub struct Settings {
     /// «short», «normal» или «long».
     pub card_time: String,
     pub ev_volume: bool,
+    /// Клавиши громкости забирает остров, и полоска Windows не появляется.
+    pub volume_only_island: bool,
     pub ev_privacy: bool,
     pub ev_downloads: bool,
     /// «pill» или «icon».
@@ -189,6 +191,7 @@ impl Default for Settings {
             character_large: false,
             card_time: "normal".into(),
             ev_volume: true,
+            volume_only_island: true,
             ev_privacy: true,
             ev_downloads: true,
             download_style: "pill".into(),
@@ -465,6 +468,7 @@ pub fn apply(app: &AppHandle, settings: &Settings) -> Result<Vec<String>, String
         .get_webview_window("island")
         .ok_or("окно острова не создано")?;
     place(&window, settings)?;
+    crate::volkeys::set_enabled(settings.ev_volume && settings.volume_only_island);
     window
         .set_content_protected(!settings.show_in_capture)
         .map_err(|e| e.to_string())?;

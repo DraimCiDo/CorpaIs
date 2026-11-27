@@ -31,6 +31,8 @@ export type Settings = {
   characterLarge: boolean;
   cardTime: "short" | "normal" | "long";
   evVolume: boolean;
+  /** Клавиши громкости забирает остров: полоска Windows не появляется. */
+  volumeOnlyIsland: boolean;
   evPrivacy: boolean;
   evDownloads: boolean;
   downloadStyle: "pill" | "icon";
@@ -130,6 +132,7 @@ export const DEFAULTS: Settings = {
   characterLarge: false,
   cardTime: "normal",
   evVolume: true,
+  volumeOnlyIsland: true,
   evPrivacy: true,
   evDownloads: true,
   downloadStyle: "pill",

@@ -11,10 +11,17 @@ use tauri::{
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE};
 
-const SITES: [(&str, &str, &str); 3] = [
-    ("gemini", "Gemini", "https://gemini.google.com/"),
-    ("deepseek", "DeepSeek", "https://chat.deepseek.com/"),
+const SITES: [(&str, &str, &str); 10] = [
     ("chatgpt", "ChatGPT", "https://chatgpt.com/"),
+    ("gemini", "Gemini", "https://gemini.google.com/"),
+    ("duckai", "Duck.ai", "https://duck.ai/"),
+    ("perplexity", "Perplexity", "https://www.perplexity.ai/"),
+    ("qwen", "Qwen", "https://chat.qwen.ai/"),
+    ("grok", "Grok", "https://grok.com/"),
+    ("deepseek", "DeepSeek", "https://chat.deepseek.com/"),
+    ("claude", "Claude", "https://claude.ai/"),
+    ("copilot", "Copilot", "https://copilot.microsoft.com/"),
+    ("mistral", "Mistral", "https://chat.mistral.ai/chat"),
 ];
 
 /// Какой сайт сейчас должен быть на экране. Окно сайта создаётся не мгновенно,

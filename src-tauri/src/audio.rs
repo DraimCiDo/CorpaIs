@@ -24,7 +24,7 @@ use windows_core::{interface, IUnknown, IUnknown_Vtbl, GUID, HRESULT};
 use crate::island;
 use crate::settings::Current;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Volume {
     /// 0..100.
     level: u8,
@@ -169,6 +169,25 @@ pub fn set_volume(level: Option<u8>, muted: Option<bool>, app: AppHandle) -> Res
         Ok(())
     };
     run().map_err(|e| e.message())
+}
+
+/// Нажатие клавиши громкости: как и Windows, меняет устройство по умолчанию.
+pub fn press(key: crate::volkeys::Key) -> windows::core::Result<Volume> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let device = enumerator()?.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+        let endpoint = endpoint(&device)?;
+        let level = (endpoint.GetMasterVolumeLevelScalar()? * 100.0).round() as u8;
+        let muted = endpoint.GetMute()?.as_bool();
+        let (to, mute) = crate::volkeys::next(level, muted, key);
+        if to != level {
+            endpoint.SetMasterVolumeLevelScalar(f32::from(to) / 100.0, std::ptr::null())?;
+        }
+        if mute != muted {
+            endpoint.SetMute(mute, std::ptr::null())?;
+        }
+        Ok(Volume { level: to, muted: mute, device: name_of(&device) })
+    }
 }
 
 // Смена устройства вывода: официального API нет, так делают все переключатели.
