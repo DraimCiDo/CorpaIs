@@ -17,7 +17,7 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = "CorpaIs";
 
 /// Действия, которым можно назначить клавиши, и клавиши по умолчанию.
-const HOTKEYS: [(&str, &str); 14] = [
+const HOTKEYS: [(&str, &str); 20] = [
     ("toggle", "ctrl+alt+i"),
     ("command", "alt+space"),
     ("history", "ctrl+alt+v"),
@@ -32,6 +32,12 @@ const HOTKEYS: [(&str, &str); 14] = [
     ("record", "ctrl+alt+r"),
     ("through", ""),
     ("auto-hide", ""),
+    ("chat", "ctrl+alt+a"),
+    ("voice-command", ""),
+    ("pill-style", ""),
+    ("theme", ""),
+    ("fullscreen-hide", ""),
+    ("web-ai", ""),
 ];
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -92,6 +98,22 @@ pub struct Settings {
     pub ev_agents: bool,
     /// «asterisk», «exclamation», «hand» или «none».
     pub timer_sound: String,
+    /// Выключенные блоки «Главной» и функции.
+    pub hidden_blocks: Vec<String>,
+    pub search_folders: Vec<String>,
+    /// «google», «yandex», «bing» или «duckduckgo».
+    pub search_engine: String,
+    pub history_size: u32,
+    pub clipboard_ignore: Vec<String>,
+    pub click_pastes: bool,
+    pub record_fps: u32,
+    pub record_high: bool,
+    pub record_sound: bool,
+    pub record_folder: String,
+    pub shot_markup: bool,
+    pub shot_folder: String,
+    /// «c» или «f».
+    pub units: String,
     /// «notch» (вырез от края) или «capsule».
     pub shape: String,
     /// Свой цвет острова «#rrggbb»; пусто — цвет темы.
@@ -181,6 +203,19 @@ impl Default for Settings {
             vpn_geo: false,
             ev_agents: true,
             timer_sound: "asterisk".into(),
+            hidden_blocks: Vec::new(),
+            search_folders: Vec::new(),
+            search_engine: "google".into(),
+            history_size: 200,
+            clipboard_ignore: Vec::new(),
+            click_pastes: true,
+            record_fps: 30,
+            record_high: false,
+            record_sound: true,
+            record_folder: String::new(),
+            shot_markup: true,
+            shot_folder: String::new(),
+            units: "c".into(),
             shape: "notch".into(),
             island_color: String::new(),
             through_opacity: 45,
@@ -229,6 +264,14 @@ impl Settings {
         self.open_delay = self.open_delay.min(600);
         self.snow_density = self.snow_density.clamp(25, 300);
         self.bt_threshold = self.bt_threshold.clamp(5, 50);
+        self.history_size = self.history_size.clamp(20, 2000);
+        self.record_fps = if self.record_fps >= 60 { 60 } else { 30 };
+        self.clipboard_ignore = self
+            .clipboard_ignore
+            .iter()
+            .map(|name| name.trim().to_lowercase())
+            .filter(|name| !name.is_empty())
+            .collect();
         // Названия из прежних версий.
         match self.holiday.as_str() {
             "on" => self.holiday = "always".into(),

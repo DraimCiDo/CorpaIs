@@ -2820,3 +2820,25 @@ kbd {
   border-radius: 8px;
   background: #111113;
 }
+
+/* Блоки «Главной» */
+
+.home.no-left {
+  grid-template-columns: 1fr;
+}
+
+.home.no-left .actions {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.recent {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 12px;
+}
+
+.recent button {
+  text-align: left;
+  line-height: 1.7;
+}

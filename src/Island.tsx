@@ -92,6 +92,7 @@ export function Island() {
   const [pinned, setPinned] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
   const [error, setError] = useState("");
+  const [spoken, setSpoken] = useState("");
   const schedule = useStore(scheduleStore);
   const shelved = useStore(shelfStore).length;
 
@@ -107,6 +108,12 @@ export function Island() {
   const alert = schedule.alerts[0];
   const recorders = useRecorders({
     onError: setError,
+    // Сказанное голосом открывает командную строку с этим текстом.
+    onCommandText: (text) => {
+      setSpoken(text.replace(/[.!?]+$/, ""));
+      setOpen(false);
+      setCommand(true);
+    },
     onText: (text) => live.show({ kind: "voice", title: text, note: "Надиктовано · в буфере", value: text, time: 10_000 }),
     onVideo: (path) => live.show({ kind: "video", title: "Запись готова", note: path.split("\\").pop()!, value: path, time: 10_000 }),
   });
@@ -180,6 +187,7 @@ export function Island() {
 
   const close = useCallback(() => setOpen(false), []);
   const closeCommand = useCallback((launched = false) => {
+    setSpoken("");
     stopTyping(!launched);
     setCommand(false);
   }, []);
@@ -400,7 +408,28 @@ export function Island() {
         setOpen(true);
       }),
       subscribe("paste-plain", () => void call("paste_plain").catch((e) => setError(String(e)))),
-      subscribe("voice", () => void recorders.toggleVoice()),
+      subscribe("voice", () => void recorders.toggleDictation()),
+      subscribe("voice-command", () => void recorders.toggleVoiceCommand()),
+      subscribe("chat", () => {
+        plan(null);
+        setCommand(false);
+        setTab("chat");
+        setOpen(true);
+      }),
+      subscribe("pill-style", () => {
+        const { settings, save } = latestSettings.current;
+        const styles = ["normal", "titled", "mini", "lyrics"] as const;
+        void save({ pillMusic: styles[(styles.indexOf(settings.pillMusic) + 1) % styles.length] });
+      }),
+      subscribe("theme", () => {
+        const { settings, save } = latestSettings.current;
+        void save({ theme: settings.theme === "light" ? "dark" : "light", islandColor: "" });
+      }),
+      subscribe("fullscreen-hide", () => {
+        const { settings, save } = latestSettings.current;
+        void save({ hideFullscreen: !settings.hideFullscreen });
+      }),
+      subscribe("web-ai", () => void call("open_target", { target: "https://chatgpt.com/", admin: false })),
       subscribe("through", () => {
         const { settings, save } = latestSettings.current;
         void save({ through: !settings.through });
@@ -424,7 +453,7 @@ export function Island() {
       clearTimeout(timer);
       stops.forEach((stop) => stop());
     };
-  }, [animate, recorders.toggleVoice, recorders.toggleRecording]);
+  }, [animate, recorders.toggleDictation, recorders.toggleVoiceCommand, recorders.toggleRecording]);
 
   const isOpen = view === "open";
 
@@ -468,7 +497,7 @@ export function Island() {
           });
         }}
       >
-        <Pill settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature ? forecast : null}
+        <Pill settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature && !settings.hiddenBlocks.includes("weather") ? forecast : null}
           agent={live.agent}
           devices={live.devices}
           character={
@@ -492,12 +521,12 @@ export function Island() {
         {view === "card" &&
           (alert ? <Card alert={alert} /> : <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} />)}
         {view === "strip" && <RecordStrip recorders={recorders} />}
-        {view === "command" && <CommandBar close={closeCommand} openTab={openTab} onError={setError} />}
+        {view === "command" && <CommandBar initial={spoken} close={closeCommand} openTab={openTab} onError={setError} />}
 
         <div className="panel" inert={!isOpen}>
           <header className="bar">
             <nav className="tabs">
-              {TABS.filter((t) => !settings.hiddenTabs.includes(t.id)).map(({ id, label, icon: Icon }) => (
+              {TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id)).map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   className={id === tab ? "tab is-active" : "tab"}
@@ -521,7 +550,7 @@ export function Island() {
                 title="Голос в текст (Ctrl+Alt+D)"
                 onClick={() => {
                   setOpen(false);
-                  void recorders.toggleVoice();
+                  void recorders.toggleDictation();
                 }}
               >
                 <AudioLines size={18} />

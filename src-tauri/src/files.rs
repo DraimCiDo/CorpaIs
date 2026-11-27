@@ -18,6 +18,7 @@ use windows::Win32::UI::Shell::{
 };
 
 use crate::launcher;
+use crate::settings::Current;
 
 const CREATE_NEW_CONSOLE: u32 = 0x10;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -147,7 +148,14 @@ fn walk(folder: &Path, depth: u8, found: &mut Vec<Found>) {
     }
 }
 
-fn user_files() -> Vec<Found> {
+fn user_files(folders: &[String]) -> Vec<Found> {
+    if !folders.is_empty() {
+        let mut found = Vec::new();
+        for folder in folders {
+            walk(Path::new(folder), 4, &mut found);
+        }
+        return found;
+    }
     let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
         return Vec::new();
     };
@@ -192,11 +200,20 @@ pub fn find_apps(query: String, index: State<'_, Index>) -> Vec<Found> {
 }
 
 #[tauri::command(async)]
-pub fn find_files(query: String, index: State<'_, Index>) -> Vec<Found> {
+pub fn find_files(
+    query: String,
+    index: State<'_, Index>,
+    settings: State<'_, Current>,
+) -> Vec<Found> {
     if query.trim().chars().count() < 2 {
         return Vec::new();
     }
-    cached(&index.files, user_files, |items| matching(items, &query, 5))
+    let folders = settings
+        .0
+        .lock()
+        .map(|s| s.search_folders.clone())
+        .unwrap_or_default();
+    cached(&index.files, || user_files(&folders), |items| matching(items, &query, 5))
 }
 
 #[tauri::command(async)]

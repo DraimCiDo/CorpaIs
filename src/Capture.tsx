@@ -82,6 +82,9 @@ export function Capture() {
   const [typing, setTyping] = useState<Point | null>(null);
   const [message, setMessage] = useState("");
   const start = useRef<Point | null>(null);
+  const markup = useRef(true);
+  const [quick, setQuick] = useState<Box | null>(null);
+  useEffect(() => void call("settings_get").then((s) => (markup.current = s.shotMarkup)), []);
 
   const cancel = useCallback(() => void call("capture_close", { result: null }), []);
 
@@ -122,6 +125,10 @@ export function Capture() {
     if (!blob) return setMessage("Не удалось сохранить");
     await saveCapture(new Uint8Array(await blob.arrayBuffer())).catch((e) => setMessage(String(e)));
   }, [selection]);
+
+  useEffect(() => {
+    if (quick && selection === quick) void save();
+  }, [quick, selection, save]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -223,6 +230,8 @@ export function Capture() {
     if (mode === "qr") return readQr(tiny ? whole : area);
     setSelection(tiny ? null : area);
     if (mode === "ocr" && !tiny) void readText(area);
+    // Быстрый режим: снимок уходит сразу после выделения.
+    if (mode === "shot" && !tiny && !markup.current) setQuick(area);
   };
 
   const css = (b: Box) => ({

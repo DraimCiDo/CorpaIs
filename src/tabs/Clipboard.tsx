@@ -2,6 +2,7 @@ import { KeyboardEvent, useCallback, useEffect, useState } from "react";
 import { Image, Pin, Search, Trash2, Type, X } from "lucide-react";
 import { Clip, call, onClipboard } from "../bridge";
 import { typingProps } from "../typing";
+import { current } from "../settings";
 
 function ago(time: number): string {
   const minutes = Math.floor((Date.now() - time) / 60_000);
@@ -52,7 +53,7 @@ export function Clipboard({ active, close, onError }: { active: boolean; close: 
       setSelected(index);
       document.getElementById(`clip-${clips[index]?.id}`)?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter" && clips[selected]) {
-      use(clips[selected], !e.shiftKey);
+      use(clips[selected], current().clickPastes && !e.shiftKey);
     }
   };
 
@@ -85,7 +86,7 @@ export function Clipboard({ active, close, onError }: { active: boolean; close: 
         <ul className="clips">
           {clips.map((clip, index) => (
             <li key={clip.id} id={`clip-${clip.id}`} className={index === selected ? "is-selected" : undefined}>
-              <button className="clip" onMouseEnter={() => setSelected(index)} onClick={(e) => use(clip, !e.shiftKey)}>
+              <button className="clip" onMouseEnter={() => setSelected(index)} onClick={(e) => use(clip, current().clickPastes && !e.shiftKey)}>
                 <span className="kind">
                   {clip.preview ? <img src={clip.preview} alt="" /> : clip.text === null ? <Image size={16} /> : <Type size={16} />}
                 </span>
@@ -111,7 +112,7 @@ export function Clipboard({ active, close, onError }: { active: boolean; close: 
           ))}
         </ul>
       )}
-      <footer className="hint">Клик — вставить · Shift+клик — только копировать</footer>
+      <footer className="hint">{current().clickPastes ? "Клик — вставить · Shift+клик — только копировать" : "Клик — копировать"}</footer>
     </div>
   );
 }

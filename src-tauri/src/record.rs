@@ -19,10 +19,10 @@ use windows_capture::settings::{
 };
 
 use crate::data::DataDir;
+use crate::settings::Current;
 use crate::sound::{remix, to_i16, Resampler};
 
 const RATE: u32 = 48_000;
-const FPS: u32 = 30;
 
 type Fail = Box<dyn std::error::Error + Send + Sync>;
 /// Звук, ждущий отправки в кодировщик.
@@ -33,6 +33,8 @@ struct Options {
     width: u32,
     height: u32,
     audio: Option<Pending>,
+    fps: u32,
+    high: bool,
 }
 
 struct Writer {
@@ -63,8 +65,12 @@ impl GraphicsCaptureApiHandler for Writer {
         let encoder = VideoEncoder::new(
             VideoSettingsBuilder::new(options.width, options.height)
                 .sub_type(VideoSettingsSubType::H264)
-                .frame_rate(FPS)
-                .bitrate((pixels * 4).clamp(4_000_000, 20_000_000)),
+                .frame_rate(options.fps)
+                .bitrate(if options.high {
+                    (pixels * 8).clamp(8_000_000, 40_000_000)
+                } else {
+                    (pixels * 4).clamp(4_000_000, 20_000_000)
+                }),
             AudioSettingsBuilder::new()
                 .sample_rate(RATE)
                 .channel_count(2)
@@ -148,7 +154,20 @@ impl Recorder {
     }
 }
 
+/// Выбранные в настройках параметры записи.
+fn wishes(app: &AppHandle) -> (u32, bool, bool, String) {
+    app.state::<Current>()
+        .0
+        .lock()
+        .map(|s| (s.record_fps, s.record_high, s.record_sound, s.record_folder.clone()))
+        .unwrap_or((30, false, true, String::new()))
+}
+
 fn folder(app: &AppHandle) -> Result<PathBuf, String> {
+    let chosen = wishes(app).3;
+    if !chosen.is_empty() {
+        return Ok(chosen.into());
+    }
     if std::env::var_os("CORPAIS_DATA_DIR").is_some() {
         return Ok(app.state::<DataDir>().0.join("videos"));
     }
@@ -170,6 +189,7 @@ fn start(
     sound: &Option<Loopback>,
     pending: &Pending,
     border: DrawBorderSettings,
+    quality: (u32, bool),
 ) -> Result<CaptureControl<Writer, Fail>, String> {
     // Кодировщику нужны чётные стороны.
     let options = Options {
@@ -177,6 +197,8 @@ fn start(
         width: monitor.width().map_err(|e| e.to_string())? & !1,
         height: monitor.height().map_err(|e| e.to_string())? & !1,
         audio: sound.is_some().then(|| pending.clone()),
+        fps: quality.0,
+        high: quality.1,
     };
     let settings = Settings::new(
         monitor,
@@ -203,10 +225,13 @@ pub fn record_start(app: AppHandle, recorder: State<'_, Recorder>) -> Result<(),
     let monitor = Monitor::primary().map_err(|e| e.to_string())?;
 
     let pending = Pending::default();
-    let sound = loopback(pending.clone());
+    let (fps, high, with_sound, _) = wishes(&app);
+    let sound = if with_sound { loopback(pending.clone()) } else { None };
     // Старые версии Windows не умеют убирать жёлтую рамку захвата.
-    let control = start(path.clone(), monitor, &sound, &pending, DrawBorderSettings::WithoutBorder)
-        .or_else(|_| start(path.clone(), monitor, &sound, &pending, DrawBorderSettings::Default))?;
+    let control = start(path.clone(), monitor, &sound, &pending, DrawBorderSettings::WithoutBorder, (fps, high))
+        .or_else(|_| {
+            start(path.clone(), monitor, &sound, &pending, DrawBorderSettings::Default, (fps, high))
+        })?;
     *active = Some(Active { control, sound, path });
     Ok(())
 }

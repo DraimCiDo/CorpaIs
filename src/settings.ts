@@ -48,6 +48,19 @@ export type Settings = {
   vpnGeo: boolean;
   evAgents: boolean;
   timerSound: "asterisk" | "exclamation" | "hand" | "none";
+  hiddenBlocks: string[];
+  searchFolders: string[];
+  searchEngine: "google" | "yandex" | "bing" | "duckduckgo";
+  historySize: number;
+  clipboardIgnore: string[];
+  clickPastes: boolean;
+  recordFps: number;
+  recordHigh: boolean;
+  recordSound: boolean;
+  recordFolder: string;
+  shotMarkup: boolean;
+  shotFolder: string;
+  units: "c" | "f";
   hiddenTabs: string[];
   pillTemperature: boolean;
   rainWarning: boolean;
@@ -80,6 +93,11 @@ export type Settings = {
   edgeSpectrum: boolean;
   hotkeys: Record<string, string>;
 };
+
+/** Последние известные настройки для кода вне компонентов. */
+let latest: Settings | null = null;
+const remember = (s: Settings) => (latest = s);
+export const current = (): Settings => latest ?? DEFAULTS;
 
 export const DEFAULTS: Settings = {
   autostart: false,
@@ -126,6 +144,19 @@ export const DEFAULTS: Settings = {
   vpnGeo: false,
   evAgents: true,
   timerSound: "asterisk",
+  hiddenBlocks: [],
+  searchFolders: [],
+  searchEngine: "google",
+  historySize: 200,
+  clipboardIgnore: [],
+  clickPastes: true,
+  recordFps: 30,
+  recordHigh: false,
+  recordSound: true,
+  recordFolder: "",
+  shotMarkup: true,
+  shotFolder: "",
+  units: "c",
   hiddenTabs: [],
   pillTemperature: true,
   rainWarning: true,
@@ -199,6 +230,9 @@ export function useSettings(themed = true) {
   useEffect(() => {
     const apply = (saved: Settings) => setSettings({ ...DEFAULTS, ...saved });
     void call("system_24h").then(setSystemClock);
+    // Командной строке и погоде настройки нужны вне компонентов.
+    void call("settings_get").then((s) => remember({ ...DEFAULTS, ...s }));
+    subscribe<Settings>("settings", (s) => remember({ ...DEFAULTS, ...s }));
     void call("settings_get").then(apply);
     return subscribe<Settings>("settings", apply);
   }, []);

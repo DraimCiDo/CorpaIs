@@ -17,9 +17,9 @@ import {
   SquareDashedMousePointer,
   Video,
 } from "lucide-react";
-import { Shortcut, call } from "../bridge";
+import { Clip, Shortcut, call } from "../bridge";
 import { VolumeRow } from "../Mixer";
-import { useSettings } from "../settings";
+import { current, useSettings } from "../settings";
 import { stopTyping, typingProps } from "../typing";
 import { usePoll } from "../usePoll";
 import { useTrack } from "../useTrack";
@@ -87,6 +87,22 @@ function Player({ active }: { active: boolean }) {
   );
 }
 
+/** Последнее скопированное: щелчок копирует его снова. */
+function Recent({ active, onError }: { active: boolean; onError: (message: string) => void }) {
+  const [clips, setClips] = useState<Clip[]>([]);
+  usePoll(async () => setClips((await call("clips", { query: "" })).filter((c) => c.text).slice(0, 2)), 2000, active);
+  if (!clips.length) return null;
+  return (
+    <section className="card recent">
+      {clips.map((clip) => (
+        <button key={clip.id} className="line" title="Копировать" onClick={() => call("clip_use", { id: clip.id, paste: false }).catch((e) => onError(String(e)))}>
+          {clip.text}
+        </button>
+      ))}
+    </section>
+  );
+}
+
 type ActionProps = {
   onDone: () => void;
   onRecord: () => void;
@@ -110,9 +126,10 @@ function Actions({ onDone, onRecord, onCommand, onError }: ActionProps) {
     { label: "Запись экрана", icon: Video, run: onRecord },
     { label: "Команда", icon: Search, run: onCommand },
   ];
+  const hidden = current().hiddenBlocks;
   return (
     <div className="actions">
-      {actions.map(({ label, icon: Icon, run }) => (
+      {actions.filter((a) => !hidden.includes(a.label)).map(({ label, icon: Icon, run }) => (
         <button key={label} className="card" onClick={run}>
           <Icon size={18} />
           <span>{label}</span>
@@ -204,14 +221,21 @@ type HomeProps = {
 };
 
 export function Home({ active, close, onRecord, onCommand, onError }: HomeProps) {
+  const { settings } = useSettings(false);
+  const shown = (block: string) => !settings.hiddenBlocks.includes(block);
+  const left = shown("player") || shown("volume") || shown("recent");
+
   return (
-    <div className="home">
-      <div className="home-left">
-        <Player active={active} />
-        <VolumeRow active={active} onError={onError} />
-      </div>
+    <div className={left ? "home" : "home no-left"}>
+      {left && (
+        <div className="home-left">
+          {shown("player") && <Player active={active} />}
+          {shown("recent") && <Recent active={active} onError={onError} />}
+          {shown("volume") && <VolumeRow active={active} onError={onError} />}
+        </div>
+      )}
       <Actions onDone={close} onRecord={onRecord} onCommand={onCommand} onError={onError} />
-      <Launcher active={active} onError={onError} />
+      {shown("launcher") && <Launcher active={active} onError={onError} />}
     </div>
   );
 }

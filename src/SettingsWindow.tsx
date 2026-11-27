@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import {
   Bot,
+  ClipboardList,
   CloudSun,
   Keyboard,
   LayoutGrid,
@@ -399,6 +400,8 @@ const ACTIONS: [string, string][] = [
   ["paste-plain", "Вставить без форматирования"], ["shot", "Снимок области"], ["screen", "Снимок экрана"],
   ["color", "Пипетка"], ["qr", "QR с экрана"], ["ocr", "Текст с экрана"], ["voice", "Голос в текст"],
   ["record", "Запись экрана"], ["mic", "Микрофон"], ["through", "Сквозной режим"], ["auto-hide", "Автоскрытие"],
+  ["chat", "Чат с ИИ"], ["voice-command", "Голосовая команда"], ["pill-style", "Пилюля во время музыки: следующий вид"],
+  ["theme", "Тема острова: тёмная / светлая"], ["fullscreen-hide", "Прятать над полноэкранными: вкл. / выкл."], ["web-ai", "Веб-версия ИИ"],
 ];
 
 function Hotkeys({ settings, onError }: PageProps) {
@@ -504,6 +507,11 @@ function WeatherPage({ settings, save, onError }: PageProps) {
   const { cities, current } = useStore(placesStore);
   return (
     <>
+      <Card title="Единицы">
+        <Row title="Температура и ветер">
+          <Choice value={settings.units} options={[["c", "°C · м/с"], ["f", "°F · mph"]]} change={(units) => save({ units })} />
+        </Row>
+      </Card>
       <Card title="Города">
         {cities.map((city, index) => (
           <Row key={`${city.lat},${city.lon}`} title={city.name} note={city.region}>
@@ -539,8 +547,38 @@ const TAB_NAMES = [
   ["note", "Заметка"], ["weather", "Погода"], ["controls", "Управление"],
 ];
 
+const BLOCKS: [string, [string, string][]][] = [
+  ["«Главная»: слева", [["player", "Плеер"], ["recent", "Недавно скопировано"], ["volume", "Громкость"]]],
+  ["«Главная»: плитки", ["Область", "Весь экран", "Текст с экрана", "QR-код", "Пипетка", "Чистый текст", "Запись экрана", "Команда"].map((n) => [n, n] as [string, string])],
+  ["«Главная»: снизу", [["launcher", "Ярлыки"]]],
+  ["Командная строка", [["files", "Поиск файлов по имени"]]],
+];
+
 function Modules({ settings, save }: PageProps) {
+  const flip = (id: string, on: boolean) =>
+    save({ hiddenBlocks: on ? settings.hiddenBlocks.filter((b) => b !== id) : [...settings.hiddenBlocks, id] });
+  // Пустой список блоков «recent» по умолчанию показывается: его можно убрать здесь.
   return (
+    <>
+      {BLOCKS.map(([title, list]) => (
+        <Card key={title} title={title}>
+          {list.map(([id, name]) => (
+            <Switch key={id} title={name} on={!settings.hiddenBlocks.includes(id)} change={(on) => flip(id, on)} />
+          ))}
+        </Card>
+      ))}
+      <Card title="Поиск">
+        <Row title="Где искать файлы" note="Полные пути папок по одной на строку. Пусто — стандартные папки пользователя" />
+        <Lines label="Папки поиска" value={settings.searchFolders} placeholder={"D:\\Work"} change={(searchFolders) => save({ searchFolders })} />
+        <Row title="Поиск в браузере">
+          <select aria-label="Поисковик" value={settings.searchEngine} onChange={(e) => save({ searchEngine: e.target.value as Settings["searchEngine"] })}>
+            <option value="google">Google</option>
+            <option value="yandex">Яндекс</option>
+            <option value="bing">Bing</option>
+            <option value="duckduckgo">DuckDuckGo</option>
+          </select>
+        </Row>
+      </Card>
     <Card title="Вкладки острова">
       {TAB_NAMES.map(([id, name]) => (
         <Switch
@@ -551,6 +589,46 @@ function Modules({ settings, save }: PageProps) {
         />
       ))}
     </Card>
+    </>
+  );
+}
+
+function Folder({ label, value, change }: { label: string; value: string; change: (path: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <Row title={label} note="Полный путь. Пусто — обычная папка" wide>
+      <input className="path" aria-label={label} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => change(text.trim())} />
+    </Row>
+  );
+}
+
+function ClipboardPage({ settings, save }: PageProps) {
+  return (
+    <>
+      <Card title="История">
+        <Switch title="Щелчок по записи вставляет её" note="Иначе запись только копируется. Shift+щелчок всегда только копирует" on={settings.clickPastes} change={(clickPastes) => save({ clickPastes })} />
+        <Row title="Размер истории" note="Закреплённые записи не считаются">
+          <Choice value={String(settings.historySize)} options={[["50", "50"], ["200", "200"], ["500", "500"], ["1000", "1000"]]} change={(size) => save({ historySize: Number(size) })} />
+        </Row>
+        <Row title="Не запоминать из программ" note="Имя процесса по одному на строку. Копии, помеченные приватными, пропускаются всегда" />
+        <Lines label="Программы-исключения" value={settings.clipboardIgnore} placeholder="keepass.exe" change={(clipboardIgnore) => save({ clipboardIgnore })} />
+      </Card>
+      <Card title="Запись экрана">
+        <Row title="Кадров в секунду">
+          <Choice value={String(settings.recordFps)} options={[["30", "30"], ["60", "60"]]} change={(fps) => save({ recordFps: Number(fps) })} />
+        </Row>
+        <Row title="Качество" note="Высокое чётче, файл до двух раз больше">
+          <Choice value={settings.recordHigh ? "high" : "normal"} options={[["normal", "Обычное"], ["high", "Высокое"]]} change={(q) => save({ recordHigh: q === "high" })} />
+        </Row>
+        <Switch title="Звук компьютера" on={settings.recordSound} change={(recordSound) => save({ recordSound })} />
+        <Folder label="Папка для записей" value={settings.recordFolder} change={(recordFolder) => save({ recordFolder })} />
+      </Card>
+      <Card title="Снимки">
+        <Switch title="Размечать перед сохранением" note="Выключено — снимок уходит сразу после выделения" on={settings.shotMarkup} change={(shotMarkup) => save({ shotMarkup })} />
+        <Folder label="Папка для снимков" value={settings.shotFolder} change={(shotFolder) => save({ shotFolder })} />
+      </Card>
+    </>
   );
 }
 
@@ -747,6 +825,7 @@ const PAGES: Page[] = [
   { id: "sound", name: "Звук", icon: Volume2, body: Sound, group: 1, added: "0.9" },
   { id: "events", name: "Живые события", icon: Zap, body: Events, group: 1, added: "0.9" },
   { id: "agents", name: "ИИ-агенты", icon: Bot, body: Agents, group: 1 },
+  { id: "clipboard", name: "Буфер и запись", icon: ClipboardList, body: ClipboardPage, group: 1, added: "0.9" },
   { id: "modules", name: "Модули", icon: LayoutGrid, body: Modules, group: 1 },
   { id: "updates", name: "Обновления", icon: RefreshCw, body: Updates, group: 2 },
 ];

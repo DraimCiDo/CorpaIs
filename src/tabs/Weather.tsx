@@ -1,5 +1,6 @@
 import { FormEvent, ReactNode, useState } from "react";
 import { MapPin, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { current } from "../settings";
 import { useStore } from "../store";
 import { typingProps } from "../typing";
 import { WeatherIcon } from "../WeatherIcon";
@@ -68,7 +69,7 @@ function Tiles({ forecast }: { forecast: Forecast }) {
       <Tile title="Ветер">
         <div className="wind">
           <span className="compass"><i style={{ transform: `rotate(${now.direction + 180}deg)` }}>↑</i></span>
-          <p><strong>{Math.round(now.wind)}</strong> м/с</p>
+          <p><strong>{Math.round(current().units === "f" ? now.wind * 2.237 : now.wind)}</strong> {current().units === "f" ? "mph" : "м/с"}</p>
         </div>
         <span className="line dim">{windName(now.direction)}</span>
       </Tile>

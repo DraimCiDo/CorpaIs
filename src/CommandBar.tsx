@@ -5,15 +5,17 @@ import { Result, askResult, instantResults, searchResults, webResult } from "./c
 import { startTyping, typingProps } from "./typing";
 
 type Props = {
+  /** Сказанное голосом: подставляется в строку. */
+  initial?: string;
   /** `launched` — запущена программа, фокус забрала она. */
   close: (launched: boolean) => void;
   openTab: (tab: string) => void;
   onError: (message: string) => void;
 };
 
-export function CommandBar({ close, openTab, onError }: Props) {
+export function CommandBar({ initial = "", close, openTab, onError }: Props) {
   const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initial);
   const [found, setFound] = useState<{ query: string; first: Result[]; rest: Result[] }>({ query: "", first: [], rest: [] });
   const [selected, setSelected] = useState(0);
   const [armed, setArmed] = useState<string | null>(null);

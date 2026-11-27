@@ -42,17 +42,27 @@ export function Chat({ onError }: { onError: (message: string) => void }) {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [messages]);
 
-  const attach = (file: Blob | null | undefined) => {
-    if (file?.type.startsWith("image/")) void shrink(file).then(setImage, () => onError("Не удалось прочитать картинку"));
+  const [document_, setDocument] = useState<{ name: string; text: string } | null>(null);
+  const attach = (file: File | null | undefined) => {
+    if (!file) return;
+    if (file.type.startsWith("image/")) return void shrink(file).then(setImage, () => onError("Не удалось прочитать картинку"));
+    if (file.size > 200_000) return onError("Файл больше 200 КБ");
+    void file.text().then((text) => {
+      // Нулевые байты — признак двоичного файла.
+      if (text.includes("\u0000")) return onError("Можно приложить картинку или текстовый файл");
+      setDocument({ name: file.name, text });
+    });
   };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const content = text.trim();
-    if (busy || (!content && !image)) return;
-    void send(content || "Что на картинке?", image ?? undefined);
+    if (busy || (!content && !image && !document_)) return;
+    const body = document_ ? `${content || "Что в этом файле?"}\n\nФайл «${document_.name}»:\n\`\`\`\n${document_.text}\n\`\`\`` : content;
+    void send(body || "Что на картинке?", image ?? undefined);
     setText("");
     setImage(null);
+    setDocument(null);
   };
 
   const paste = (e: ClipboardEvent) => {
@@ -117,9 +127,15 @@ export function Chat({ onError }: { onError: (message: string) => void }) {
           <button aria-label="Убрать картинку" onClick={() => setImage(null)}><X size={13} /></button>
         </div>
       )}
+      {document_ && (
+        <div className="attached">
+          <span className="dim">{document_.name}</span>
+          <button aria-label="Убрать файл" onClick={() => setDocument(null)}><X size={13} /></button>
+        </div>
+      )}
       <form className="composer" onSubmit={submit}>
-        <button type="button" title="Приложить картинку" onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
-        <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />
+        <button type="button" title="Приложить картинку или текстовый файл" onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
+        <input ref={picker} type="file" accept="image/*,text/*,.md,.json,.csv,.log,.ts,.js,.py,.rs,.toml,.yml,.xml" hidden onChange={(e) => attach(e.target.files?.[0])} />
         <input {...typingProps} value={text} placeholder="Сообщение для ИИ…" onChange={(e) => setText(e.target.value)} onPaste={paste} />
         {busy ? (
           <button type="button" className="send" aria-label="Остановить" onClick={stop}><Square size={13} /></button>

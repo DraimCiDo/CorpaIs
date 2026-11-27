@@ -21,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThre
 
 use crate::history::{Content, Entry, History};
 use crate::image;
+use crate::settings::Current;
 use crate::input::{self, Typing};
 
 /// Тексты и картинки крупнее этого не запоминаются.
@@ -65,6 +66,16 @@ fn capture(app: &AppHandle) -> bool {
         return false;
     };
     let source = source_name();
+    let (limit, ignored) = app
+        .state::<Current>()
+        .0
+        .lock()
+        .map(|s| (i64::from(s.history_size), s.clipboard_ignore.clone()))
+        .unwrap_or((200, Vec::new()));
+    let lower = source.to_lowercase();
+    if ignored.iter().any(|name| name.trim_end_matches(".exe") == lower) {
+        return false;
+    }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -75,7 +86,7 @@ fn capture(app: &AppHandle) -> bool {
         if text.trim().is_empty() || text.len() > MAX_TEXT {
             return false;
         }
-        return with(&store, |h| h.add(Content::Text(&text), &source, now)).is_ok();
+        return with(&store, |h| h.add(Content::Text(&text), &source, now, limit)).is_ok();
     }
     let Ok(picture) = clipboard.get_image() else {
         return false;
@@ -92,7 +103,7 @@ fn capture(app: &AppHandle) -> bool {
         return false;
     };
     let content = Content::Image { png: &png, thumb: &thumb };
-    with(&store, |h| h.add(content, &source, now)).is_ok()
+    with(&store, |h| h.add(content, &source, now, limit)).is_ok()
 }
 
 /// Менеджеры паролей помечают копии, которые нельзя сохранять в историю.

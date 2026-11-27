@@ -16,6 +16,7 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::data::DataDir;
 use crate::image;
+use crate::settings::Current;
 
 const WINDOW: &str = "capture";
 
@@ -41,6 +42,18 @@ impl Shots {
         };
         Ok(Self(folder))
     }
+}
+
+/// Папка из настроек, а если не задана — обычная.
+fn shots_folder(app: &AppHandle) -> PathBuf {
+    app.state::<Current>()
+        .0
+        .lock()
+        .ok()
+        .map(|s| s.shot_folder.clone())
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| app.state::<Shots>().0.clone())
 }
 
 /// Кадр прямоугольника экрана в физических пикселях.
@@ -164,7 +177,7 @@ struct Shot {
 /// В буфер и в папку, затем карточка на острове.
 fn keep(app: &AppHandle, png: &[u8]) -> Result<(), String> {
     let (width, height, rgba) = image::decode_png(png).ok_or("Не удалось прочитать снимок")?;
-    let folder = &app.state::<Shots>().0;
+    let folder = &shots_folder(app);
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let path = folder.join(file_name());
     fs::write(&path, png).map_err(|e| e.to_string())?;
@@ -210,7 +223,7 @@ pub fn capture_start(mode: String, app: AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn capture_edit(path: String, app: AppHandle) -> Result<(), String> {
     let path = PathBuf::from(path);
-    if path.parent() != Some(app.state::<Shots>().0.as_path()) {
+    if path.parent() != Some(shots_folder(&app).as_path()) {
         return Err("Это не снимок CorpaIs".into());
     }
     let png = fs::read(&path).map_err(|e| e.to_string())?;

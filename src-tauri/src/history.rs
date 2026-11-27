@@ -3,8 +3,6 @@
 use rusqlite::{params, Connection, OptionalExtension, Result};
 use serde::Serialize;
 
-/// Сколько незакреплённых записей хранится.
-const LIMIT: i64 = 200;
 
 pub enum Content<'a> {
     Text(&'a str),
@@ -43,7 +41,7 @@ impl History {
     }
 
     /// Повтор уже сохранённого поднимает старую запись наверх, а не создаёт новую.
-    pub fn add(&self, content: Content, source: &str, created: i64) -> Result<()> {
+    pub fn add(&self, content: Content, source: &str, created: i64, limit: i64) -> Result<()> {
         let (text, image, thumb) = match content {
             Content::Text(text) => (Some(text), None, None),
             Content::Image { png, thumb } => (None, Some(png), Some(thumb)),
@@ -71,7 +69,7 @@ impl History {
                 self.0.execute(
                     "DELETE FROM clips WHERE pinned = 0 AND id NOT IN
                      (SELECT id FROM clips WHERE pinned = 0 ORDER BY created DESC, id DESC LIMIT ?1)",
-                    [LIMIT],
+                    [limit],
                 )?;
             }
         }
@@ -143,6 +141,8 @@ impl History {
 mod tests {
     use super::*;
 
+    const LIMIT: i64 = 200;
+
     fn history() -> History {
         History::new(Connection::open_in_memory().unwrap()).unwrap()
     }
@@ -159,17 +159,17 @@ mod tests {
     #[test]
     fn repeat_moves_entry_to_top_without_duplicate() {
         let h = history();
-        h.add(Content::Text("a"), "x", 1).unwrap();
-        h.add(Content::Text("b"), "x", 2).unwrap();
-        h.add(Content::Text("a"), "x", 3).unwrap();
+        h.add(Content::Text("a"), "x", 1, LIMIT).unwrap();
+        h.add(Content::Text("b"), "x", 2, LIMIT).unwrap();
+        h.add(Content::Text("a"), "x", 3, LIMIT).unwrap();
         assert_eq!(texts(&h, ""), ["a", "b"]);
     }
 
     #[test]
     fn pinned_come_first_and_survive_clear() {
         let h = history();
-        h.add(Content::Text("old"), "x", 1).unwrap();
-        h.add(Content::Text("new"), "x", 2).unwrap();
+        h.add(Content::Text("old"), "x", 1, LIMIT).unwrap();
+        h.add(Content::Text("new"), "x", 2, LIMIT).unwrap();
         let old = h.list("old").unwrap()[0].id;
         h.toggle_pin(old).unwrap();
         assert_eq!(texts(&h, ""), ["old", "new"]);
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn search_ignores_cyrillic_case() {
         let h = history();
-        h.add(Content::Text("Привет, мир"), "x", 1).unwrap();
+        h.add(Content::Text("Привет, мир"), "x", 1, LIMIT).unwrap();
         assert_eq!(texts(&h, "ПРИВЕТ").len(), 1);
         assert!(texts(&h, "пока").is_empty());
     }
@@ -188,10 +188,10 @@ mod tests {
     #[test]
     fn unpinned_history_is_limited() {
         let h = history();
-        h.add(Content::Text("keep"), "x", 0).unwrap();
+        h.add(Content::Text("keep"), "x", 0, LIMIT).unwrap();
         h.toggle_pin(h.list("").unwrap()[0].id).unwrap();
         for i in 1..=LIMIT + 5 {
-            h.add(Content::Text(&format!("item {i}")), "x", i).unwrap();
+            h.add(Content::Text(&format!("item {i}")), "x", i, LIMIT).unwrap();
         }
         let all = h.list("").unwrap();
         assert_eq!(all.len() as i64, LIMIT + 1);
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn images_keep_full_data() {
         let h = history();
-        h.add(Content::Image { png: &[1, 2, 3], thumb: &[4] }, "x", 1).unwrap();
+        h.add(Content::Image { png: &[1, 2, 3], thumb: &[4] }, "x", 1, LIMIT).unwrap();
         let id = h.list("").unwrap()[0].id;
         assert_eq!(h.content(id).unwrap(), (None, Some(vec![1, 2, 3])));
     }

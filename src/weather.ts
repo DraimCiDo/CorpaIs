@@ -1,4 +1,5 @@
 // Прогноз и поиск городов: Open-Meteo, без ключа и регистрации.
+import { current } from "./settings";
 import { useStore } from "./store";
 import { createStore } from "./store";
 import { useEffect, useState } from "react";
@@ -87,8 +88,9 @@ export function parseForecast({ current: c, hourly: h, daily: d }: Raw): Forecas
   };
 }
 
-export const temperature = (value: number) => {
-  const rounded = Math.round(value);
+/** `fahrenheit` — перевести из градусов Цельсия. */
+export const temperature = (value: number, fahrenheit = current().units === "f") => {
+  const rounded = Math.round(fahrenheit ? (value * 9) / 5 + 32 : value);
   return `${rounded < 0 ? "−" : ""}${Math.abs(rounded)}°`;
 };
 

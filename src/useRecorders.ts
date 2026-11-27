@@ -4,7 +4,7 @@ import { call, subscribe } from "./bridge";
 
 export type Voice = { phase: "listening" | "recognizing"; since: number; levels: number[] };
 
-type Options = { onText: (text: string) => void; onVideo: (path: string) => void; onError: (message: string) => void };
+type Options = { onCommandText: (text: string) => void; onText: (text: string) => void; onVideo: (path: string) => void; onError: (message: string) => void };
 
 export function useRecorders(options: Options) {
   const [voice, setVoice] = useState<Voice | null>(null);
@@ -12,6 +12,7 @@ export function useRecorders(options: Options) {
   const latest = useRef({ options, voice, recording });
   latest.current = { options, voice, recording };
   const starting = useRef(false);
+  const asCommand = useRef(false);
 
   const run = useCallback(async (task: () => Promise<void>) => {
     if (starting.current) return;
@@ -41,7 +42,8 @@ export function useRecorders(options: Options) {
           void call("voice_stop").then(
             (text) => {
               setVoice(null);
-              latest.current.options.onText(text);
+              if (asCommand.current) latest.current.options.onCommandText(text);
+              else latest.current.options.onText(text);
             },
             (error) => {
               setVoice(null);
@@ -52,6 +54,15 @@ export function useRecorders(options: Options) {
       }),
     [run],
   );
+
+  const toggleVoiceCommand = useCallback(() => {
+    if (!latest.current.voice) asCommand.current = true;
+    return toggleVoice();
+  }, [toggleVoice]);
+  const toggleDictation = useCallback(() => {
+    if (!latest.current.voice) asCommand.current = false;
+    return toggleVoice();
+  }, [toggleVoice]);
 
   const cancelVoice = useCallback(() => {
     void call("voice_cancel");
@@ -80,5 +91,5 @@ export function useRecorders(options: Options) {
     [],
   );
 
-  return { voice, recording, toggleVoice, cancelVoice, toggleRecording };
+  return { voice, recording, toggleVoice, toggleDictation, toggleVoiceCommand, cancelVoice, toggleRecording };
 }

@@ -20,6 +20,7 @@ import { Found, call } from "./bridge";
 import { calculate, convertUnits, currencyRequest, exchange, formatNumber } from "./calc";
 import { parseDuration, parseReminder, parseTimer } from "./phrase";
 import { addReminder, countdown, startTimer } from "./schedule";
+import { current } from "./settings";
 import { scheduleStore } from "./stores";
 
 export type Result = {
@@ -221,7 +222,11 @@ export async function searchResults(query: string): Promise<{ first: Result[]; r
       console.error(error);
     }
   }
-  const [apps, files] = await Promise.all([call("find_apps", { query: text }), call("find_files", { query: text })]);
+  const search = !current().hiddenBlocks.includes("files");
+  const [apps, files] = await Promise.all([
+    call("find_apps", { query: text }),
+    search ? call("find_files", { query: text }) : Promise.resolve([]),
+  ]);
   return { first, rest: [...apps.map(found("app")), ...files.map(found("file"))] };
 }
 
@@ -236,11 +241,21 @@ export const askResult = (query: string, { openTab }: Actions): Result => ({
   },
 });
 
-export const webResult = (query: string): Result => ({
-  id: "web",
-  icon: Globe,
-  title: `Искать в интернете: «${query}»`,
-  hint: "Google",
-  launches: true,
-  run: () => call("open_target", { target: `https://www.google.com/search?q=${encodeURIComponent(query)}`, admin: false }),
-});
+const ENGINES = {
+  google: ["Google", "https://www.google.com/search?q="],
+  yandex: ["Яндекс", "https://yandex.ru/search/?text="],
+  bing: ["Bing", "https://www.bing.com/search?q="],
+  duckduckgo: ["DuckDuckGo", "https://duckduckgo.com/?q="],
+} as const;
+
+export const webResult = (query: string): Result => {
+  const [name, address] = ENGINES[current().searchEngine] ?? ENGINES.google;
+  return {
+    id: "web",
+    icon: Globe,
+    title: `Искать в интернете: «${query}»`,
+    hint: name,
+    launches: true,
+    run: () => call("open_target", { target: address + encodeURIComponent(query), admin: false }),
+  };
+};
