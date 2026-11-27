@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Indicators, call, subscribe } from "./bridge";
 import { bytes, rgb } from "./format";
+import { addToShelf } from "./stores";
 
 export type Notice = {
   id: number;
-  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "downloaded" | "battery" | "layout" | "mic";
+  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "agent" | "phone" | "downloaded" | "battery" | "layout" | "mic";
   title: string;
   note: string;
   /** Путь к файлу, цвет или картинка — по виду карточки. */
@@ -16,6 +17,7 @@ export type Notice = {
 };
 
 export type Downloading = { name: string; size: number; speed: number };
+export type AgentEvent = { state: "working" | "waiting" | "done" | "ended"; project: string; message: string };
 
 const COLORS = "colors";
 export const colorHistory = (): string[] => JSON.parse(localStorage.getItem(COLORS) ?? "[]");
@@ -24,6 +26,14 @@ export function useLive(onFailure: (message: string) => void) {
   const [indicators, setIndicators] = useState<Indicators | null>(null);
   const [download, setDownload] = useState<Downloading | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [agent, setAgent] = useState<AgentEvent | null>(null);
+
+  // «Готово» висит недолго; «работает» и «ждёт» — пока не сменится.
+  useEffect(() => {
+    if (!agent) return;
+    const timer = setTimeout(() => setAgent(null), agent.state === "done" ? 20_000 : 30 * 60_000);
+    return () => clearTimeout(timer);
+  }, [agent]);
   const failure = useRef(onFailure);
   failure.current = onFailure;
 
@@ -80,6 +90,26 @@ export function useLive(onFailure: (message: string) => void) {
       subscribe<{ name: string; level: number }>("low-battery", (device) =>
         show({ kind: "battery", title: device.name, note: `Мало заряда · ${device.level} %` }, 8000),
       ),
+      subscribe<AgentEvent>("agent", (event) => {
+        setAgent(event.state === "ended" ? null : event);
+        if (event.state === "waiting" || event.state === "done") {
+          show(
+            {
+              kind: "agent",
+              title: event.state === "waiting" ? "Claude Code ждёт ответа" : "Claude Code закончил",
+              note: [event.project, event.message].filter(Boolean).join(" · "),
+            },
+            9000,
+          );
+        }
+      }),
+      subscribe<string>("phone-file", (path) => {
+        addToShelf([path]);
+        show({ kind: "phone", title: "Файл с телефона", note: path.split("\\").pop()!, value: path });
+      }),
+      subscribe<string>("phone-text", (text) =>
+        show({ kind: "phone", title: text, note: "С телефона · в буфере" }),
+      ),
       subscribe<boolean>("mic-toggled", (muted) =>
         show({ kind: "mic", title: muted ? "Микрофон выключен" : "Микрофон включён", note: "Ctrl+Alt+M" }, 1800),
       ),
@@ -93,5 +123,5 @@ export function useLive(onFailure: (message: string) => void) {
     [],
   );
 
-  return { indicators, download, notice, show, dismiss: () => setNotice(null) };
+  return { indicators, download, agent, notice, show, dismiss: () => setNotice(null) };
 }

@@ -16,6 +16,9 @@ import { Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscrib
 import { Card } from "./Card";
 import { CommandBar } from "./CommandBar";
 import { send } from "./ai";
+import { Character, Mood } from "./Character";
+import { Holiday } from "./Holiday";
+import { holidayNow, useSettings } from "./settings";
 import { useLive } from "./live";
 import { RecordStrip } from "./RecordStrip";
 import { Chat } from "./tabs/Chat";
@@ -90,6 +93,12 @@ export function Island() {
   const shelved = useStore(shelfStore).length;
 
   const live = useLive(setError);
+  const { settings, save } = useSettings();
+  const latestSettings = useRef({ settings, save });
+  latestSettings.current = { settings, save };
+  const [revealed, setRevealed] = useState(false);
+  const [look, setLook] = useState({ x: 0, y: 0 });
+  const [asleep, setAsleep] = useState(false);
   const alert = schedule.alerts[0];
   const recorders = useRecorders({
     onError: setError,
@@ -111,16 +120,22 @@ export function Island() {
   // Пилюле с таймером, загрузкой и значками нужно больше места.
   const closedWidth = Math.min(
     SIZES.open.width,
-    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast ? 60 : 0),
+    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast ? 60 : 0) + (settings.character !== "none" ? 40 : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0),
   );
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth } : SIZES[view];
-  const area = hitRect(size, view === "closed" || view === "strip" ? 4 : 16);
+  // Автоскрытие убирает только свёрнутый остров; карточки и таймер он не прячет.
+  const hidden = view === "closed" && settings.autoHide && !revealed;
+  // Нулевая область: клики проходят сквозь остров, и он не раскрывается.
+  const passing = view === "closed" && (settings.through || hidden);
+  const area = passing
+    ? { x: 0, y: 0, width: 0, height: 0 }
+    : hitRect(size, view === "closed" || view === "strip" ? 4 : 16);
 
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
-  const state = useRef({ view, pinned, size, area });
-  state.current = { view, pinned, size, area };
+  const state = useRef({ view, pinned, size, area, hidden, autoHide: settings.autoHide });
+  state.current = { view, pinned, size, area, hidden, autoHide: settings.autoHide };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -188,7 +203,17 @@ export function Island() {
     void call("set_hit_area", { area: state.current.area });
     if (view === "closed" || view === "card" || view === "strip") stopTyping();
     animate();
-  }, [view, size.width, animate]);
+  }, [view, size.width, passing, settings.scale, animate]);
+
+  // Пока на острове что-то есть, полноэкранные программы его не прячут.
+  useEffect(() => void call("set_peek", { on: view !== "closed" }), [view]);
+
+  // Персонаж засыпает, если курсор долго не двигался.
+  useEffect(() => {
+    setAsleep(false);
+    const timer = setTimeout(() => setAsleep(true), 3 * 60_000);
+    return () => clearTimeout(timer);
+  }, [look]);
 
   useEffect(
     () => () => {
@@ -251,12 +276,36 @@ export function Island() {
       );
     };
 
+    let reveal = 0;
+    let hide = 0;
     const stops = [
       onCursor((c) => {
         cursor.current = c;
         animate();
-        const { view, pinned, area } = state.current;
+        const { view, pinned, area, hidden, autoHide, size } = state.current;
         const inside = contains(area, c);
+        setLook((old) => {
+          const next = {
+            x: Math.round(Math.max(-1, Math.min(1, (c.x - CENTER) / 200)) * 4) / 4,
+            y: Math.round(Math.max(-1, Math.min(1, (c.y - 19) / 200)) * 4) / 4,
+          };
+          return next.x === old.x && next.y === old.y ? old : next;
+        });
+        if (autoHide && view === "closed") {
+          const over = Math.abs(c.x - CENTER) < size.width / 2;
+          if (hidden && over && c.y >= -1 && c.y <= 2) {
+            reveal ||= window.setTimeout(() => setRevealed(true), 300);
+          } else {
+            clearTimeout(reveal);
+            reveal = 0;
+          }
+          if (!hidden && !(over && c.y < size.height + 30)) {
+            hide ||= window.setTimeout(() => setRevealed(false), 700);
+          } else {
+            clearTimeout(hide);
+            hide = 0;
+          }
+        }
         if (view === "closed") plan(inside ? true : null);
         // Пока человек печатает, уход курсора остров не закрывает.
         else if (view === "open") plan(!inside && !pinned && !isTyping() ? false : null);
@@ -282,6 +331,14 @@ export function Island() {
       }),
       subscribe("paste-plain", () => void call("paste_plain").catch((e) => setError(String(e)))),
       subscribe("voice", () => void recorders.toggleVoice()),
+      subscribe("through", () => {
+        const { settings, save } = latestSettings.current;
+        void save({ through: !settings.through });
+      }),
+      subscribe("auto-hide", () => {
+        const { settings, save } = latestSettings.current;
+        void save({ autoHide: !settings.autoHide });
+      }),
       subscribe("record", () => void recorders.toggleRecording()),
       onFileDrag((event) => {
         plan(null);
@@ -302,12 +359,35 @@ export function Island() {
 
   return (
     <>
-      <svg className="shape" width={WINDOW_WIDTH} height={460}>
+      <svg
+        className={hidden ? "shape is-hidden" : "shape"}
+        style={{ opacity: (view === "closed" ? settings.opacityClosed : settings.opacityOpen) / 100 }}
+        width={WINDOW_WIDTH}
+        height={460}
+      >
         <path ref={pathRef} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0 })} />
       </svg>
 
-      <div ref={bodyRef} className={`body is-${view}`} style={{ width: SIZES.closed.width, height: SIZES.closed.height }}>
-        <Pill active={view === "closed"} indicators={live.indicators} download={live.download} weather={forecast} />
+      {view === "closed" && !hidden && holidayNow(settings.holiday, new Date()) && (
+        <Holiday width={closedWidth} height={SIZES.closed.height} />
+      )}
+
+      <div
+        ref={bodyRef}
+        className={`body is-${view}${hidden ? " is-hidden" : ""}`}
+        style={{ width: SIZES.closed.width, height: SIZES.closed.height }}
+      >
+        <Pill active={view === "closed"} indicators={live.indicators} download={live.download} weather={forecast}
+          seconds={settings.seconds}
+          agent={live.agent}
+          character={
+            <Character
+              kind={settings.character}
+              look={look}
+              mood={(alert || live.agent?.state === "waiting" ? "alert" : asleep ? "sleep" : "idle") as Mood}
+            />
+          }
+        />
 
         {view === "card" &&
           (alert ? <Card alert={alert} /> : <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} />)}
@@ -317,7 +397,7 @@ export function Island() {
         <div className="panel" inert={!isOpen}>
           <header className="bar">
             <nav className="tabs">
-              {TABS.map(({ id, label, icon: Icon }) => (
+              {TABS.filter((t) => !settings.hiddenTabs.includes(t.id)).map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   className={id === tab ? "tab is-active" : "tab"}
@@ -354,7 +434,7 @@ export function Island() {
               >
                 <Pin size={18} />
               </button>
-              <button className="tool" title="Настройки — этап 6" disabled>
+              <button className="tool" title="Настройки" onClick={() => void call("settings_open")}>
                 <Settings2 size={18} />
               </button>
             </div>

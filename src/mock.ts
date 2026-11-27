@@ -16,6 +16,15 @@ const answers: Record<string, unknown> = {
   bluetooth_devices: [{ name: "Наушники", connected: true, battery: 80 }],
   brightness: [{ name: "Монитор", level: 40 }],
   load_meter: { cpu: 39, memory: 61, gpu: 12, down: 2_300_000, up: 165_000 },
+  settings_get: {
+    autostart: false, hideFullscreen: true, autoHide: false, through: false, showInCapture: false,
+    monitor: 0, offset: 0, scale: 100, theme: "dark", accent: "#8ea2ff", opacityClosed: 100,
+    opacityOpen: 100, seconds: false, character: "cat", holiday: "off", hiddenTabs: [],
+    hotkeys: { toggle: "ctrl+alt+i", command: "alt+space" },
+  },
+  settings_save: [],
+  monitors: ["1 · 2560×1440"],
+  phone_status: null,
   indicators: { mic: false, camera: false, muted: false, layout: "RU", caps: false },
   ai_config: { baseUrl: "https://api.groq.com/openai/v1", model: "demo", speechModel: "demo", proxy: "", speechLanguage: "", autoInsert: false, hasKey: true },
 };

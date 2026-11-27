@@ -2,10 +2,30 @@
   --accent: #8ea2ff;
   --text: #f4f4f5;
   --dim: #8a8a90;
+  --bg: #000;
+  --panel: #101011;
+  --line: #333336;
   --card: #1c1c1e;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   color: var(--text);
   user-select: none;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --text: #18181b;
+  --dim: #6b6b73;
+  --bg: #f7f7f9;
+  --panel: #ececf0;
+  --line: #d3d3da;
+  --card: #e2e2e8;
+  color-scheme: light;
+}
+
+:root[data-theme="light"] .sky,
+:root[data-theme="light"] .toast,
+:root[data-theme="light"] .capture {
+  color: #fff;
 }
 
 * {
@@ -22,7 +42,7 @@ body {
 .shape {
   position: fixed;
   inset: 0 auto auto 0;
-  fill: #000;
+  fill: var(--bg);
   pointer-events: none;
 }
 
@@ -166,7 +186,7 @@ button:disabled {
 }
 
 .card {
-  background: #101011;
+  background: var(--panel);
   border-radius: 16px;
 }
 
@@ -264,7 +284,7 @@ input:not([type="range"]) {
   height: 4px;
   margin-top: 4px;
   border-radius: 2px;
-  background: #2c2c2e;
+  background: var(--line);
   overflow: hidden;
 }
 
@@ -386,7 +406,7 @@ input:not([type="range"]) {
 }
 
 .shortcut.add {
-  border: 1px dashed #3a3a3d;
+  border: 1px dashed var(--line);
 }
 
 .choice {
@@ -441,7 +461,7 @@ button.danger {
   padding: 0;
   list-style: none;
   scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .clips li {
@@ -475,7 +495,7 @@ button.danger {
   place-items: center;
   overflow: hidden;
   border-radius: 9px;
-  background: #101011;
+  background: var(--panel);
   color: var(--dim);
 }
 
@@ -577,7 +597,7 @@ li.is-selected .row-tool,
   gap: 6px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .tool-grid button {
@@ -590,12 +610,12 @@ li.is-selected .row-tool,
 .badge {
   padding: 0 6px;
   border-radius: 8px;
-  background: #333;
+  background: var(--line);
   font-size: 11px;
 }
 
 .drop {
-  border: 1px dashed #3a3a3d;
+  border: 1px dashed var(--line);
   border-radius: 16px;
 }
 
@@ -622,7 +642,7 @@ li.is-selected .row-tool,
   overflow-y: auto;
   list-style: none;
   scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .shelf li {
@@ -663,7 +683,7 @@ li.is-selected .row-tool,
   display: grid;
   padding: 3px;
   border-radius: 50%;
-  background: #333;
+  background: var(--line);
   opacity: 0;
 }
 
@@ -716,7 +736,7 @@ li.is-selected .row-tool,
   padding: 12px 14px;
   cursor: text;
   scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .note-text {
@@ -838,7 +858,7 @@ li.is-selected .row-tool,
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #101011;
+  background: var(--panel);
   font-size: 17px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -876,7 +896,7 @@ li.is-selected .row-tool,
   padding: 0;
   list-style: none;
   scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .reminders li {
@@ -1094,7 +1114,7 @@ kbd {
 .track {
   height: 4px;
   border-radius: 2px;
-  background: #2c2c2e;
+  background: var(--line);
   overflow: hidden;
 }
 
@@ -1362,7 +1382,7 @@ kbd {
 
 .switch button[aria-pressed="true"] {
   color: var(--text);
-  background: #3a3a3d;
+  background: var(--line);
 }
 
 .weather-tiles {
@@ -1412,7 +1432,7 @@ kbd {
   height: 36px;
   display: grid;
   place-items: center;
-  border: 1px solid #3a3a3d;
+  border: 1px solid var(--line);
   border-radius: 50%;
 }
 
@@ -1506,7 +1526,7 @@ kbd {
   overflow-y: auto;
   user-select: text;
   scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .message {
@@ -1546,7 +1566,7 @@ kbd {
 .markdown pre {
   padding: 8px 10px;
   border-radius: 8px;
-  background: #151517;
+  background: var(--panel);
   overflow-x: auto;
 }
 
@@ -1805,7 +1825,7 @@ kbd {
   justify-content: center;
   gap: 8px;
   border-radius: 18px;
-  background: #101011;
+  background: var(--panel);
   color: var(--dim);
 }
 
@@ -1827,4 +1847,316 @@ kbd {
   .bars i {
     animation: none;
   }
+}
+
+/* Скрытие, персонажи, праздники */
+
+.shape,
+.body {
+  transition: transform 0.22s, opacity 0.2s;
+}
+
+.shape.is-hidden,
+.body.is-hidden {
+  translate: 0 -60px;
+}
+
+.character {
+  flex: none;
+  overflow: visible;
+}
+
+.character-eyes {
+  transform-origin: 16px 16px;
+  animation: blink 4.5s infinite;
+}
+
+.character.is-sleep .character-eyes {
+  animation: none;
+}
+
+.character.is-alert {
+  animation: shake 0.5s ease-in-out infinite;
+}
+
+.pill:has(.bars) .character,
+.preview .character.is-music {
+  animation: hop 0.5s ease-in-out infinite alternate;
+}
+
+.character-tail {
+  animation: sway 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes blink {
+  0%, 94%, 100% { scale: 1 1; }
+  96% { scale: 1 0.15; }
+}
+
+@keyframes hop {
+  to { translate: 0 -3px; }
+}
+
+@keyframes shake {
+  25% { rotate: -7deg; }
+  75% { rotate: 7deg; }
+}
+
+@keyframes sway {
+  to { translate: 1.5px 0; }
+}
+
+.holiday {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.holiday i {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.lamp {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  box-shadow: 0 0 7px 2px currentColor;
+  animation: glow 1.6s ease-in-out infinite alternate;
+}
+
+.flake {
+  width: 3px;
+  height: 3px;
+  background: #fff;
+  box-shadow: 0 0 2px #7aa;
+  animation: fall 4s linear infinite;
+}
+
+@keyframes glow {
+  to { opacity: 0.3; }
+}
+
+@keyframes fall {
+  from { translate: 0 0; opacity: 1; }
+  to { translate: 6px 42px; opacity: 0; }
+}
+
+.pill-agent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.pill-agent.is-waiting {
+  color: #ff9f0a;
+}
+
+.pill-agent.is-done {
+  color: #32d74b;
+}
+
+/* Полка с телефоном */
+
+.shelf-tab {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.phone {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 10px;
+  text-align: center;
+  overflow: hidden;
+}
+
+.phone strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.phone img {
+  width: 140px;
+  height: 140px;
+  border-radius: 8px;
+}
+
+.phone-toggle,
+.phone-toggle:hover:not(:disabled),
+.settings .primary {
+  margin-top: auto;
+  padding: 7px 14px;
+  border-radius: 9px;
+  color: #000;
+  background: var(--accent);
+}
+
+/* Окно настроек */
+
+.settings {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--panel);
+  font-size: 14px;
+}
+
+.settings nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 10px;
+  background: var(--bg);
+}
+
+.settings nav strong {
+  padding: 0 10px 10px;
+  font-size: 17px;
+}
+
+.settings nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  text-align: left;
+}
+
+.settings nav button[aria-current] {
+  color: var(--text);
+  background: var(--card);
+}
+
+.settings nav small {
+  padding: 0 10px;
+  color: var(--dim);
+}
+
+.settings main {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 20px 28px;
+  overflow-y: auto;
+}
+
+.settings h2 {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+
+.settings .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.settings small {
+  display: block;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.settings input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.settings select,
+.hotkey button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--card);
+}
+
+.slider,
+.hotkey {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slider output {
+  min-width: 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.gallery button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.gallery button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.preview {
+  width: 100%;
+  height: 78px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #000;
+}
+
+.settings .primary,
+.settings .link {
+  align-self: flex-start;
+  margin-top: 0;
+}
+
+.settings .error {
+  color: #ff6b6b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .character,
+  .character * ,
+  .lamp,
+  .flake {
+    animation: none !important;
+  }
+}
+.settings input[type="range"] {
+  accent-color: var(--accent);
 }

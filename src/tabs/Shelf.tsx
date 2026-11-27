@@ -4,6 +4,7 @@ import { File as FileIcon, GripVertical, Trash2, X } from "lucide-react";
 import { FileInfo, call, inTauri } from "../bridge";
 import { useStore } from "../store";
 import { shelfStore } from "../stores";
+import { PhonePanel } from "../PhonePanel";
 
 /** Значок под курсором, если у файла своего нет: один прозрачный пиксель. */
 const BLANK =
@@ -45,11 +46,9 @@ export function Shelf({ active, onError }: { active: boolean; onError: (message:
   const remove = (path: string) => shelfStore.set((list) => list.filter((i) => i.path !== path));
   const existing = items.map((i) => i.path).filter((path) => files[path]?.exists);
 
-  if (!items.length) {
-    return <p className="empty drop">Перетащите сюда файлы: они подождут, пока понадобятся</p>;
-  }
-
-  return (
+  const list = !items.length ? (
+    <p className="empty drop">Перетащите сюда файлы: они подождут, пока понадобятся</p>
+  ) : (
     <div className="column">
       <div className="shelf-bar">
         <button className="card" disabled={!existing.length} {...drag(existing, files[existing[0]]?.icon ?? null)}>
@@ -86,6 +85,13 @@ export function Shelf({ active, onError }: { active: boolean; onError: (message:
         })}
       </ul>
       <footer className="hint">Тяните файл в любое окно · двойной клик — открыть</footer>
+    </div>
+  );
+
+  return (
+    <div className="shelf-tab">
+      <PhonePanel onError={onError} />
+      {list}
     </div>
   );
 }

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { BatteryCharging, BatteryMedium, Download, Inbox, MicOff } from "lucide-react";
+import { ReactNode, useEffect, useState } from "react";
+import { BatteryCharging, BatteryMedium, Bot, Download, Inbox, MicOff } from "lucide-react";
 import { Battery, Indicators, call } from "./bridge";
 import { bytes } from "./format";
-import { Downloading } from "./live";
+import { AgentEvent, Downloading } from "./live";
 import { countdown, timeLeft } from "./schedule";
 import { useStore } from "./store";
 import { scheduleStore, shelfStore } from "./stores";
@@ -12,16 +12,20 @@ import { Forecast, temperature } from "./weather";
 import { WeatherIcon } from "./WeatherIcon";
 
 const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+const precise = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 type Props = {
   active: boolean;
   indicators: Indicators | null;
   download: Downloading | null;
   weather: Forecast | null;
+  seconds: boolean;
+  character: ReactNode;
+  agent: AgentEvent | null;
 };
 
 /** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
-export function Pill({ active, indicators, download, weather }: Props) {
+export function Pill({ active, indicators, download, weather, seconds, character, agent }: Props) {
   const [now, setNow] = useState(() => new Date());
   const [battery, setBattery] = useState<Battery | null>(null);
   const { track } = useTrack(2000, active);
@@ -38,7 +42,14 @@ export function Pill({ active, indicators, download, weather }: Props) {
 
   return (
     <div className="pill">
+      {character}
       <span className="side">{track?.art && <img src={track.art} alt="" />}</span>
+      {agent && (
+        <span className={`pill-agent is-${agent.state}`} title={`Claude Code · ${agent.project}`}>
+          <Bot size={14} />
+          {agent.state === "working" ? "работает" : agent.state === "waiting" ? "ждёт" : "готово"}
+        </span>
+      )}
       {timer && (
         <span className="pill-timer">
           {timer.label && <span className="line">{timer.label}</span>}
@@ -57,7 +68,7 @@ export function Pill({ active, indicators, download, weather }: Props) {
           <span className="dim">{bytes(download.speed)}/с</span>
         </span>
       )}
-      <span>{time.format(now)}</span>
+      <span>{(seconds ? precise : time).format(now)}</span>
       {weather && (
         <span className="pill-weather">
           <WeatherIcon code={weather.now.code} day={weather.now.day} size={16} />

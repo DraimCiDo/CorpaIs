@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CorpaIs</title>
+    <style>
+      body { margin: 0; padding: 20px; background: #000; color: #f4f4f5; font: 16px/1.4 system-ui, sans-serif; }
+      h2 { margin: 24px 0 8px; font-size: 13px; color: #8a8a90; text-transform: uppercase; }
+      label, button, textarea, li a { display: block; box-sizing: border-box; width: 100%; border: 0; border-radius: 14px; font: inherit; }
+      label, button { padding: 14px; background: #8ea2ff; color: #000; font-weight: 600; text-align: center; }
+      textarea { min-height: 90px; margin-bottom: 8px; padding: 12px; background: #1c1c1e; color: inherit; }
+      ul { margin: 0; padding: 0; list-style: none; }
+      li a { margin-bottom: 8px; padding: 12px; background: #1c1c1e; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+      #status { min-height: 22px; color: #8a8a90; }
+      input { display: none; }
+    </style>
+  </head>
+  <body>
+    <h2>На компьютер</h2>
+    <label>Выбрать фото и файлы<input id="files" type="file" multiple /></label>
+    <p id="status"></p>
+    <textarea id="text" placeholder="Текст попадёт в буфер компьютера"></textarea>
+    <button id="send">Отправить текст</button>
+    <h2>С полки компьютера</h2>
+    <ul id="list"></ul>
+    <script>
+      const base = location.pathname.replace(/\/?$/, "/");
+      const status = document.getElementById("status");
+
+      document.getElementById("files").addEventListener("change", async (event) => {
+        const files = [...event.target.files];
+        let sent = 0;
+        for (const file of files) {
+          status.textContent = `Отправляю ${file.name}…`;
+          const response = await fetch(`${base}file?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file }).catch(() => null);
+          if (response?.ok) sent++;
+        }
+        status.textContent = `Отправлено: ${sent} из ${files.length}`;
+        event.target.value = "";
+      });
+
+      document.getElementById("send").addEventListener("click", async () => {
+        const field = document.getElementById("text");
+        if (!field.value.trim()) return;
+        const response = await fetch(`${base}text`, { method: "POST", body: field.value }).catch(() => null);
+        status.textContent = response?.ok ? "Текст в буфере компьютера" : "Не получилось";
+        if (response?.ok) field.value = "";
+      });
+
+      async function refresh() {
+        const files = await fetch(`${base}list`).then((r) => r.json()).catch(() => null);
+        if (!files) return;
+        const list = document.getElementById("list");
+        list.replaceChildren(
+          ...files.map((file) => {
+            const item = document.createElement("li");
+            const link = document.createElement("a");
+            link.href = `${base}get/${file.id}`;
+            link.textContent = `${file.name} · ${Math.ceil(file.size / 1024)} КБ`;
+            item.append(link);
+            return item;
+          }),
+        );
+      }
+      refresh();
+      setInterval(refresh, 4000);
+    </script>
+  </body>
+</html>

@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { mock } from "./mock";
+import type { Settings } from "./settings";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -83,6 +84,19 @@ type Commands = {
   voice_cancel: [undefined, void];
   record_start: [undefined, void];
   record_stop: [undefined, string];
+  settings_get: [undefined, Settings];
+  settings_save: [{ settings: Settings }, string[]];
+  settings_open: [undefined, void];
+  hotkeys_pause: [{ paused: boolean }, void];
+  monitors: [undefined, string[]];
+  quit: [undefined, void];
+  set_peek: [{ on: boolean }, void];
+  agent_connected: [undefined, boolean];
+  agent_connect: [{ on: boolean }, void];
+  phone_start: [undefined, string];
+  phone_stop: [undefined, void];
+  phone_status: [undefined, string | null];
+  phone_share: [{ paths: string[] }, void];
   capture_edit: [{ path: string }, void];
   capture_mode: [undefined, CaptureMode];
   capture_frame: [undefined, ArrayBuffer];

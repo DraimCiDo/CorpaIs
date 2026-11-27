@@ -1,5 +1,7 @@
 import {
   BatteryLow,
+  Bot,
+  Smartphone,
   CloudRain,
   Copy,
   ScanText,
@@ -29,6 +31,8 @@ const ICONS: Record<Notice["kind"], LucideIcon> = {
   voice: Mic,
   video: Video,
   rain: CloudRain,
+  agent: Bot,
+  phone: Smartphone,
 };
 
 type Props = {
@@ -87,7 +91,7 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
           Перевести
         </button>
       )}
-      {(kind === "screenshot" || kind === "downloaded" || kind === "video") && (
+      {(kind === "screenshot" || kind === "downloaded" || kind === "video" || (kind === "phone" && value)) && (
         <button className="alert-round" aria-label="Показать в папке" onClick={() => run(call("reveal", { path: value! }))}>
           <FolderOpen size={16} />
         </button>

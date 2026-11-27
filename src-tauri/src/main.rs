@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod ai;
 mod audio;
 mod capture;
@@ -14,8 +15,10 @@ mod island;
 mod launcher;
 mod media;
 mod ocr;
+mod phone;
 mod power;
 mod record;
+mod settings;
 mod sound;
 mod system;
 mod voice;
@@ -25,43 +28,30 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-/// Клавиши и действия.
-const HOTKEYS: [(&str, &str); 12] = [
-    ("ctrl+alt+i", "toggle"),
-    ("alt+space", "command"),
-    ("ctrl+alt+v", "history"),
-    ("ctrl+alt+shift+v", "paste-plain"),
-    ("ctrl+alt+s", "shot"),
-    ("ctrl+alt+shift+s", "screen"),
-    ("ctrl+alt+c", "color"),
-    ("ctrl+alt+q", "qr"),
-    ("ctrl+alt+m", "mic"),
-    ("ctrl+alt+o", "ocr"),
-    ("ctrl+alt+d", "voice"),
-    ("ctrl+alt+r", "record"),
-];
-
-fn run_hotkey(app: &tauri::AppHandle, action: &'static str) {
+/// Что делает горячая клавиша (какая именно, задаётся в настройках).
+pub(crate) fn run_hotkey(app: &tauri::AppHandle, action: String) {
     let app = app.clone();
     // Не в потоке событий: снимок и создание окна ждут его же.
     std::thread::spawn(move || {
-        let result = match action {
-            "shot" | "color" | "qr" | "ocr" => capture::start(&app, action),
+        let result = match action.as_str() {
+            "shot" | "color" | "qr" | "ocr" => capture::start(&app, &action),
             "screen" => capture::full_screen(&app),
             "mic" => events::toggle_microphone().and_then(|muted| {
                 app.emit("mic-toggled", muted).map_err(|e| e.to_string())
             }),
-            _ => app.emit(action, ()).map_err(|e| e.to_string()),
+            _ => app.emit(&action, ()).map_err(|e| e.to_string()),
         };
         if let Err(error) = result {
             let _ = app.emit("failure", error);
         }
     });
 }
-
 fn main() {
+    // Вызов из хука Claude Code: записать статус и выйти, не открывая окон.
+    if agents::handle_hook_call() {
+        return;
+    }
     tauri::Builder::default()
         // Второй запуск не создаёт второй остров.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -76,6 +66,8 @@ fn main() {
         .manage(ai::Generation::default())
         .manage(voice::Voice::default())
         .manage(record::Recorder::default())
+        .manage(phone::Phone::default())
+        .manage(island::Shell::default())
         .manage(island::HitArea::default())
         .manage(input::Typing::default())
         .invoke_handler(tauri::generate_handler![
@@ -137,6 +129,19 @@ fn main() {
             record::record_start,
             record::record_stop,
             ocr::ocr,
+            island::set_peek,
+            settings::settings_get,
+            settings::settings_save,
+            settings::hotkeys_pause,
+            settings::monitors,
+            settings::settings_open,
+            settings::quit,
+            agents::agent_connected,
+            agents::agent_connect,
+            phone::phone_start,
+            phone::phone_stop,
+            phone::phone_status,
+            phone::phone_share,
         ])
         .setup(|app| {
             // Переменная позволяет держать данные в другой папке (переносной запуск, проверки).
@@ -153,35 +158,36 @@ fn main() {
             clipboard::watch(app.handle().clone());
             events::watch(app.handle().clone());
 
+            agents::watch(app.handle().clone(), data.clone());
+
             let window = app
                 .get_webview_window("island")
                 .ok_or("окно острова не создано")?;
-            island::place(&window)?;
+            let saved = settings::load(&app.state::<data::DataDir>());
+            app.manage(settings::Current(Mutex::new(saved.clone())));
             window.set_ignore_cursor_events(true)?;
-            window.show()?;
-            island::watch_cursor(window);
-
             // Клавиша может быть занята другой программой: это не повод падать.
-            for (keys, action) in HOTKEYS {
-                let registered = app.global_shortcut().on_shortcut(keys, move |app, _, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        run_hotkey(app, action);
-                    }
-                });
-                if let Err(error) = registered {
-                    eprintln!("не удалось занять {keys}: {error}");
-                }
+            for keys in settings::apply(app.handle(), &saved)? {
+                eprintln!("не удалось занять {keys}");
             }
-
+            window.show()?;
+            island::watch_fullscreen(window.clone());
+            island::watch_cursor(window);
             let toggle = MenuItem::with_id(app, "toggle", "Открыть или закрыть", true, None::<&str>)?;
+            let preferences = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&toggle, &quit])?;
+            let menu = Menu::with_items(app, &[&toggle, &preferences, &quit])?;
             let mut tray = TrayIconBuilder::new()
                 .tooltip("CorpaIs")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         let _ = app.emit("toggle", ());
+                    }
+                    "settings" => {
+                        let app = app.clone();
+                        // Не из обработчика меню: создание окна ждёт поток событий.
+                        std::thread::spawn(move || settings::open_window(&app));
                     }
                     "quit" => app.exit(0),
                     _ => {}
