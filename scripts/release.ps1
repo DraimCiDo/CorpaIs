@@ -34,8 +34,12 @@ $env:CARGO_TARGET_DIR = "$root\src-tauri\target\publish"
 $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content $Key -Raw).Trim()
 if ($null -eq $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "" }
 
+# Сборка пишет ход работы в stderr; при перенаправлении вывода это не должно считаться ошибкой.
+$ErrorActionPreference = "Continue"
 npm run tauri -- build --config src-tauri/tauri.release.conf.json
-if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась" }
+$built = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+if ($built -ne 0) { throw "Сборка не удалась" }
 
 $release = "$env:CARGO_TARGET_DIR\release"
 $bytes = [IO.File]::ReadAllBytes("$release\$($config.productName.ToLower()).exe")
