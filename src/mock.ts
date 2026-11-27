@@ -27,7 +27,7 @@ const answers: Record<string, unknown> = {
   audio_devices: { outputs: [{ id: "1", name: "Динамики", default: true }], inputs: [{ id: "2", name: "Микрофон", default: true }] },
   app_volumes: [],
   media_players: [],
-  peripherals: [{ name: "ROG", level: 80 }],
+  peripherals: [{ name: "ROG", level: 80, kind: "mouse" }],
   front_window: { process: "", desktop: true, fullscreen: false, covering: false },
   open_programs: ["code.exe", "chrome.exe"],
   monitors: ["1 · 2560×1440"],

@@ -301,6 +301,7 @@ struct Finished {
 struct LowBattery {
     name: String,
     level: u8,
+    kind: String,
 }
 
 pub fn watch(app: AppHandle) {
@@ -365,7 +366,7 @@ pub fn watch(app: AppHandle) {
                 battery_check = Some(Instant::now());
                 let all: Vec<LowBattery> = periph::read_all()
                     .into_iter()
-                    .map(|p| LowBattery { name: p.name, level: p.level })
+                    .map(|p| LowBattery { name: p.name, level: p.level, kind: p.kind })
                     .collect();
                 let _ = app.emit("device-batteries", all.clone());
                 for device in &all {

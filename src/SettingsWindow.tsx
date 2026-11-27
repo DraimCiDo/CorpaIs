@@ -673,10 +673,18 @@ function Lines({ label, value, placeholder, change }: { label: string; value: st
 
 function Devices({ hidden, change }: { hidden: string[]; change: (hidden: string[]) => void }) {
   const [found, setFound] = useState<{ name: string; level: number }[]>([]);
+  const [copied, setCopied] = useState("");
+  const report = () =>
+    call("device_report")
+      .then((text) => call("copy_text", { text }))
+      .then(() => setCopied("Скопировано"), (e) => setCopied(String(e)));
   useEffect(() => void call("peripherals").then(setFound), []);
   const names = [...new Set([...found.map((d) => d.name), ...hidden])];
   return (
     <>
+      <Row title="Нет вашего устройства или заряд неверный?" note={copied || "Отчёт о подключённых HID-устройствах попадёт в буфер: пришлите его разработчику"}>
+        <button className="plain" onClick={() => void report()}>Скопировать отчёт</button>
+      </Row>
       {names.map((name) => {
         const level = found.find((d) => d.name === name)?.level;
         return (

@@ -13,6 +13,62 @@ use crate::system;
 pub struct Peripheral {
     pub name: String,
     pub level: u8,
+    /// «mouse», «keyboard», «headphones», «phone», «gamepad» или «other».
+    pub kind: String,
+}
+
+fn entry(name: String, level: u8, kind: &str) -> Peripheral {
+    Peripheral {
+        name,
+        level,
+        kind: kind.into(),
+    }
+}
+
+/// Когда Windows не сказала, что это, — по названию. Порядок важен:
+/// в «iPhone» есть «phone», а в «headphones» тоже.
+fn kind_by_name(name: &str) -> &'static str {
+    let name = name.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    if has(&["headphone", "headset", "earbud", "buds", "airpods", "ear (", " ear", "hd ", "wh-", "wf-", "наушник"]) {
+        "headphones"
+    } else if has(&["keyboard", "клавиатура", "kb"]) {
+        "keyboard"
+    } else if has(&["mouse", "мышь", "rog", "mx "]) {
+        "mouse"
+    } else if has(&["controller", "gamepad", "dualsense", "xbox"]) {
+        "gamepad"
+    } else if has(&["iphone", "galaxy", "pixel", "redmi", "poco", "xiaomi", "ultra", "phone"]) {
+        "phone"
+    } else {
+        "other"
+    }
+}
+
+/// Что показывать из заряда, известного Windows. Она помнит и отключённые
+/// устройства, поэтому они отсеиваются по списку сопряжённых.
+fn connected_only(levels: Vec<(String, u8)>, paired: &[system::Paired]) -> Vec<Peripheral> {
+    let mut found: Vec<Peripheral> = Vec::new();
+    for (raw, level) in levels {
+        let name = tidy(&raw);
+        let known: Vec<&system::Paired> = paired
+            .iter()
+            .filter(|p| name.starts_with(&p.name) || p.name.starts_with(&name))
+            .collect();
+        if !known.is_empty() && !known.iter().any(|p| p.connected) {
+            continue;
+        }
+        if found.iter().any(|p| p.name == name) {
+            continue;
+        }
+        let kind = known
+            .iter()
+            .map(|p| p.kind)
+            .find(|kind| *kind != "other")
+            .unwrap_or_else(|| kind_by_name(&name));
+        found.push(entry(name, level, kind));
+    }
+    found
 }
 
 const ASUS: u16 = 0x0B05;
@@ -114,12 +170,17 @@ fn vendors() -> Vec<Peripheral> {
         };
         if vendor == ASUS {
             if let Some(level) = asus(&device) {
-                found.push(Peripheral { name: product, level });
+                let kind = if kind_by_name(&product) == "keyboard" { "keyboard" } else { "mouse" };
+                found.push(entry(product, level, kind));
             }
         } else {
             for (n, level) in logitech(&device).into_iter().enumerate() {
                 let name = if n == 0 { product.clone() } else { format!("{product} {}", n + 1) };
-                found.push(Peripheral { name, level });
+                let kind = match kind_by_name(&name) {
+                    "other" | "phone" => "mouse",
+                    known => known,
+                };
+                found.push(entry(name, level, kind));
             }
         }
     }
@@ -142,10 +203,10 @@ pub fn read_all() -> Vec<Peripheral> {
         thread::sleep(Duration::from_millis(100));
         radio = vendors();
     }
-    for (name, level) in system::batteries() {
-        let name = tidy(&name);
-        if !radio.iter().any(|p| p.name == name) {
-            radio.push(Peripheral { name, level });
+    let paired = system::paired().unwrap_or_default();
+    for found in connected_only(system::batteries(), &paired) {
+        if !radio.iter().any(|p| p.name == found.name) {
+            radio.push(found);
         }
     }
     radio
@@ -154,6 +215,35 @@ pub fn read_all() -> Vec<Peripheral> {
 #[tauri::command(async)]
 pub fn peripherals() -> Vec<Peripheral> {
     read_all()
+}
+
+/// Список HID-интерфейсов производителей: без серийных номеров и путей.
+/// Нужен, чтобы добавить поддержку устройства, которого у разработчика нет.
+#[tauri::command(async)]
+pub fn device_report() -> Result<String, String> {
+    let api = HidApi::new().map_err(|e| e.to_string())?;
+    let mut lines: Vec<String> = api
+        .device_list()
+        .map(|d| {
+            format!(
+                "{:04X}:{:04X} page={:04X} usage={:04X} if={} {} | {}",
+                d.vendor_id(),
+                d.product_id(),
+                d.usage_page(),
+                d.usage(),
+                d.interface_number(),
+                d.manufacturer_string().unwrap_or(""),
+                d.product_string().unwrap_or(""),
+            )
+        })
+        .collect();
+    lines.sort();
+    lines.dedup();
+    let mut report = format!("CorpaIs {} · HID\n{}\n\nЗаряд, который видит CorpaIs:\n", env!("CARGO_PKG_VERSION"), lines.join("\n"));
+    for p in read_all() {
+        report.push_str(&format!("{} {}% ({})\n", p.name, p.level, p.kind));
+    }
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -168,12 +258,30 @@ mod tests {
         assert_eq!(tidy("HD 450BT Hands-Free AG"), "HD 450BT");
     }
 
+    #[test]
+    fn hides_disconnected_and_tells_kinds_apart() {
+        let paired = [
+            system::Paired { name: "iPhone".into(), connected: true, kind: "phone" },
+            system::Paired { name: "Nothing Ear (a)".into(), connected: false, kind: "headphones" },
+        ];
+        let levels = vec![
+            ("iPhone Hands-Free HF".to_string(), 24),
+            ("Nothing Ear (a) Hands-Free AG".to_string(), 70),
+        ];
+        let shown = connected_only(levels, &paired);
+        assert_eq!(shown, [entry("iPhone".into(), 24, "phone")]);
+        assert_eq!(kind_by_name("iPhone"), "phone");
+        assert_eq!(kind_by_name("Nothing Ear (a)"), "headphones");
+        assert_eq!(kind_by_name("Sony Headphones"), "headphones");
+        assert_eq!(kind_by_name("EK868 BT keyboard"), "keyboard");
+    }
+
     /// Не проверка, а опрос настоящих устройств: `cargo test probe -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn probe() {
         for p in read_all() {
-            println!("{}: {} %", p.name, p.level);
+            println!("{}: {} % ({})", p.name, p.level, p.kind);
         }
     }
 }

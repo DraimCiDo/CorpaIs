@@ -164,33 +164,82 @@ pub fn batteries() -> Vec<(String, u8)> {
     read().unwrap_or_default()
 }
 
-fn paired() -> windows::core::Result<Vec<(String, bool)>> {
-    let mut found: Vec<(String, bool)> = Vec::new();
-    let mut add = |name: String, connected: bool| {
+/// Вид устройства по классу Bluetooth: старший класс и признаки мыши и клавиатуры.
+fn classic_kind(major: i32, raw: u32) -> &'static str {
+    match major {
+        2 => "phone",
+        4 => "headphones",
+        // Периферия: биты 7 и 6 говорят, клавиатура это или указатель.
+        5 => match (raw >> 6) & 0b11 {
+            1 => "keyboard",
+            2 | 3 => "mouse",
+            _ if (raw >> 2) & 0b1111 <= 2 => "gamepad",
+            _ => "other",
+        },
+        _ => "other",
+    }
+}
+
+/// Вид устройства Bluetooth LE по его «внешности» (категория и подкатегория).
+fn appearance_kind(category: u16, subcategory: u16) -> &'static str {
+    match (category, subcategory) {
+        (1, _) => "phone",
+        (15, 1) => "keyboard",
+        (15, 2) => "mouse",
+        (15, 3 | 4) => "gamepad",
+        (33 | 37, _) => "headphones",
+        _ => "other",
+    }
+}
+
+pub struct Paired {
+    pub name: String,
+    pub connected: bool,
+    pub kind: &'static str,
+}
+
+pub fn paired() -> windows::core::Result<Vec<Paired>> {
+    let mut found: Vec<Paired> = Vec::new();
+    let mut add = |name: String, connected: bool, kind: &'static str| {
         if name.is_empty() {
             return;
         }
-        match found.iter_mut().find(|(known, _)| *known == name) {
-            Some(entry) => entry.1 |= connected,
-            None => found.push((name, connected)),
+        match found.iter_mut().find(|known| known.name == name) {
+            Some(entry) => {
+                entry.connected |= connected;
+                if entry.kind == "other" {
+                    entry.kind = kind;
+                }
+            }
+            None => found.push(Paired { name, connected, kind }),
         }
     };
 
     let classic = BluetoothDevice::GetDeviceSelectorFromPairingState(true)?;
     for info in DeviceInformation::FindAllAsyncAqsFilter(&classic)?.join()? {
-        let connected = BluetoothDevice::FromIdAsync(&info.Id()?)
-            .and_then(|op| op.join())
-            .and_then(|device| device.ConnectionStatus())
-            .is_ok_and(|status| status == BluetoothConnectionStatus::Connected);
-        add(info.Name()?.to_string(), connected);
+        let device = BluetoothDevice::FromIdAsync(&info.Id()?).and_then(|op| op.join()).ok();
+        let connected = device
+            .as_ref()
+            .and_then(|d| d.ConnectionStatus().ok())
+            .is_some_and(|status| status == BluetoothConnectionStatus::Connected);
+        let kind = device
+            .and_then(|d| d.ClassOfDevice().ok())
+            .and_then(|c| Some(classic_kind(c.MajorClass().ok()?.0, c.RawValue().ok()?)))
+            .unwrap_or("other");
+        add(info.Name()?.to_string(), connected, kind);
     }
     let low_energy = BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)?;
     for info in DeviceInformation::FindAllAsyncAqsFilter(&low_energy)?.join()? {
-        let connected = BluetoothLEDevice::FromIdAsync(&info.Id()?)
-            .and_then(|op| op.join())
-            .and_then(|device| device.ConnectionStatus())
-            .is_ok_and(|status| status == BluetoothConnectionStatus::Connected);
-        add(info.Name()?.to_string(), connected);
+        let device = BluetoothLEDevice::FromIdAsync(&info.Id()?).and_then(|op| op.join()).ok();
+        let connected = device
+            .as_ref()
+            .and_then(|d| d.ConnectionStatus().ok())
+            .is_some_and(|status| status == BluetoothConnectionStatus::Connected);
+        let kind = device
+            .and_then(|d| d.Appearance().ok())
+            .and_then(|a| Some(appearance_kind(a.Category().ok()?, a.SubCategory().ok()?)))
+            .unwrap_or("other");
+        add(info.Name()?.to_string(), connected, kind);
     }
     Ok(found)
 }
@@ -201,7 +250,7 @@ pub fn bluetooth_devices() -> Vec<Device> {
     let mut devices: Vec<Device> = paired()
         .unwrap_or_default()
         .into_iter()
-        .map(|(name, connected)| Device {
+        .map(|Paired { name, connected, .. }| Device {
             battery: connected
                 .then(|| levels.iter().find(|(n, _)| n.starts_with(&name)).map(|(_, l)| *l))
                 .flatten(),

@@ -23,7 +23,7 @@ export type AgentEvent = { state: "working" | "waiting" | "done" | "ended"; proj
 const COLORS = "colors";
 export const colorHistory = (): string[] => JSON.parse(localStorage.getItem(COLORS) ?? "[]");
 
-export type DeviceBattery = { name: string; level: number };
+export type DeviceBattery = { name: string; level: number; kind: string };
 
 const SPEED = { short: 0.6, normal: 1, long: 1.8 };
 

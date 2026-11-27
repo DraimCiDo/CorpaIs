@@ -142,7 +142,8 @@ type Commands = {
   set_app_volume: [{ pid: number; level?: number; muted?: boolean }, void];
   spectrum_set: [{ on: boolean }, void];
   media_players: [undefined, Player[]];
-  peripherals: [undefined, { name: string; level: number }[]];
+  peripherals: [undefined, { name: string; level: number; kind: string }[]];
+  device_report: [undefined, string];
   shortcuts: [undefined, Shortcut[]];
   shortcut_open: [{ index: number }, void];
   shortcut_pick: [undefined, void];

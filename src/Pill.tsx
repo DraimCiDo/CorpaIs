@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
-import { BatteryCharging, BatteryMedium, Bot, Download, Headphones, Inbox, Mouse, Smartphone, MicOff } from "lucide-react";
+import { BatteryCharging, BatteryMedium, Bluetooth, Bot, Download, Gamepad2, Headphones, Inbox, Keyboard, Mouse, Smartphone, MicOff } from "lucide-react";
 import { Battery, Indicators, Load, Track, call } from "./bridge";
 import { bytes } from "./format";
 import { AgentEvent, DeviceBattery, Downloading } from "./live";
@@ -14,6 +14,14 @@ import type { Settings } from "./settings";
 import { Forecast, temperature } from "./weather";
 import { WeatherIcon } from "./WeatherIcon";
 
+
+const DEVICE_ICONS: Record<string, typeof Mouse> = {
+  mouse: Mouse,
+  keyboard: Keyboard,
+  headphones: Headphones,
+  phone: Smartphone,
+  gamepad: Gamepad2,
+};
 
 type Props = {
   settings: Settings;
@@ -77,9 +85,7 @@ export function Pill({ settings, track, indicators, download, weather, character
         <span key={key} className="pill-meter"><small>{meters[key][0]}</small>{meters[key][1]}</span>
       ))}
       {low.slice(0, 3).map((device) => {
-        const Glyph = /phone|bt|buds|head|audio|наушник/i.test(device.name) && !/receiver|mouse/i.test(device.name)
-          ? Headphones
-          : /s\d\d|iphone|galaxy|pixel|пользовател/i.test(device.name) ? Smartphone : Mouse;
+        const Glyph = DEVICE_ICONS[device.kind] ?? Bluetooth;
         return (
           <span key={device.name} className={device.level <= settings.btThreshold ? "pill-meter is-low" : "pill-meter"} title={`${device.name}: ${device.level}%`}>
             <Glyph size={13} />{device.level}%

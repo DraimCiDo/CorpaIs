@@ -101,6 +101,7 @@ fn main() {
             audio::spectrum_set,
             media::media_players,
             periph::peripherals,
+            periph::device_report,
             launcher::shortcuts,
             launcher::shortcut_open,
             launcher::shortcut_pick,
