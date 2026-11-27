@@ -14,5 +14,29 @@ const answers: Record<string, unknown> = {
   shortcuts: ["Проводник", "Блокнот", "PowerShell"].map((name) => ({ name, target: name, icon: null })),
 };
 
-export const mock = (command: string, _payload?: unknown): Promise<unknown> =>
-  Promise.resolve(answers[command]);
+const stored: Record<string, string> = {
+  shelf: JSON.stringify([
+    { path: "C:\\Demo\\Отчёт Q3.pdf", added: minutes(12) },
+    { path: "C:\\Demo\\заметки.txt", added: minutes(60 * 26) },
+  ]),
+};
+
+export function mock(command: string, payload?: unknown): Promise<unknown> {
+  const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[] };
+  switch (command) {
+    case "load":
+      return Promise.resolve(stored[args.name!] ?? null);
+    case "save":
+      stored[args.name!] = args.data!;
+      return Promise.resolve();
+    case "file_info":
+      return Promise.resolve(
+        args.paths!.map((path) => ({ path, name: path.split("\\").pop(), exists: true, size: 1, icon: null })),
+      );
+    case "find_apps":
+    case "find_files":
+      return Promise.resolve([]);
+    default:
+      return Promise.resolve(answers[command]);
+  }
+}

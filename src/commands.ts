@@ -1,0 +1,191 @@
+// Что показывает командная строка по набранному.
+import {
+  AppWindow,
+  Calculator,
+  Clock,
+  File,
+  Globe,
+  LucideIcon,
+  Lock,
+  Power,
+  QrCode,
+  Ruler,
+  SquareTerminal,
+  Timer,
+  Zap,
+} from "lucide-react";
+import { Found, call } from "./bridge";
+import { calculate, convertUnits, currencyRequest, exchange, formatNumber } from "./calc";
+import { parseDuration, parseReminder, parseTimer } from "./phrase";
+import { addReminder, countdown, startTimer } from "./schedule";
+import { scheduleStore } from "./stores";
+
+export type Result = {
+  id: string;
+  icon: LucideIcon;
+  title: string;
+  hint: string;
+  run: (options: { admin: boolean; folder: boolean }) => unknown;
+  /** Запускает программу: фокус прежнему окну возвращать не нужно. */
+  launches?: boolean;
+  /** Срабатывает со второго нажатия Enter. */
+  confirm?: boolean;
+  /** Показывает QR-код вместо закрытия. */
+  qr?: string;
+};
+
+type Actions = { openTab: (tab: string) => void };
+
+const when = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const copy = (value: number) => () => call("copy_text", { text: String(Math.round(value * 1e8) / 1e8) });
+
+function ownCommands({ openTab }: Actions): [keywords: string, Result][] {
+  const make = (id: string, keywords: string, title: string, icon: LucideIcon, run: Result["run"], extra?: Partial<Result>) =>
+    [`${title} ${keywords}`.toLowerCase(), { id, title, icon, run, hint: "CorpaIs", ...extra }] as [string, Result];
+  const tab = (id: string, title: string, keywords: string) =>
+    make(`tab-${id}`, keywords, title, AppWindow, () => openTab(id));
+
+  return [
+    tab("clipboard", "История буфера", "clipboard"),
+    tab("shelf", "Полка с файлами", "shelf"),
+    tab("text", "Инструменты для текста", "text"),
+    tab("note", "Заметки и напоминания", "note timer таймер"),
+    make("snip", "screenshot snip", "Скриншот области", Zap, () => call("snip_area"), { launches: true }),
+    make("lock", "lock блокировка", "Заблокировать компьютер", Lock, () => call("power_action", { action: "lock", seconds: 0 })),
+    make("cancel", "cancel shutdown", "Отменить выключение", Power, () => call("power_action", { action: "cancel", seconds: 0 })),
+  ];
+}
+
+/** «выключи компьютер через 30 минут», «перезагрузка». */
+export function powerRequest(query: string): { action: "shutdown" | "restart"; seconds: number } | null {
+  const match = /^(выключ[а-яё]*|shutdown|перезагр[а-яё]*|перезапус[а-яё]*|restart|reboot)(?:\s+(?:компьютер|комп|пк|pc))?(?:\s+(?:через|in)\s+(.+))?$/i.exec(query.trim());
+  if (!match) return null;
+  const action = /^(выключ|shutdown)/i.test(match[1]) ? "shutdown" : "restart";
+  if (!match[2]) return { action, seconds: 0 };
+  const text = match[2].trim();
+  const delay = /^(час|минуту)$/i.test(text) ? { seconds: text.toLowerCase() === "час" ? 3600 : 60, label: "" } : parseDuration(text);
+  return delay && !delay.label ? { action, seconds: delay.seconds } : null;
+}
+
+/** То, что считается сразу, без обращения к системе. */
+export function instantResults(query: string, actions: Actions): Result[] {
+  const text = query.trim();
+  if (!text) return [];
+
+  if (text.startsWith(">")) {
+    const line = text.slice(1).trim();
+    return line
+      ? [{ id: "cmd", icon: SquareTerminal, title: line, hint: "Выполнить в cmd", launches: true, run: () => call("run_console", { line }) }]
+      : [];
+  }
+  const qr = /^qr\s+(.+)$/i.exec(text);
+  if (qr) return [{ id: "qr", icon: QrCode, title: `QR-код: ${qr[1]}`, hint: "Показать", qr: qr[1], run: () => {} }];
+
+  const results: Result[] = [];
+  const sum = calculate(text);
+  if (sum !== null) {
+    results.push({ id: "calc", icon: Calculator, title: `= ${formatNumber(sum)}`, hint: "Копировать", run: copy(sum) });
+  }
+  const converted = convertUnits(text);
+  if (converted) {
+    results.push({ id: "unit", icon: Ruler, title: `= ${formatNumber(converted.value)} ${converted.unit}`, hint: "Копировать", run: copy(converted.value) });
+  }
+
+  const timer = parseTimer(text);
+  if (timer) {
+    results.push({
+      id: "timer",
+      icon: Timer,
+      title: `Таймер ${countdown(timer.seconds * 1000)}${timer.label && ` · ${timer.label}`}`,
+      hint: "Запустить",
+      run: () => scheduleStore.set((s) => startTimer(s, timer, Date.now())),
+    });
+  }
+  if (/^(напомни|remind)/i.test(text)) {
+    const reminder = parseReminder(text, new Date());
+    if (reminder) {
+      results.push({
+        id: "reminder",
+        icon: Clock,
+        title: `${reminder.text} — ${when.format(reminder.at)}${reminder.days.length ? ", повтор" : ""}`,
+        hint: "Напомнить",
+        run: () => scheduleStore.set((s) => addReminder(s, reminder, Date.now())),
+      });
+    }
+  }
+  const power = powerRequest(text);
+  if (power) {
+    const verb = power.action === "shutdown" ? "Выключить" : "Перезагрузить";
+    results.push({
+      id: "power",
+      icon: Power,
+      title: `${verb} компьютер${power.seconds ? ` через ${countdown(power.seconds * 1000)}` : " сейчас"}`,
+      hint: "Enter дважды",
+      confirm: true,
+      run: () => call("power_action", power),
+    });
+  }
+
+  const needle = text.toLowerCase();
+  results.push(...ownCommands(actions).filter(([keys]) => needle.length > 1 && keys.includes(needle)).map(([, r]) => r));
+  return results;
+}
+
+let rates: { at: number; values: Promise<Record<string, number>> } | null = null;
+
+function currencyRates(): Promise<Record<string, number>> {
+  if (!rates || Date.now() - rates.at > 3_600_000) {
+    const values = fetch("https://www.cbr-xml-daily.ru/daily_json.js")
+      .then((r) => r.json())
+      .then((data: { Valute: Record<string, { Value: number; Nominal: number }> }) =>
+        Object.fromEntries(Object.entries(data.Valute).map(([code, v]) => [code, v.Value / v.Nominal])),
+      );
+    rates = { at: Date.now(), values };
+    // Неудачный запрос не должен запоминаться на час.
+    values.catch(() => (rates = null));
+  }
+  return rates.values;
+}
+
+const found = (kind: "app" | "file") => (item: Found): Result => ({
+  id: item.target,
+  icon: kind === "app" ? AppWindow : File,
+  title: item.name,
+  hint: kind === "app" ? "Программа" : item.target,
+  launches: true,
+  run: ({ admin, folder }) =>
+    folder && kind === "file"
+      ? call("reveal", { path: item.target })
+      : call("open_target", { target: item.target, admin }),
+});
+
+/** Программы, файлы и курсы валют: приходят чуть позже. */
+export async function searchResults(query: string): Promise<{ first: Result[]; rest: Result[] }> {
+  const text = query.trim();
+  if (!text || text.startsWith(">") || /^qr\s/i.test(text)) return { first: [], rest: [] };
+
+  const first: Result[] = [];
+  const request = currencyRequest(text);
+  if (request) {
+    try {
+      const value = exchange(request, await currencyRates());
+      if (value !== null) {
+        first.push({ id: "money", icon: Ruler, title: `= ${formatNumber(value)} ${request.to}`, hint: "Курс ЦБ РФ · копировать", run: copy(value) });
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  const [apps, files] = await Promise.all([call("find_apps", { query: text }), call("find_files", { query: text })]);
+  return { first, rest: [...apps.map(found("app")), ...files.map(found("file"))] };
+}
+
+export const webResult = (query: string): Result => ({
+  id: "web",
+  icon: Globe,
+  title: `Искать в интернете: «${query}»`,
+  hint: "Google",
+  launches: true,
+  run: () => call("open_target", { target: `https://www.google.com/search?q=${encodeURIComponent(query)}`, admin: false }),
+});

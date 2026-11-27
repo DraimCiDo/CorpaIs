@@ -30,10 +30,10 @@ fn foreground() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
 
-fn restore(window: &WebviewWindow, typing: &Typing) -> Result<(), String> {
+fn restore(window: &WebviewWindow, typing: &Typing, give_back: bool) -> Result<(), String> {
     let previous = typing.0.lock().map_err(|e| e.to_string())?.take();
     // Если человек уже сам ушёл в другое окно, его выбор не перебивается.
-    if foreground() == own_handle(window)? {
+    if give_back && foreground() == own_handle(window)? {
         if let Some(previous) = previous {
             unsafe {
                 let _ = SetForegroundWindow(HWND(previous as *mut _));
@@ -46,11 +46,13 @@ fn restore(window: &WebviewWindow, typing: &Typing) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn set_typing(
     on: bool,
+    // `false`, когда только что запущена программа: фокус достанется ей.
+    give_back: bool,
     window: WebviewWindow,
     typing: State<'_, Typing>,
 ) -> Result<(), String> {
     if !on {
-        return restore(&window, &typing);
+        return restore(&window, &typing, give_back);
     }
     let current = foreground();
     if current != own_handle(&window)? {
@@ -63,7 +65,7 @@ pub fn set_typing(
 /// Нажимает Ctrl+V в окне пользователя.
 pub fn paste(window: &WebviewWindow, typing: &Typing) -> Result<(), String> {
     if foreground() == own_handle(window)? {
-        restore(window, typing)?;
+        restore(window, typing, true)?;
         thread::sleep(Duration::from_millis(80));
         if foreground() == own_handle(window)? {
             return Err("Некуда вставить: нет окна для вставки".into());

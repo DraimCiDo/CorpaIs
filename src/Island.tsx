@@ -12,11 +12,18 @@ import {
   SlidersHorizontal,
   Type,
 } from "lucide-react";
-import { Cursor, Rect, call, onCursor, onToggle } from "./bridge";
+import { Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle } from "./bridge";
+import { Card } from "./Card";
+import { CommandBar } from "./CommandBar";
 import { Pill } from "./Pill";
+import { tick } from "./schedule";
 import { islandPath } from "./shape";
+import { useStore } from "./store";
+import { addToShelf, scheduleStore, shelfStore } from "./stores";
 import { Clipboard } from "./tabs/Clipboard";
 import { Home } from "./tabs/Home";
+import { Note } from "./tabs/Note";
+import { Shelf } from "./tabs/Shelf";
 import { TextTools } from "./tabs/TextTools";
 import { isTyping, stopTyping } from "./typing";
 
@@ -24,8 +31,15 @@ import { isTyping, stopTyping } from "./typing";
 const WINDOW_WIDTH = 760;
 const CENTER = WINDOW_WIDTH / 2;
 
-const CLOSED = { width: 250, height: 38, radius: 18 };
-const OPENED = { width: 680, height: 420, radius: 34 };
+type View = "closed" | "open" | "card" | "command";
+type Size = { width: number; height: number; radius: number };
+
+const SIZES: Record<View, Size> = {
+  closed: { width: 250, height: 38, radius: 18 },
+  open: { width: 680, height: 420, radius: 34 },
+  card: { width: 460, height: 78, radius: 28 },
+  command: { width: 600, height: 400, radius: 30 },
+};
 
 const OPEN_DELAY = 160;
 const CLOSE_DELAY = 380;
@@ -43,10 +57,8 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]["id"];
 
-function hitRect(open: boolean): Rect {
-  const size = open ? OPENED : CLOSED;
+function hitRect(size: Size, margin: number): Rect {
   // Запас по краям, чтобы остров не закрывался от дрожания руки на границе.
-  const margin = open ? 16 : 4;
   return {
     x: CENTER - size.width / 2 - margin,
     y: 0,
@@ -60,41 +72,40 @@ const contains = (r: Rect, c: Cursor) =>
 
 export function Island() {
   const [open, setOpen] = useState(false);
+  const [command, setCommand] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
   const [error, setError] = useState("");
-  const close = useCallback(() => setOpen(false), []);
+  const schedule = useStore(scheduleStore);
+  const shelved = useStore(shelfStore).length;
 
-  useEffect(() => {
-    if (!error) return;
-    const timer = setTimeout(() => setError(""), 3500);
-    return () => clearTimeout(timer);
-  }, [error]);
-
-  // Escape и уход в другое окно возвращают клавиатуру и закрывают остров.
-  useEffect(() => {
-    const leave = () => {
-      if (!isTyping()) return;
-      stopTyping();
-      if (!state.current.pinned) setOpen(false);
-    };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && leave();
-    window.addEventListener("blur", leave);
-    window.addEventListener("keydown", key);
-    return () => {
-      window.removeEventListener("blur", leave);
-      window.removeEventListener("keydown", key);
-    };
-  }, []);
+  const alert = schedule.alerts[0];
+  const view: View = command ? "command" : open ? "open" : alert ? "card" : "closed";
+  // Пилюле с таймером или значком полки нужно больше места.
+  const closedWidth = SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0);
+  const size = view === "closed" ? { ...SIZES.closed, width: closedWidth } : SIZES[view];
+  const area = hitRect(size, view === "closed" ? 4 : 16);
 
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
-  const state = useRef({ open, pinned });
-  state.current = { open, pinned };
+  const state = useRef({ view, pinned, size, area });
+  state.current = { view, pinned, size, area };
 
-  const motion = useRef({ ...CLOSED, vw: 0, vh: 0, pull: 0 });
+  const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
+
+  const close = useCallback(() => setOpen(false), []);
+  const closeCommand = useCallback((launched = false) => {
+    stopTyping(!launched);
+    setCommand(false);
+  }, []);
+  const openTab = useCallback((id: string) => {
+    stopTyping();
+    setCommand(false);
+    setTab(id as TabId);
+    setOpen(true);
+  }, []);
 
   // Пружина для размеров. Цикл останавливается, когда всё пришло в покой.
   const animate = useCallback(() => {
@@ -105,7 +116,7 @@ export function Island() {
       const dt = Math.min((now - last) / 1000, 1 / 30);
       last = now;
       const m = motion.current;
-      const goal = state.current.open ? OPENED : CLOSED;
+      const goal = state.current.size;
       const c = cursor.current;
 
       m.vw += ((goal.width - m.width) * 320 - m.vw * 27) * dt;
@@ -118,10 +129,7 @@ export function Island() {
       const pullGoal = near ? Math.max(0, 9 - Math.abs(c.y - m.height) / 8) : 0;
       m.pull += (pullGoal - m.pull) * Math.min(dt * 10, 1);
 
-      pathRef.current?.setAttribute(
-        "d",
-        islandPath({ center: CENTER, ...m, pullX: c.x }),
-      );
+      pathRef.current?.setAttribute("d", islandPath({ center: CENTER, ...m, pullX: c.x }));
       if (bodyRef.current) {
         bodyRef.current.style.width = `${m.width}px`;
         bodyRef.current.style.height = `${m.height}px`;
@@ -138,10 +146,10 @@ export function Island() {
   }, []);
 
   useEffect(() => {
-    void call("set_hit_area", { area: hitRect(open) });
-    if (!open) stopTyping();
+    void call("set_hit_area", { area: state.current.area });
+    if (view === "closed" || view === "card") stopTyping();
     animate();
-  }, [open, animate]);
+  }, [view, size.width, animate]);
 
   useEffect(
     () => () => {
@@ -151,11 +159,46 @@ export function Island() {
     [],
   );
 
+  // Таймер и напоминания проверяются всегда, даже когда остров свёрнут.
+  useEffect(() => {
+    const clock = setInterval(() => {
+      const current = scheduleStore.get();
+      if (tick(current, Date.now()) !== current) {
+        scheduleStore.set((s) => tick(s, Date.now()));
+        void call("beep");
+      }
+    }, 500);
+    return () => clearInterval(clock);
+  }, []);
+
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(""), 3500);
+    return () => clearTimeout(timer);
+  }, [error]);
+
+  // Escape и уход в другое окно возвращают клавиатуру и закрывают остров.
+  useEffect(() => {
+    const leave = () => {
+      if (!isTyping()) return;
+      stopTyping();
+      setCommand(false);
+      if (!state.current.pinned) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && leave();
+    window.addEventListener("blur", leave);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("keydown", key);
+    };
+  }, []);
+
   useEffect(() => {
     let timer = 0;
     let pending: boolean | null = null;
 
-    const schedule = (next: boolean | null) => {
+    const plan = (next: boolean | null) => {
       if (next === pending) return;
       clearTimeout(timer);
       pending = next;
@@ -169,43 +212,60 @@ export function Island() {
       );
     };
 
-    const stopCursor = onCursor((c) => {
-      cursor.current = c;
-      animate();
-      const { open, pinned } = state.current;
-      const inside = contains(hitRect(open), c);
-      if (!open) schedule(inside ? true : null);
-      // Пока человек печатает, уход курсора остров не закрывает.
-      else schedule(!inside && !pinned && !isTyping() ? false : null);
-    });
-    const stopToggle = onToggle(() => {
-      schedule(null);
-      setOpen((value) => !value);
-    });
+    const stops = [
+      onCursor((c) => {
+        cursor.current = c;
+        animate();
+        const { view, pinned, area } = state.current;
+        const inside = contains(area, c);
+        if (view === "closed") plan(inside ? true : null);
+        // Пока человек печатает, уход курсора остров не закрывает.
+        else if (view === "open") plan(!inside && !pinned && !isTyping() ? false : null);
+        else plan(null);
+      }),
+      onToggle(() => {
+        plan(null);
+        stopTyping();
+        setCommand(false);
+        setOpen((value) => !value);
+      }),
+      onCommand(() => {
+        plan(null);
+        if (state.current.view === "command") stopTyping();
+        setOpen(false);
+        setCommand((value) => !value);
+      }),
+      onFileDrag((event) => {
+        plan(null);
+        setCommand(false);
+        setTab("shelf");
+        setOpen(true);
+        if (event.type === "drop") addToShelf(event.paths);
+      }),
+    ];
 
     return () => {
       clearTimeout(timer);
-      stopCursor();
-      stopToggle();
+      stops.forEach((stop) => stop());
     };
   }, [animate]);
 
   const active = TABS.find((t) => t.id === tab)!;
+  const isOpen = view === "open";
 
   return (
     <>
       <svg className="shape" width={WINDOW_WIDTH} height={460}>
-        <path ref={pathRef} d={islandPath({ center: CENTER, ...CLOSED, pullX: 0, pull: 0 })} />
+        <path ref={pathRef} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0 })} />
       </svg>
 
-      <div
-        ref={bodyRef}
-        className={open ? "body is-open" : "body"}
-        style={{ width: CLOSED.width, height: CLOSED.height }}
-      >
-        <Pill active={!open} />
+      <div ref={bodyRef} className={`body is-${view}`} style={{ width: SIZES.closed.width, height: SIZES.closed.height }}>
+        <Pill active={view === "closed"} />
 
-        <div className="panel" inert={!open}>
+        {view === "card" && <Card alert={alert} />}
+        {view === "command" && <CommandBar close={closeCommand} openTab={openTab} onError={setError} />}
+
+        <div className="panel" inert={!isOpen}>
           <header className="bar">
             <nav className="tabs">
               {TABS.map(({ id, label, icon: Icon }) => (
@@ -215,10 +275,14 @@ export function Island() {
                   title={label}
                   aria-label={label}
                   aria-pressed={id === tab}
-                  onClick={() => setTab(id)}
+                  onClick={() => {
+                    stopTyping();
+                    setTab(id);
+                  }}
                 >
                   <Icon size={18} />
                   {id === tab && <span>{label}</span>}
+                  {id === "shelf" && shelved > 0 && <span className="badge">{shelved}</span>}
                 </button>
               ))}
             </nav>
@@ -242,9 +306,13 @@ export function Island() {
 
           <main className="content">
             {tab === "home" ? (
-              <Home active={open} close={close} onError={setError} />
+              <Home active={isOpen} close={close} onError={setError} />
             ) : tab === "clipboard" ? (
-              <Clipboard active={open} close={close} onError={setError} />
+              <Clipboard active={isOpen} close={close} onError={setError} />
+            ) : tab === "shelf" ? (
+              <Shelf active={isOpen} onError={setError} />
+            ) : tab === "note" ? (
+              <Note onError={setError} />
             ) : tab !== "text" ? (
               <div className="page">
                 <active.icon size={40} strokeWidth={1.5} />
@@ -257,8 +325,8 @@ export function Island() {
               <TextTools onError={setError} />
             </div>
           </main>
-          {error && <div className="toast" role="alert">{error}</div>}
         </div>
+        {error && <div className="toast" role="alert">{error}</div>}
       </div>
     </>
   );

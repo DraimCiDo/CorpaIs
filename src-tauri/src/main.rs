@@ -2,6 +2,8 @@
 
 mod audio;
 mod clipboard;
+mod data;
+mod files;
 mod history;
 mod image;
 mod input;
@@ -17,7 +19,8 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-const TOGGLE_HOTKEY: &str = "ctrl+alt+i";
+/// Клавиши и события, которые они посылают интерфейсу.
+const HOTKEYS: [(&str, &str); 2] = [("ctrl+alt+i", "toggle"), ("alt+space", "command")];
 
 fn main() {
     tauri::Builder::default()
@@ -27,6 +30,8 @@ fn main() {
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_drag::init())
+        .manage(files::Index::default())
         .manage(island::HitArea::default())
         .manage(input::Typing::default())
         .invoke_handler(tauri::generate_handler![
@@ -51,6 +56,16 @@ fn main() {
             launcher::shortcut_link,
             launcher::shortcut_remove,
             launcher::snip_area,
+            data::load,
+            data::save,
+            files::file_info,
+            files::find_apps,
+            files::find_files,
+            files::open_target,
+            files::reveal,
+            files::run_console,
+            files::power_action,
+            files::beep,
         ])
         .setup(|app| {
             // Переменная позволяет держать данные в другой папке (переносной запуск, проверки).
@@ -62,6 +77,7 @@ fn main() {
             let database = rusqlite::Connection::open(data.join("corpais.db"))?;
             app.manage(clipboard::Store(Mutex::new(history::History::new(database)?)));
             app.manage(launcher::Launcher::load(data.join("launcher.json")));
+            app.manage(data::DataDir(data.clone()));
             clipboard::watch(app.handle().clone());
 
             let window = app
@@ -73,13 +89,15 @@ fn main() {
             island::watch_cursor(window);
 
             // Клавиша может быть занята другой программой: это не повод падать.
-            let registered = app.global_shortcut().on_shortcut(TOGGLE_HOTKEY, |app, _, event| {
-                if event.state() == ShortcutState::Pressed {
-                    let _ = app.emit("toggle", ());
+            for (keys, message) in HOTKEYS {
+                let registered = app.global_shortcut().on_shortcut(keys, move |app, _, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        let _ = app.emit(message, ());
+                    }
+                });
+                if let Err(error) = registered {
+                    eprintln!("не удалось занять {keys}: {error}");
                 }
-            });
-            if let Err(error) = registered {
-                eprintln!("не удалось занять {TOGGLE_HOTKEY}: {error}");
             }
 
             let toggle = MenuItem::with_id(app, "toggle", "Открыть или закрыть", true, None::<&str>)?;

@@ -2,6 +2,7 @@
 // чтобы интерфейс можно было смотреть без сборки приложения.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { mock } from "./mock";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -29,10 +30,22 @@ export type Track = {
 };
 export type Volume = { level: number; muted: boolean; device: string };
 export type Shortcut = { name: string; target: string; icon: string | null };
+export type FileInfo = { path: string; name: string; exists: boolean; size: number; icon: string | null };
+export type Found = { name: string; target: string };
 
 type Commands = {
   set_hit_area: [{ area: Rect }, void];
-  set_typing: [{ on: boolean }, void];
+  set_typing: [{ on: boolean; giveBack: boolean }, void];
+  load: [{ name: string }, string | null];
+  save: [{ name: string; data: string }, void];
+  file_info: [{ paths: string[] }, FileInfo[]];
+  find_apps: [{ query: string }, Found[]];
+  find_files: [{ query: string }, Found[]];
+  open_target: [{ target: string; admin: boolean }, void];
+  reveal: [{ path: string }, void];
+  run_console: [{ line: string }, void];
+  power_action: [{ action: "shutdown" | "restart" | "cancel" | "lock"; seconds: number }, void];
+  beep: [undefined, void];
   battery: [undefined, Battery | null];
   clips: [{ query: string }, Clip[]];
   clip_use: [{ id: number; paste: boolean }, void];
@@ -75,5 +88,19 @@ export function onCursor(handler: (cursor: Cursor) => void): () => void {
   return () => window.removeEventListener("mousemove", move);
 }
 
-export const onToggle = (handler: () => void) => subscribe("toggle", handler);
+export const onCommand = (handler: () => void) => subscribe("command", handler);
+
+export type FileDrag = { type: "over" } | { type: "drop"; paths: string[] };
+
+/** Файлы, которые тянут на остров или бросают на него. */
+export function onFileDrag(handler: (event: FileDrag) => void): () => void {
+  if (!inTauri) return () => {};
+  const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
+    if (payload.type === "drop") handler({ type: "drop", paths: payload.paths });
+    else if (payload.type !== "leave") handler({ type: "over" });
+  });
+  return () => void unlisten.then((stop) => stop());
+}
+
+export const onToggle =(handler: () => void) => subscribe("toggle", handler);
 export const onClipboard = (handler: () => void) => subscribe("clipboard-changed", handler);

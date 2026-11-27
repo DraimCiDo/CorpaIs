@@ -15,8 +15,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW, SIIGBF_BIGGERSIZEOK,
-    SIIGBF_ICONONLY,
+    IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW, SIIGBF,
+    SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -89,12 +89,21 @@ fn is_link(target: &str) -> bool {
 
 /// Значок файла так, как его показывает Проводник.
 fn icon(path: &str) -> Option<String> {
+    shell_image(path, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+}
+
+/// Миниатюра содержимого, а если её нет — значок.
+pub fn preview(path: &str) -> Option<String> {
+    shell_image(path, SIIGBF_BIGGERSIZEOK)
+}
+
+fn shell_image(path: &str, flags: SIIGBF) -> Option<String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let factory: IShellItemImageFactory =
             SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
         let bitmap = factory
-            .GetImage(SIZE { cx: 48, cy: 48 }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+            .GetImage(SIZE { cx: 64, cy: 64 }, flags)
             .ok()?;
         let png = bitmap_png(bitmap);
         let _ = DeleteObject(bitmap.into());
@@ -148,11 +157,15 @@ unsafe fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
 }
 
 pub fn open(target: &str) -> Result<(), String> {
+    open_as(target, false)
+}
+
+pub fn open_as(target: &str, admin: bool) -> Result<(), String> {
     let result = unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         ShellExecuteW(
             None,
-            w!("open"),
+            if admin { w!("runas") } else { w!("open") },
             &HSTRING::from(target),
             PCWSTR::null(),
             PCWSTR::null(),
