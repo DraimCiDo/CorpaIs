@@ -382,7 +382,7 @@ fn ticks(time: FILETIME) -> u64 {
     u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
 }
 
-fn traffic() -> (u64, u64) {
+pub(crate) fn traffic() -> (u64, u64) {
     let (mut received, mut sent) = (0, 0);
     unsafe {
         let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();

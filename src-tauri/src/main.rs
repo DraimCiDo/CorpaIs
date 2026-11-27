@@ -21,6 +21,7 @@ mod phone;
 mod power;
 mod record;
 mod settings;
+mod sites;
 mod sound;
 mod steam;
 mod system;
@@ -79,6 +80,7 @@ fn main() {
         .manage(island::Shell::default())
         .manage(island::HitArea::default())
         .manage(input::Typing::default())
+        .manage(sites::Wanted::default())
         .invoke_handler(tauri::generate_handler![
             island::set_hit_area,
             power::battery,
@@ -156,7 +158,10 @@ fn main() {
             settings::monitors,
             settings::settings_open,
             settings::quit,
-            settings::open_ai_site,
+            sites::open_ai_site,
+            sites::site_show,
+            sites::site_hide,
+            sites::site_reload,
             settings::snow_set,
             settings::system_24h,
             agents::agent_connected,

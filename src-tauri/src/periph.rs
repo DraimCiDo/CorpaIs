@@ -1,5 +1,5 @@
 //! Заряд периферии: то, что знает Windows (Bluetooth), и опрос приёмников
-//! ASUS ROG и Logitech по HID. Посылаются только запросы на чтение.
+//! ASUS ROG, Logitech и Compx по HID. Посылаются только запросы на чтение.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -73,6 +73,8 @@ fn connected_only(levels: Vec<(String, u8)>, paired: &[system::Paired]) -> Vec<P
 
 const ASUS: u16 = 0x0B05;
 const LOGITECH: u16 = 0x046D;
+/// Приёмники на чипе Compx: DAREU, VGN, ATK и другие мыши.
+const COMPX: [u16; 2] = [0x260D, 0x3554];
 const WAIT: Duration = Duration::from_millis(250);
 
 /// Читает ответы, пока не придёт подходящий или не выйдет время.
@@ -108,6 +110,25 @@ fn asus(device: &HidDevice) -> Option<u8> {
         }
     }
     None
+}
+
+/// Запрос заряда Compx: команда 4; сумма всех 17 байт всегда 0x55.
+fn compx_request() -> [u8; 17] {
+    let mut request = [0u8; 17];
+    request[0] = 0x08;
+    request[1] = 0x04;
+    request[16] = 0x55 - 0x08 - 0x04;
+    request
+}
+
+/// Ответ: эхо команды, нулевой статус и процент в шестом байте.
+fn compx_level(reply: &[u8]) -> Option<u8> {
+    (reply.len() > 6 && reply[..3] == [0x08, 0x04, 0x00] && (1..=100).contains(&reply[6])).then(|| reply[6])
+}
+
+fn compx(device: &HidDevice) -> Option<u8> {
+    device.write(&compx_request()).ok()?;
+    answer(device, |r| r[..2] == [0x08, 0x04]).and_then(|r| compx_level(&r))
 }
 
 /// Запрос HID++ 2.0: возвращает параметры ответа.
@@ -158,7 +179,13 @@ fn vendors() -> Vec<Peripheral> {
     for info in api.device_list() {
         // Только служебные интерфейсы производителя: обычные мышь и клавиатура не трогаются.
         let vendor = info.vendor_id();
-        if !matches!(vendor, ASUS | LOGITECH) || info.usage_page() < 0xFF00 {
+        let known = if COMPX.contains(&vendor) {
+            // У приёмника несколько служебных коллекций, заряд отдаёт только эта.
+            info.usage_page() == 0xFF02 && info.usage() == 0x0002
+        } else {
+            matches!(vendor, ASUS | LOGITECH) && info.usage_page() >= 0xFF00
+        };
+        if !known {
             continue;
         }
         let product = info.product_string().unwrap_or("Устройство").to_string();
@@ -170,6 +197,11 @@ fn vendors() -> Vec<Peripheral> {
         };
         if vendor == ASUS {
             if let Some(level) = asus(&device) {
+                let kind = if kind_by_name(&product) == "keyboard" { "keyboard" } else { "mouse" };
+                found.push(entry(product, level, kind));
+            }
+        } else if COMPX.contains(&vendor) {
+            if let Some(level) = compx(&device) {
                 let kind = if kind_by_name(&product) == "keyboard" { "keyboard" } else { "mouse" };
                 found.push(entry(product, level, kind));
             }
@@ -255,6 +287,11 @@ mod tests {
         assert_eq!(asus_level(&[3, 0x12, 0x07, 0, 0, 85]), Some(85));
         assert_eq!(asus_level(&[3, 0x12, 0x07, 0, 0, 0]), None);
         assert_eq!(asus_level(&[3, 0x51, 0x07, 0, 0, 85]), None);
+        assert_eq!(compx_request().iter().map(|&b| u32::from(b)).sum::<u32>() % 256, 0x55);
+        // Пример ответа из драйвера mouse_tray: 35 %.
+        assert_eq!(compx_level(&[8, 4, 0, 0, 0, 2, 0x23, 0, 0x0E, 0x94]), Some(35));
+        assert_eq!(compx_level(&[8, 4, 1, 0, 0, 2, 0x23]), None);
+        assert_eq!(compx_level(&[8, 4, 0, 0, 0, 2, 0]), None);
         assert_eq!(tidy("HD 450BT Hands-Free AG"), "HD 450BT");
     }
 

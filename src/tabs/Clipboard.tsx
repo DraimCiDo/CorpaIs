@@ -2,7 +2,6 @@ import { KeyboardEvent, useCallback, useEffect, useState } from "react";
 import { Image, Pin, Search, Trash2, Type, X } from "lucide-react";
 import { Clip, call, onClipboard } from "../bridge";
 import { typingProps } from "../typing";
-import { current } from "../settings";
 
 function ago(time: number): string {
   const minutes = Math.floor((Date.now() - time) / 60_000);
@@ -12,11 +11,12 @@ function ago(time: number): string {
   return `${Math.floor(minutes / 60 / 24)} дн`;
 }
 
-export function Clipboard({ active, close, onError }: { active: boolean; close: () => void; onError: (message: string) => void }) {
+export function Clipboard({ active, onError }: { active: boolean; onError: (message: string) => void }) {
   const [query, setQuery] = useState("");
   const [clips, setClips] = useState<Clip[]>([]);
   const [selected, setSelected] = useState(0);
   const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState<number | null>(null);
 
   const reload = useCallback(async () => {
     setClips(await call("clips", { query }));
@@ -31,6 +31,12 @@ export function Clipboard({ active, close, onError }: { active: boolean; close: 
 
   useEffect(() => setSelected(0), [query, active]);
 
+  useEffect(() => {
+    if (copied === null) return;
+    const timer = setTimeout(() => setCopied(null), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
   const run = async (task: Promise<void>) => {
     try {
       await task;
@@ -40,9 +46,9 @@ export function Clipboard({ active, close, onError }: { active: boolean; close: 
     }
   };
 
-  const use = (clip: Clip, paste: boolean) => {
-    void run(call("clip_use", { id: clip.id, paste }));
-    if (paste) close();
+  // Щелчок только копирует: вставляет человек сам, куда захочет.
+  const copy = (clip: Clip) => {
+    void run(call("clip_use", { id: clip.id }).then(() => setCopied(clip.id)));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -53,7 +59,7 @@ export function Clipboard({ active, close, onError }: { active: boolean; close: 
       setSelected(index);
       document.getElementById(`clip-${clips[index]?.id}`)?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter" && clips[selected]) {
-      use(clips[selected], current().clickPastes && !e.shiftKey);
+      copy(clips[selected]);
     }
   };
 
@@ -86,15 +92,14 @@ export function Clipboard({ active, close, onError }: { active: boolean; close: 
         <ul className="clips">
           {clips.map((clip, index) => (
             <li key={clip.id} id={`clip-${clip.id}`} className={index === selected ? "is-selected" : undefined}>
-              <button className="clip" onMouseEnter={() => setSelected(index)} onClick={(e) => use(clip, current().clickPastes && !e.shiftKey)}>
+              <button className="clip" onMouseEnter={() => setSelected(index)} onClick={() => copy(clip)}>
                 <span className="kind">
                   {clip.preview ? <img src={clip.preview} alt="" /> : clip.text === null ? <Image size={16} /> : <Type size={16} />}
                 </span>
                 <span className="body-text">
                   <span className="line">{clip.text?.trim() ?? "Картинка"}</span>
                   <span className="line dim">
-                    {clip.source && `${clip.source} · `}
-                    {ago(clip.created)}
+                    {copied === clip.id ? "Скопировано" : <>{clip.source && `${clip.source} · `}{ago(clip.created)}</>}
                   </span>
                 </span>
               </button>
@@ -112,7 +117,7 @@ export function Clipboard({ active, close, onError }: { active: boolean; close: 
           ))}
         </ul>
       )}
-      <footer className="hint">{current().clickPastes ? "Клик — вставить · Shift+клик — только копировать" : "Клик — копировать"}</footer>
+      <footer className="hint">Клик — копировать</footer>
     </div>
   );
 }

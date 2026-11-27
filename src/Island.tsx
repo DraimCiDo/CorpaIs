@@ -45,6 +45,7 @@ import { Note } from "./tabs/Note";
 import { Shelf } from "./tabs/Shelf";
 import { TextTools } from "./tabs/TextTools";
 import { isTyping, stopTyping } from "./typing";
+import { setSource } from "./sites";
 
 /** Должно совпадать с шириной окна в tauri.conf.json. */
 const WINDOW_WIDTH = 760;
@@ -217,6 +218,7 @@ export function Island() {
     setCommand(true);
   }, []);
   const translate = useCallback((text: string) => {
+    setSource("own");
     void send(`Переведи на русский, а если уже на русском — на английский:\n\n${text}`);
     setTab("chat");
     setOpen(true);
@@ -250,14 +252,19 @@ export function Island() {
       const pullGoal = near && state.current.liquid ? Math.max(0, 9 - Math.abs(c.y - m.height) / 8) : 0;
       m.pull += (pullGoal - m.pull) * Math.min(dt * 10, 1);
 
-      pathRef.current?.setAttribute("d", islandPath({ center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, wave: state.current.ripple ? now / 700 : undefined }));
       const { view: shownView } = state.current;
-      const withWave = bands.current.length > 0 && (shownView === "closed" || shownView === "open");
-      waveRef.current?.setAttribute("d", withWave
+      const spikes = bands.current.length > 0 && (shownView === "closed" || shownView === "open")
+        ? { bands: bands.current, phase: phase.current, byFrequency: latestSettings.current.settings.edgeSpectrum }
+        : undefined;
+      pathRef.current?.setAttribute("d", islandPath({
+        center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, spikes,
+        // Под музыку край занят шипами, собственная рябь стихает.
+        wave: state.current.ripple && !spikes ? now / 700 : undefined,
+      }));
+      waveRef.current?.setAttribute("d", spikes
         ? wavePath({
-            center: CENTER, width: m.width, radius: m.radius, bands: bands.current, phase: phase.current,
+            center: CENTER, width: m.width, radius: m.radius, ...spikes,
             bottom: m.height + (state.current.capsule ? CAPSULE_GAP : 0),
-            byFrequency: latestSettings.current.settings.edgeSpectrum,
           })
         : "");
       if (bodyRef.current) {
@@ -390,7 +397,14 @@ export function Island() {
 
     let reveal = 0;
     let hide = 0;
+    // Фокус у сайта ИИ: человек в нём печатает или входит в учётную запись.
+    let onSite = false;
     const stops = [
+      subscribe<boolean>("site-focus", (focused) => {
+        onSite = focused;
+        const { view, pinned, area } = state.current;
+        if (!focused && view === "open" && !pinned && !contains(area, cursor.current)) plan(false);
+      }),
       onCursor((c) => {
         cursor.current = c;
         animate();
@@ -420,7 +434,7 @@ export function Island() {
         }
         if (view === "closed") plan(inside && !state.current.byClick ? true : null);
         // Пока человек печатает, уход курсора остров не закрывает.
-        else if (view === "open") plan(!inside && !pinned && !isTyping() ? false : null);
+        else if (view === "open") plan(!inside && !pinned && !isTyping() && !onSite ? false : null);
         else plan(null);
       }),
       onToggle(() => {
@@ -517,6 +531,7 @@ export function Island() {
 
       <div
         ref={bodyRef}
+        data-popup-bounds
         className={`body island-faded is-${view}${hidden ? " is-hidden" : ""}`}
         style={{ width: SIZES.closed.width, height: SIZES.closed.height, top: gap, "--fade": fade } as CSSProperties}
         onClick={() => view === "closed" && byClick && setOpen(true)}
@@ -629,11 +644,11 @@ export function Island() {
                 onError={setError}
               />
             ) : tab === "clipboard" ? (
-              <Clipboard active={isOpen} close={close} onError={setError} />
+              <Clipboard active={isOpen} onError={setError} />
             ) : tab === "shelf" ? (
               <Shelf active={isOpen} onError={setError} />
             ) : tab === "chat" ? (
-              <Chat onError={setError} />
+              <Chat active={isOpen} onError={setError} />
             ) : tab === "note" ? (
               <Note onError={setError} />
             ) : tab === "weather" ? (

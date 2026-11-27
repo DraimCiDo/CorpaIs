@@ -1,6 +1,8 @@
-//! Загрузки Steam: по файлам манифестов в папках библиотек.
+//! Загрузки Steam: что качается — по журналу Steam, названия — по манифестам.
+//! Сам манифест во время загрузки не обновляется, поэтому одного его мало.
 
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 use winreg::enums::HKEY_CURRENT_USER;
@@ -34,14 +36,69 @@ fn parse(manifest: &str) -> Option<Update> {
     })
 }
 
-fn libraries() -> Vec<PathBuf> {
-    let Ok(root) = RegKey::predef(HKEY_CURRENT_USER)
+fn root() -> Option<PathBuf> {
+    RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Software\Valve\Steam")
         .and_then(|key| key.get_value::<String, _>("SteamPath"))
-    else {
+        .ok()
+        .map(PathBuf::from)
+}
+
+/// Номер процесса Steam; ноль — Steam закрыт.
+fn started() -> bool {
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Valve\Steam\ActiveProcess")
+        .and_then(|key| key.get_value::<u32, _>("pid"))
+        .is_ok_and(|pid| pid != 0)
+}
+
+/// Приложения, которые по журналу обновляются сейчас. Пауза, отмена и
+/// окончание переводят их в «None» или «Stopping».
+fn running_in(log: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in log.lines() {
+        let Some((_, rest)) = line.split_once("] AppID ") else {
+            continue;
+        };
+        let Some((id, what)) = rest.split_once(' ') else {
+            continue;
+        };
+        let running = match what.strip_prefix("App update changed : ") {
+            Some(flags) => flags.contains("Running Update") && !flags.contains("Stopping"),
+            None if what.starts_with("update canceled") => false,
+            None => continue,
+        };
+        found.retain(|other| other != id);
+        if running {
+            found.push(id.into());
+        }
+    }
+    found
+}
+
+/// Конец журнала: целиком он бывает в несколько мегабайт.
+fn log_tail() -> Option<String> {
+    const TAIL: u64 = 256 * 1024;
+    let mut file = fs::File::open(root()?.join("logs").join("content_log.txt")).ok()?;
+    let length = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(TAIL))).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Что Steam качает или ставит прямо сейчас.
+pub fn running() -> Vec<String> {
+    if !started() {
+        return Vec::new();
+    }
+    log_tail().map(|log| running_in(&log)).unwrap_or_default()
+}
+
+fn libraries() -> Vec<PathBuf> {
+    let Some(root) = root() else {
         return Vec::new();
     };
-    let root = PathBuf::from(root);
     let mut found = vec![root.join("steamapps")];
     if let Ok(text) = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")) {
         for path in values(&text, "path") {
@@ -79,5 +136,26 @@ mod tests {
             Some(Update { id: "10".into(), name: "Game".into(), done: 50, total: 200 })
         );
         assert_eq!(parse("\"AppState\" {}"), None);
+    }
+
+    #[test]
+    fn follows_the_log() {
+        let mut log = String::from(
+            "[2026-11-27 16:24:51] AppID 10 state changed : Update Required,\n\
+             [2026-11-27 16:24:51] AppID 10 App update changed : Running Update,Reconfiguring,\n\
+             [2026-11-27 16:24:52] Current download rate: 0.000 Mbps\n\
+             [2026-11-27 16:24:53] AppID 20 App update changed : Running Update,Downloading,Staging,\n",
+        );
+        assert_eq!(running_in(&log), ["10", "20"]);
+        log.push_str("[2026-11-27 16:24:59] AppID 10 update canceled : Disabled (Suspended)\n");
+        log.push_str("[2026-11-27 16:25:00] AppID 20 App update changed : None\n");
+        assert!(running_in(&log).is_empty());
+    }
+
+    /// `cargo test probe_steam -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn probe_steam() {
+        println!("running: {:?}", running());
     }
 }

@@ -17,7 +17,7 @@ use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
 use crate::settings::Current;
-use crate::{audio, periph, steam};
+use crate::{audio, periph, steam, system};
 
 const CONSENT: &str =
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
@@ -174,27 +174,26 @@ fn matches_mask(name: &str, mask: &str) -> bool {
     mask[m..].iter().all(|&c| c == '*')
 }
 
-fn watch_steam(app: &AppHandle, last: &mut HashMap<String, steam::Update>) {
+/// Вызывается раз в три секунды. `received` — счётчик принятых байт сети на
+/// прошлом вызове: сколько скачано, Steam по ходу дела никуда не пишет.
+fn watch_steam(app: &AppHandle, last: &mut HashMap<String, steam::Update>, received: &mut u64) {
     let now: HashMap<String, steam::Update> = steam::updates()
         .into_iter()
         .map(|u| (u.id.clone(), u))
         .collect();
-    let mut active = None;
     for (id, update) in &now {
-        let Some(before) = last.get(id) else { continue };
-        if update.done > before.done {
-            if update.done >= update.total {
-                let _ = app.emit("steam-done", update.name.clone());
-            } else {
-                active = Some(Download {
-                    name: format!("{} · {} %", update.name, update.done * 100 / update.total),
-                    size: update.done,
-                    // Манифесты читаются раз в три секунды.
-                    speed: (update.done - before.done) / 3,
-                });
-            }
+        if last.get(id).is_some_and(|before| update.done > before.done && update.done >= update.total) {
+            let _ = app.emit("steam-done", update.name.clone());
         }
     }
+    let total = system::traffic().0;
+    let speed = if *received == 0 { 0 } else { total.saturating_sub(*received) / 3 };
+    *received = total;
+    let active = steam::running().into_iter().find_map(|id| now.get(&id)).map(|update| Download {
+        name: update.name.clone(),
+        size: update.total,
+        speed,
+    });
     let _ = app.emit("steam", active);
     *last = now;
 }
@@ -326,6 +325,7 @@ pub fn watch(app: AppHandle) {
         let mut battery_check: Option<Instant> = None;
         let mut devices: Option<HashSet<String>> = None;
         let mut steam: HashMap<String, steam::Update> = HashMap::new();
+        let mut received = 0u64;
         let mut ticks = 0u32;
         loop {
             thread::sleep(Duration::from_secs(1));
@@ -346,7 +346,7 @@ pub fn watch(app: AppHandle) {
                 downloads = Downloads::default();
             }
             if ticks % 3 == 0 {
-                watch_steam(&app, &mut steam);
+                watch_steam(&app, &mut steam, &mut received);
             }
             if let Some(folder) = &folder {
                 let mut files = listing(folder);

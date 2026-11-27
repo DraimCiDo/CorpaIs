@@ -125,7 +125,10 @@ type Commands = {
   capture_close: [{ result: [string, string] | null }, void];
   battery: [undefined, Battery | null];
   clips: [{ query: string }, Clip[]];
-  clip_use: [{ id: number; paste: boolean }, void];
+  clip_use: [{ id: number }, void];
+  site_show: [{ site: string; x: number; y: number; width: number; height: number }, void];
+  site_hide: [void, void];
+  site_reload: [{ site: string }, void];
   clip_pin: [{ id: number }, void];
   clip_remove: [{ id: number }, void];
   clip_clear: [undefined, void];

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { SlidersVertical, Volume2, VolumeX } from "lucide-react";
 import { AppVolume, Devices, Volume, call } from "./bridge";
 import { usePoll } from "./usePoll";
+import Select from "./Select";
 
 type Props = { active: boolean; onError: (message: string) => void };
 
@@ -47,19 +48,18 @@ export function VolumeRow({ active, onError }: Props) {
         <SlidersVertical size={16} />
       </button>
       {devices && devices.outputs.length > 0 ? (
-        <select
+        <Select
           className="device"
-          aria-label="Куда идёт звук"
+          label="Куда идёт звук"
           title={volume.device}
           value={devices.outputs.find((d) => d.default)?.id ?? ""}
-          onChange={(e) =>
-            call("set_default_output", { id: e.target.value })
+          options={devices.outputs.map((d) => [d.id, d.name] as const)}
+          onChange={(id) =>
+            call("set_default_output", { id })
               .then(async () => setDevices(await call("audio_devices")))
               .catch((error) => onError(String(error)))
           }
-        >
-          {devices.outputs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
+        />
       ) : (
         <span className="device dim">{volume.device}</span>
       )}

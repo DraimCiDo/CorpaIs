@@ -109,7 +109,6 @@ pub struct Settings {
     pub search_engine: String,
     pub history_size: u32,
     pub clipboard_ignore: Vec<String>,
-    pub click_pastes: bool,
     pub record_fps: u32,
     pub record_high: bool,
     pub record_sound: bool,
@@ -216,7 +215,6 @@ impl Default for Settings {
             search_engine: "google".into(),
             history_size: 200,
             clipboard_ignore: Vec::new(),
-            click_pastes: true,
             record_fps: 30,
             record_high: false,
             record_sound: true,
@@ -558,28 +556,6 @@ pub fn system_24h() -> bool {
 #[tauri::command(async)]
 pub fn snow_set(on: bool, app: AppHandle) {
     screen_snow(&app, on);
-}
-
-/// Сайт ИИ в отдельном окне. Окно не входит в capabilities, поэтому
-/// команды CorpaIs ему недоступны.
-#[tauri::command(async)]
-pub fn open_ai_site(site: String, app: AppHandle) -> Result<(), String> {
-    let (label, title, address) = match site.as_str() {
-        "gemini" => ("site-gemini", "Gemini", "https://gemini.google.com/"),
-        "deepseek" => ("site-deepseek", "DeepSeek", "https://chat.deepseek.com/"),
-        "chatgpt" => ("site-chatgpt", "ChatGPT", "https://chatgpt.com/"),
-        _ => return Err("Неизвестный сайт".into()),
-    };
-    if let Some(window) = app.get_webview_window(label) {
-        return window.set_focus().map_err(|e| e.to_string());
-    }
-    let url = address.parse().map_err(|_| "Неверный адрес".to_string())?;
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
-        .title(title)
-        .inner_size(520.0, 760.0)
-        .build()
-        .map(drop)
-        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

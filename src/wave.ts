@@ -1,20 +1,26 @@
-// Цветная волна под островом, пока играет музыка.
+// Шипы на нижнем крае острова под музыку, как у магнитной жидкости.
 
-export type Wave = {
-  center: number;
-  width: number;
-  /** Нижний край острова. */
-  bottom: number;
-  radius: number;
+/** Шаг между остриями. */
+export const SPIKE_PERIOD = 18;
+/** На сколько самое высокое остриё выступает вниз. */
+export const SPIKE_HEIGHT = 8;
+
+export type Spikes = {
   /** Спектр от низких к высоким, 0..1. */
   bands: number[];
-  /** Фаза, чтобы волна двигалась. */
+  /** Фаза: острия чуть «дышат» между собой. */
   phase: number;
   /** Высота по частотам, а не общая громкость. */
   byFrequency: boolean;
 };
 
-const STEP = 5;
+export type Wave = Spikes & {
+  center: number;
+  width: number;
+  /** Нижний край острова. */
+  bottom: number;
+  radius: number;
+};
 
 /**
  * Автоусиление: тихая речь и громкая музыка дают заметную волну.
@@ -28,25 +34,46 @@ export function normalize(bands: number[], peak: number): { bands: number[]; pea
   return { bands: bands.map((v) => Math.min(1, v * gain)), peak: next };
 }
 
-export function wavePath({ center, width, bottom, radius, bands, phase, byFrequency }: Wave): string {
-  const from = center - width / 2 + radius * 0.7;
-  const to = center + width / 2 - radius * 0.7;
-  if (to <= from) return "";
-  const loudness = bands.length ? Math.min(1, bands.reduce((a, b) => a + b, 0) / bands.length * 1.8) : 0;
-  let d = "";
-  for (let x = from; x <= to; x += STEP) {
-    const place = (x - from) / (to - from);
-    // На концах волна сходит на нет.
-    const envelope = Math.sin(Math.PI * place) ** 0.5 || 0;
-    let level = loudness * Math.abs(Math.sin(x / 11 + phase));
-    if (byFrequency && bands.length) {
-      const at = place * (bands.length - 1);
-      const i = Math.floor(at);
-      level = bands[i] + ((bands[i + 1] ?? bands[i]) - bands[i]) * (at - i);
-    }
-    d += `${d ? " L" : "M"} ${x.toFixed(1)} ${(bottom + 4 + level * 13 * envelope).toFixed(2)}`;
+/**
+ * Насколько край в точке `x` опускается ниже обычного. Впадины между остриями
+ * круглые, сами острия смотрят вниз; к концам отрезка `from…to` шипы гаснут.
+ */
+export function spikeDepth(x: number, from: number, to: number, { bands, phase, byFrequency }: Spikes): number {
+  if (!bands.length || x <= from || x >= to) return 0;
+  // Остриё всегда ровно посередине, поэтому рисунок симметричен.
+  const offset = (x - (from + to) / 2) / SPIKE_PERIOD;
+  const spike = Math.round(offset);
+  let level = Math.min(1, (bands.reduce((a, b) => a + b, 0) / bands.length) * 1.8);
+  if (byFrequency) {
+    const at = ((x - from) / (to - from)) * (bands.length - 1);
+    const i = Math.floor(at);
+    level = bands[i] + ((bands[i + 1] ?? bands[i]) - bands[i]) * (at - i);
   }
-  return d;
+  const breathing = 0.7 + 0.3 * Math.abs(Math.cos(spike * 2.3 + phase * 0.6));
+  const fade = Math.min(1, (x - from) / SPIKE_PERIOD, (to - x) / SPIKE_PERIOD);
+  const shape = 1 - Math.sin(Math.PI * Math.abs(offset - spike));
+  return shape * level * breathing * fade * SPIKE_HEIGHT;
+}
+
+/** Точки по ширине края: частый шаг и обязательно вершина каждого острия. */
+export function spikePoints(from: number, to: number): number[] {
+  const middle = (from + to) / 2;
+  const step = SPIKE_PERIOD / 12;
+  const first = Math.ceil((from - middle) / step);
+  const last = Math.floor((to - middle) / step);
+  const points: number[] = [];
+  for (let n = first; n <= last; n++) points.push(middle + n * step);
+  return points;
+}
+
+/** Цветная линия вдоль зубчатого края, чуть внутри чёрной формы. */
+export function wavePath({ center, width, bottom, radius, ...spikes }: Wave): string {
+  const from = center - width / 2 + radius;
+  const to = center + width / 2 - radius;
+  if (to <= from) return "";
+  return spikePoints(from, to)
+    .map((x, i) => `${i ? "L" : "M"} ${x.toFixed(1)} ${(bottom - 2 + spikeDepth(x, from, to, spikes)).toFixed(2)}`)
+    .join(" ");
 }
 
 /** Средний насыщенный цвет обложки. Пустая строка, если не вышло. */

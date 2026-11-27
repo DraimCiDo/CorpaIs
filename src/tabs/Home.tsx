@@ -23,6 +23,7 @@ import { current, useSettings } from "../settings";
 import { stopTyping, typingProps } from "../typing";
 import { usePoll } from "../usePoll";
 import { useTrack } from "../useTrack";
+import Select from "../Select";
 
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -55,14 +56,13 @@ function Player({ active }: { active: boolean }) {
     <section className={`card player is-${style}`}>
       {style !== "compact" && track.art && <img className="backdrop" src={track.art} alt="" />}
       {others.length > 1 && (
-        <select
+        <Select
           className="player-choice"
-          aria-label="Какой плеер показывать"
+          label="Какой плеер показывать"
           value={track.source}
-          onChange={(e) => void save({ player: e.target.value }).then(() => setTimeout(() => void refresh(), 200))}
-        >
-          {others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+          options={others.map((p) => [p.id, p.name] as const)}
+          onChange={(player) => void save({ player }).then(() => setTimeout(() => void refresh(), 200))}
+        />
       )}
       {track.art ? <img className="art" src={track.art} alt="" /> : <div className="art"><Music /></div>}
       <strong className="line">{track.title}</strong>
@@ -95,7 +95,7 @@ function Recent({ active, onError }: { active: boolean; onError: (message: strin
   return (
     <section className="card recent">
       {clips.map((clip) => (
-        <button key={clip.id} className="line" title="Копировать" onClick={() => call("clip_use", { id: clip.id, paste: false }).catch((e) => onError(String(e)))}>
+        <button key={clip.id} className="line" title="Копировать" onClick={() => call("clip_use", { id: clip.id }).catch((e) => onError(String(e)))}>
           {clip.text}
         </button>
       ))}

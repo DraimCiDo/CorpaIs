@@ -204,13 +204,7 @@ pub fn clips(query: String, store: State<'_, Store>) -> Result<Vec<Entry>, Strin
 }
 
 #[tauri::command(async)]
-pub fn clip_use(
-    id: i64,
-    paste: bool,
-    window: WebviewWindow,
-    store: State<'_, Store>,
-    typing: State<'_, Typing>,
-) -> Result<(), String> {
+pub fn clip_use(id: i64, store: State<'_, Store>) -> Result<(), String> {
     let (text, png) = with(&store, |h| h.content(id))?;
     if let Some(text) = text {
         with_clipboard(|c| c.set_text(text.clone()))?;
@@ -222,9 +216,6 @@ pub fn clip_use(
                 bytes: Cow::Borrowed(&bytes),
             })
         })?;
-    }
-    if paste {
-        input::paste(&window, &typing)?;
     }
     Ok(())
 }

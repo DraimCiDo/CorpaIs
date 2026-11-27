@@ -27,6 +27,7 @@ import { useStore } from "./store";
 import { AiSettings } from "./tabs/AiSettings";
 import { Search } from "./tabs/Weather";
 import { placesStore } from "./weather";
+import Select from "./Select";
 
 type Save = (change: Partial<Settings>) => void;
 type PageProps = {
@@ -180,10 +181,7 @@ function Sound({ settings, save }: PageProps) {
   const [devices, setDevices] = useState<Devices | null>(null);
   useEffect(() => void call("audio_devices").then(setDevices), []);
   const select = (label: string, value: string, list: Devices["outputs"], auto: string, change: (id: string) => void) => (
-    <select aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
-      <option value="">{auto}</option>
-      {list.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-    </select>
+    <Select label={label} value={value} onChange={change} options={[["", auto], ...list.map((d) => [d.id, d.name] as const)]} />
   );
   return (
     <Card>
@@ -291,10 +289,8 @@ function General({ settings, save, peek }: PageProps) {
 
       <Card title="Где стоит остров">
         <Row title="Монитор">
-          <select aria-label="Монитор" value={settings.monitor} onChange={(e) => save({ monitor: Number(e.target.value) })}>
-            <option value={0}>Основной</option>
-            {monitors.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
-          </select>
+          <Select label="Монитор" value={String(settings.monitor)} onChange={(monitor) => save({ monitor: Number(monitor) })}
+            options={[["0", "Основной"], ...monitors.map((name, i) => [String(i + 1), name] as const)]} />
         </Row>
         <Row title="Положение вдоль верхнего края" note="0 — посередине, минус — левее, плюс — правее">
           <Slider label="Положение вдоль верхнего края" value={settings.offset} min={-50} max={50} unit="%" change={(offset) => save({ offset })} />
@@ -311,10 +307,8 @@ function Characters({ settings, save, mood, setMood }: PageProps) {
     <>
       <Card>
         <Row title="Пока играет музыка" note="Другой персонаж на это время: например, котик в покое, а танцует медуза">
-          <select aria-label="Персонаж во время музыки" value={settings.characterMusic} onChange={(e) => save({ characterMusic: e.target.value })}>
-            <option value="">Тот же, что всегда</option>
-            {CHARACTERS.filter(([id]) => hasBody(id)).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
+          <Select label="Персонаж во время музыки" value={settings.characterMusic} onChange={(characterMusic) => save({ characterMusic })}
+            options={[["", "Тот же, что всегда"], ...CHARACTERS.filter(([id]) => hasBody(id)).map(([id, name]) => [id, name] as const)]} />
         </Row>
         <Switch title="Жидкий край под персонажем" note="Край тянется к курсору и колышется" on={settings.liquidUnder} change={(liquidUnder) => save({ liquidUnder })} />
         <Row title="Размер в пилюле" note="Крупному персонажу нужна пилюля повыше">
@@ -353,19 +347,17 @@ function DayPicker({ label, value, change }: { label: string; value: string; cha
   const days = new Date(2028, month, 0).getDate();
   return (
     <span className="links">
-      <select aria-label={`${label}: день`} value={day} onChange={(e) => change(`${pad(month)}-${pad(Number(e.target.value))}`)}>
-        {Array.from({ length: days }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-      </select>
-      <select
-        aria-label={`${label}: месяц`}
-        value={month}
-        onChange={(e) => {
-          const next = Number(e.target.value);
+      <Select label={`${label}: день`} value={String(day)} onChange={(next) => change(`${pad(month)}-${pad(Number(next))}`)}
+        options={Array.from({ length: days }, (_, i) => [String(i + 1), String(i + 1)] as const)} />
+      <Select
+        label={`${label}: месяц`}
+        value={String(month)}
+        onChange={(picked) => {
+          const next = Number(picked);
           change(`${pad(next)}-${pad(Math.min(day, new Date(2028, next, 0).getDate()))}`);
         }}
-      >
-        {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
-      </select>
+        options={MONTHS.map((name, i) => [String(i + 1), name] as const)}
+      />
     </span>
   );
 }
@@ -574,12 +566,8 @@ function Modules({ settings, save }: PageProps) {
         <Row title="Где искать файлы" note="Полные пути папок по одной на строку. Пусто — стандартные папки пользователя" />
         <Lines label="Папки поиска" value={settings.searchFolders} placeholder={"D:\\Work"} change={(searchFolders) => save({ searchFolders })} />
         <Row title="Поиск в браузере">
-          <select aria-label="Поисковик" value={settings.searchEngine} onChange={(e) => save({ searchEngine: e.target.value as Settings["searchEngine"] })}>
-            <option value="google">Google</option>
-            <option value="yandex">Яндекс</option>
-            <option value="bing">Bing</option>
-            <option value="duckduckgo">DuckDuckGo</option>
-          </select>
+          <Select label="Поисковик" value={settings.searchEngine} onChange={(engine) => save({ searchEngine: engine as Settings["searchEngine"] })}
+            options={[["google", "Google"], ["yandex", "Яндекс"], ["bing", "Bing"], ["duckduckgo", "DuckDuckGo"]]} />
         </Row>
       </Card>
     <Card title="Вкладки острова">
@@ -610,7 +598,6 @@ function ClipboardPage({ settings, save }: PageProps) {
   return (
     <>
       <Card title="История">
-        <Switch title="Щелчок по записи вставляет её" note="Иначе запись только копируется. Shift+щелчок всегда только копирует" on={settings.clickPastes} change={(clickPastes) => save({ clickPastes })} />
         <Row title="Размер истории" note="Закреплённые записи не считаются">
           <Choice value={String(settings.historySize)} options={[["50", "50"], ["200", "200"], ["500", "500"], ["1000", "1000"]]} change={(size) => save({ historySize: Number(size) })} />
         </Row>
@@ -715,12 +702,8 @@ function Events({ settings, save }: PageProps) {
         {toggle("Caps Lock", "evCaps")}
         <Row title="Звук таймера и напоминаний">
           <span className="links">
-            <select aria-label="Звук таймера" value={settings.timerSound} onChange={(e) => save({ timerSound: e.target.value as Settings["timerSound"] })}>
-              <option value="asterisk">Звонкий</option>
-              <option value="exclamation">Восклицание</option>
-              <option value="hand">Настойчивый</option>
-              <option value="none">Без звука</option>
-            </select>
+            <Select label="Звук таймера" value={settings.timerSound} onChange={(sound) => save({ timerSound: sound as Settings["timerSound"] })}
+              options={[["asterisk", "Звонкий"], ["exclamation", "Восклицание"], ["hand", "Настойчивый"], ["none", "Без звука"]]} />
             <button className="plain" onClick={() => void call("beep", { sound: settings.timerSound })}>Прослушать</button>
           </span>
         </Row>

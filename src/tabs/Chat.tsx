@@ -1,18 +1,14 @@
 import { ClipboardEvent, FormEvent, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
-import { ArrowUp, Copy, Paperclip, RotateCcw, Settings2, Square, SquarePen, X } from "lucide-react";
+import { ArrowUp, Copy, ExternalLink, Paperclip, RotateCcw, Settings2, Square, SquarePen, X } from "lucide-react";
 import { chatStore, clearChat, retry, send, stop, useBusy } from "../ai";
 import { call } from "../bridge";
 import { readDocument } from "../documents";
 import { useStore } from "../store";
-import { typingProps } from "../typing";
+import { SITES, setSource, useSource } from "../sites";
+import { stopTyping, typingProps } from "../typing";
 import { AiSettings } from "./AiSettings";
-
-const SITES = [
-  ["Gemini", "gemini"],
-  ["DeepSeek", "deepseek"],
-  ["ChatGPT", "chatgpt"],
-] as const;
+import { SiteView } from "./SiteView";
 
 const open = (target: string) => void call("open_target", { target, admin: false });
 
@@ -27,17 +23,22 @@ async function shrink(file: Blob): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
-export function Chat({ onError }: { onError: (message: string) => void }) {
+export function Chat({ active, onError }: { active: boolean; onError: (message: string) => void }) {
   const messages = useStore(chatStore);
   const busy = useBusy();
   const [text, setText] = useState("");
   const [image, setImage] = useState<string | null>(null);
   const [setup, setSetup] = useState<boolean | null>(null);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const source = useSource(configured === true);
   const list = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    void call("ai_config").then((c) => setSetup(!c.baseUrl));
+    void call("ai_config").then((c) => {
+      setConfigured(Boolean(c.baseUrl));
+      setSetup(!c.baseUrl);
+    });
   }, []);
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
@@ -72,19 +73,49 @@ export function Chat({ onError }: { onError: (message: string) => void }) {
     }
   };
 
-  if (setup === null) return <div />;
-  if (setup) return <AiSettings onDone={() => setSetup(false)} onError={onError} />;
+  if (setup === null || configured === null) return <div />;
+
+  const top = (
+    <nav className="chat-top">
+      <button aria-pressed={source === "own"} title="Чат через ваш ключ" onClick={() => setSource("own")}>Свой ключ</button>
+      {SITES.map(([id, name]) => (
+        <button key={id} aria-pressed={source === id} title="Бесплатный сайт, вход — ваш" onClick={() => { stopTyping(); setSource(id); }}>{name}</button>
+      ))}
+      <span className="spacer" />
+      {source === "own" ? (
+        <>
+          <button title="Новый разговор" disabled={busy || !messages.length} onClick={clearChat}><SquarePen size={15} /></button>
+          <button title="Настройки ИИ" onClick={() => setSetup(true)}><Settings2 size={15} /></button>
+        </>
+      ) : (
+        <>
+          <button title="Открыть сайт заново" onClick={() => call("site_reload", { site: source }).catch((e) => onError(String(e)))}><RotateCcw size={15} /></button>
+          <button title="Открыть в отдельном окне" onClick={() => call("open_ai_site", { site: source }).catch((e) => onError(String(e)))}><ExternalLink size={15} /></button>
+        </>
+      )}
+    </nav>
+  );
+
+  if (source !== "own") {
+    return (
+      <div className="column chat">
+        {top}
+        <SiteView site={source} active={active} onError={onError} />
+      </div>
+    );
+  }
+  if (setup) {
+    return (
+      <div className="column chat">
+        {top}
+        <AiSettings onDone={() => { setConfigured(true); setSetup(false); }} onError={onError} />
+      </div>
+    );
+  }
 
   return (
     <div className="column chat">
-      <nav className="chat-top">
-        {SITES.map(([name, site]) => (
-          <button key={name} title="Открыть сайт в своём окне" onClick={() => call("open_ai_site", { site }).catch((e) => onError(String(e)))}>{name} ↗</button>
-        ))}
-        <span className="spacer" />
-        <button title="Новый разговор" disabled={busy || !messages.length} onClick={clearChat}><SquarePen size={15} /></button>
-        <button title="Настройки ИИ" onClick={() => setSetup(true)}><Settings2 size={15} /></button>
-      </nav>
+      {top}
 
       <div className="messages" ref={list}>
         {messages.length === 0 && <p className="empty">Спросите что-нибудь. Картинку можно вставить из буфера.</p>}

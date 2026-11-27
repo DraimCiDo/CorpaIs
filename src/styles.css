@@ -2206,7 +2206,7 @@ kbd {
   accent-color: var(--accent);
 }
 
-.settings select,
+.settings .select,
 .hotkey button,
 .settings .plain {
   padding: 6px 11px;
@@ -2577,21 +2577,20 @@ kbd {
   max-width: 120px;
 }
 
-.player-choice,
-.volume select {
-  padding: 4px 6px;
-  border: 0;
+.player-choice.select,
+.volume .select {
+  display: inline-flex;
+  flex: none;
+  padding: 4px 8px;
   border-radius: 8px;
-  color: var(--text);
   background: var(--card);
-  font: inherit;
 }
 
 .volume {
   position: relative;
 }
 
-.volume select.device {
+.volume .select.device {
   max-width: 112px;
 }
 
@@ -2631,7 +2630,7 @@ kbd {
   background: var(--accent);
 }
 
-.row select {
+.row .select {
   max-width: 100%;
 }
 /* Персонажи и праздники */
@@ -2846,9 +2845,8 @@ kbd {
 
 /* Всплывающее поверх карточек остаётся непрозрачным. */
 .app-mixer,
-.player-choice,
-.volume select,
-select option {
+.player-choice.select,
+.volume .select {
   background: var(--solid);
 }
 
@@ -2873,7 +2871,7 @@ select option {
 
 .wave-line {
   fill: none;
-  stroke-width: 2.5;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -2923,7 +2921,7 @@ select option {
   color: #fff;
 }
 
-.player-choice {
+.player-choice.select {
   max-width: 104px;
   font-size: 11px;
 }
@@ -3011,4 +3009,84 @@ select option {
 .tile.peripherals > strong {
   flex: none;
   min-height: 30px;
+}
+
+/* Выпадающие списки */
+
+.select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.select > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.select > svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.select-list {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--solid);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.35);
+  font-size: 12px;
+}
+
+.select-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.select-list li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-list li > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.select-list li.is-active {
+  background: var(--card);
+}
+
+/* Сайты ИИ на вкладке «Чат» */
+
+.chat-top button[aria-pressed="true"] {
+  background: var(--card);
+}
+
+.site-place {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
 }

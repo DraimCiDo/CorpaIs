@@ -57,7 +57,6 @@ export type Settings = {
   searchEngine: "google" | "yandex" | "bing" | "duckduckgo";
   historySize: number;
   clipboardIgnore: string[];
-  clickPastes: boolean;
   recordFps: number;
   recordHigh: boolean;
   recordSound: boolean;
@@ -157,7 +156,6 @@ export const DEFAULTS: Settings = {
   searchEngine: "google",
   historySize: 200,
   clipboardIgnore: [],
-  clickPastes: true,
   recordFps: 30,
   recordHigh: false,
   recordSound: true,
