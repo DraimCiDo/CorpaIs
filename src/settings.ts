@@ -19,6 +19,9 @@ export type Settings = {
   character: string;
   holiday: "off" | "on" | "winter";
   hiddenTabs: string[];
+  pillTemperature: boolean;
+  rainWarning: boolean;
+  autoUpdate: boolean;
   hotkeys: Record<string, string>;
 };
 
@@ -39,6 +42,9 @@ export const DEFAULTS: Settings = {
   character: "none",
   holiday: "off",
   hiddenTabs: [],
+  pillTemperature: true,
+  rainWarning: true,
+  autoUpdate: true,
   hotkeys: {},
 };
 
@@ -46,11 +52,12 @@ export const holidayNow = (holiday: Settings["holiday"], date: Date) =>
   holiday === "on" || (holiday === "winter" && (date.getMonth() === 11 || date.getMonth() === 0));
 
 /** Тема и цвет для всего окна. */
-function paint({ theme, accent }: Settings): () => void {
+function paint({ theme, accent }: Settings, themed: boolean): () => void {
   const root = document.documentElement;
   const media = window.matchMedia("(prefers-color-scheme: light)");
   const apply = () => {
-    root.dataset.theme = theme === "system" ? (media.matches ? "light" : "dark") : theme;
+    // Окно настроек всегда тёмное; тему острова в нём показывает предпросмотр.
+    root.dataset.theme = !themed ? "dark" : theme === "system" ? (media.matches ? "light" : "dark") : theme;
     root.style.setProperty("--accent", accent);
   };
   apply();
@@ -58,14 +65,15 @@ function paint({ theme, accent }: Settings): () => void {
   return () => media.removeEventListener("change", apply);
 }
 
-export function useSettings() {
+/** `themed: false` — окно не перекрашивается в тему острова, берётся только цвет. */
+export function useSettings(themed = true) {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
 
   useEffect(() => {
     void call("settings_get").then(setSettings);
     return subscribe<Settings>("settings", setSettings);
   }, []);
-  useEffect(() => paint(settings), [settings.theme, settings.accent]);
+  useEffect(() => paint(settings, themed), [settings.theme, settings.accent, themed]);
 
   /** Сохраняет изменение; возвращает сочетания, которые занять не удалось. */
   const save = (change: Partial<Settings>) => {

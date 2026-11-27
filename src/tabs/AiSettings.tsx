@@ -13,7 +13,8 @@ const EMPTY: AiConfig = {
   hasKey: false,
 };
 
-export function AiSettings({ onDone, onError }: { onDone: () => void; onError: (message: string) => void }) {
+/** Без `onDone` форма стоит в окне настроек: возвращаться некуда. */
+export function AiSettings({ onDone, onError }: { onDone?: () => void; onError: (message: string) => void }) {
   const [config, setConfig] = useState<AiConfig>(EMPTY);
   const [key, setKey] = useState("");
   const [models, setModels] = useState<string[]>([]);
@@ -95,10 +96,6 @@ export function AiSettings({ onDone, onError }: { onDone: () => void; onError: (
         Прокси
         <input {...typingProps} value={config.proxy} placeholder="socks5://127.0.0.1:1080" onChange={(e) => change({ proxy: e.target.value })} />
       </label>
-      <label className="check">
-        <input type="checkbox" checked={config.autoInsert} onChange={(e) => change({ autoInsert: e.target.checked })} />
-        Надиктованное сразу вставлять в окно
-      </label>
       <p className="dim">Ключ шифруется средствами Windows и отправляется только на указанный адрес.</p>
       <footer>
         <button className="primary" type="submit">Сохранить и проверить</button>
@@ -113,7 +110,7 @@ export function AiSettings({ onDone, onError }: { onDone: () => void; onError: (
         )}
         <span className="dim">{status}</span>
         <span className="spacer" />
-        <button type="button" onClick={onDone}>К чату</button>
+        {onDone && <button type="button" onClick={onDone}>К чату</button>}
       </footer>
     </form>
   );

@@ -19,7 +19,7 @@ const answers: Record<string, unknown> = {
   settings_get: {
     autostart: false, hideFullscreen: true, autoHide: false, through: false, showInCapture: false,
     monitor: 0, offset: 0, scale: 100, theme: "dark", accent: "#8ea2ff", opacityClosed: 100,
-    opacityOpen: 100, seconds: false, character: "cat", holiday: "off", hiddenTabs: [],
+    opacityOpen: 100, seconds: false, character: "cat", holiday: "off", hiddenTabs: [], pillTemperature: true, rainWarning: true, autoUpdate: true,
     hotkeys: { toggle: "ctrl+alt+i", command: "alt+space" },
   },
   settings_save: [],

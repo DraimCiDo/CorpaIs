@@ -22,7 +22,7 @@ export type AgentEvent = { state: "working" | "waiting" | "done" | "ended"; proj
 const COLORS = "colors";
 export const colorHistory = (): string[] => JSON.parse(localStorage.getItem(COLORS) ?? "[]");
 
-export function useLive(onFailure: (message: string) => void) {
+export function useLive(onFailure: (message: string) => void, autoUpdate: boolean) {
   const [indicators, setIndicators] = useState<Indicators | null>(null);
   const [download, setDownload] = useState<Downloading | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -37,6 +37,7 @@ export function useLive(onFailure: (message: string) => void) {
   // Новая версия: при запуске и раз в 6 часов. О каждой версии напоминаем один раз.
   const announced = useRef("");
   useEffect(() => {
+    if (!autoUpdate) return;
     const check = () =>
       call("update_check").then(
         ({ available }) => {
@@ -59,7 +60,7 @@ export function useLive(onFailure: (message: string) => void) {
       clearTimeout(first);
       clearInterval(next);
     };
-  }, []);
+  }, [autoUpdate]);
   const failure = useRef(onFailure);
   failure.current = onFailure;
 

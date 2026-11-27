@@ -1,6 +1,6 @@
 // Небольшие данные в JSON-файлах: полка, заметки, таймер и напоминания.
 import { useSyncExternalStore } from "react";
-import { call } from "./bridge";
+import { call, subscribe } from "./bridge";
 
 export type StoreName = "shelf" | "notes" | "schedule" | "weather" | "chat";
 
@@ -17,15 +17,19 @@ export function createStore<T>(name: StoreName, initial: T): Store<T> {
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
 
-  const ready = call("load", { name }).then((data) => {
-    if (!data) return;
-    try {
-      value = JSON.parse(data) as T;
-      notify();
-    } catch (error) {
-      console.error(`Не удалось прочитать ${name}`, error);
-    }
-  });
+  const read = () =>
+    call("load", { name }).then((data) => {
+      if (!data) return;
+      try {
+        value = JSON.parse(data) as T;
+        notify();
+      } catch (error) {
+        console.error(`Не удалось прочитать ${name}`, error);
+      }
+    });
+  const ready = read();
+  // Другое окно изменило эти данные.
+  subscribe<string>("data-changed", (changed) => changed === name && void read());
 
   return {
     ready,

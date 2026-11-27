@@ -1,6 +1,6 @@
 import { describe as group, expect, it, vi } from "vitest";
 
-vi.mock("./bridge", () => ({ call: () => Promise.resolve(null) }));
+vi.mock("./bridge", () => ({ call: () => Promise.resolve(null), subscribe: () => () => {} }));
 
 const { describe, parseForecast, precipitationSoon, temperature, windName } = await import("./weather");
 

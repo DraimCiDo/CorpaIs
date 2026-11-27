@@ -57,6 +57,9 @@ pub struct Settings {
     pub character: String,
     /// «off», «on» или «winter».
     pub holiday: String,
+    pub pill_temperature: bool,
+    pub rain_warning: bool,
+    pub auto_update: bool,
     pub hidden_tabs: Vec<String>,
     pub hotkeys: BTreeMap<String, String>,
 }
@@ -79,6 +82,9 @@ impl Default for Settings {
             seconds: false,
             character: "none".into(),
             holiday: "off".into(),
+            pill_temperature: true,
+            rain_warning: true,
+            auto_update: true,
             hidden_tabs: Vec::new(),
             hotkeys: HOTKEYS
                 .iter()
@@ -240,7 +246,7 @@ pub fn open_window(app: &AppHandle) -> Result<(), String> {
     }
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
         .title("CorpaIs — настройки")
-        .inner_size(860.0, 620.0)
+        .inner_size(1000.0, 760.0)
         .min_inner_size(640.0, 420.0)
         .center()
         .build()

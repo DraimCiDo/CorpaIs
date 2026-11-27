@@ -92,8 +92,8 @@ export function Island() {
   const schedule = useStore(scheduleStore);
   const shelved = useStore(shelfStore).length;
 
-  const live = useLive(setError);
   const { settings, save } = useSettings();
+  const live = useLive(setError, settings.autoUpdate);
   const latestSettings = useRef({ settings, save });
   latestSettings.current = { settings, save };
   const [revealed, setRevealed] = useState(false);
@@ -113,14 +113,14 @@ export function Island() {
   const soon = forecast && precipitationSoon(forecast);
   const { show } = live;
   useEffect(() => {
-    if (soon) {
+    if (soon && settings.rainWarning) {
       show({ kind: "rain", title: `${soon} в течение часа`, note: `Сейчас ${temperature(forecast.now.temperature)}`, time: 12_000 });
     }
   }, [soon, show]);
   // Пилюле с таймером, загрузкой и значками нужно больше места.
   const closedWidth = Math.min(
     SIZES.open.width,
-    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast ? 60 : 0) + (settings.character !== "none" ? 40 : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0),
+    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast && settings.pillTemperature ? 60 : 0) + (settings.character !== "none" ? 40 : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0),
   );
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth } : SIZES[view];
   // Автоскрытие убирает только свёрнутый остров; карточки и таймер он не прячет.
@@ -377,7 +377,7 @@ export function Island() {
         className={`body is-${view}${hidden ? " is-hidden" : ""}`}
         style={{ width: SIZES.closed.width, height: SIZES.closed.height }}
       >
-        <Pill active={view === "closed"} indicators={live.indicators} download={live.download} weather={forecast}
+        <Pill active={view === "closed"} indicators={live.indicators} download={live.download} weather={settings.pillTemperature ? forecast : null}
           seconds={settings.seconds}
           agent={live.agent}
           character={

@@ -1,26 +1,70 @@
 import { ReactNode, useEffect, useState } from "react";
-import { Bot, Info, Keyboard, LucideIcon, Palette, Power, SlidersHorizontal, Smile, Snowflake, X } from "lucide-react";
-import { UpdateStatus, call } from "./bridge";
+import Markdown from "react-markdown";
+import {
+  Bot,
+  CloudSun,
+  Keyboard,
+  LayoutGrid,
+  LucideIcon,
+  Mic,
+  Power,
+  RefreshCw,
+  SlidersHorizontal,
+  Smile,
+  Snowflake,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { AiConfig, UpdateStatus, call } from "./bridge";
 import { CHARACTERS, Character, Mood } from "./Character";
+import { Preview } from "./Preview";
 import { Settings, hotkeyFrom, useSettings } from "./settings";
+import { useStore } from "./store";
+import { AiSettings } from "./tabs/AiSettings";
+import { Search } from "./tabs/Weather";
+import { placesStore } from "./weather";
 
 type Save = (change: Partial<Settings>) => void;
-type PageProps = { settings: Settings; save: Save; onError: (message: string) => void };
+type PageProps = {
+  settings: Settings;
+  save: Save;
+  /** Показать в предпросмотре, не сохраняя: пока ползунок в руке. */
+  peek: Save;
+  mood: Mood;
+  setMood: (mood: Mood) => void;
+  onError: (message: string) => void;
+};
 
-function Row({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+const open = (target: string) => void call("open_target", { target, admin: false });
+
+const Card = ({ title, children }: { title?: string; children: ReactNode }) => (
+  <>
+    {title && <h2>{title}</h2>}
+    <section className="group">{children}</section>
+  </>
+);
+
+function Row({ title, note, children, wide }: { title: string; note?: string; children?: ReactNode; wide?: boolean }) {
   return (
-    <label className="row">
-      <span>
+    <div className={wide ? "row is-wide" : "row"}>
+      <span className="row-text">
         {title}
         {note && <small>{note}</small>}
       </span>
       {children}
-    </label>
+    </div>
   );
 }
 
-const Toggle = ({ on, change }: { on: boolean; change: (on: boolean) => void }) => (
-  <input type="checkbox" role="switch" checked={on} onChange={(e) => change(e.target.checked)} />
+const Toggle = ({ on, change, label }: { on: boolean; change: (on: boolean) => void; label: string }) => (
+  <input type="checkbox" role="switch" aria-label={label} checked={on} onChange={(e) => change(e.target.checked)} />
+);
+
+/** Строка с переключателем: подпись строки служит и названием переключателя. */
+const Switch = ({ title, note, on, change }: { title: string; note?: string; on: boolean; change: (on: boolean) => void }) => (
+  <Row title={title} note={note}>
+    <Toggle label={title} on={on} change={change} />
+  </Row>
 );
 
 function Choice<T extends string>({ value, options, change }: { value: T; options: [T, string][]; change: (value: T) => void }) {
@@ -33,95 +77,90 @@ function Choice<T extends string>({ value, options, change }: { value: T; option
   );
 }
 
-/** Значение уходит, когда ползунок отпущен: окно острова не дёргается на каждом шаге. */
-function Slider({ value, min, max, unit, change }: { value: number; min: number; max: number; unit: string; change: (v: number) => void }) {
+/** Предпросмотр меняется на ходу, а настройка сохраняется, когда ползунок отпущен. */
+function Slider({ label, value, min, max, unit, change, peek }: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  unit: string;
+  change: (v: number) => void;
+  peek?: (v: number) => void;
+}) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const commit = () => draft !== value && change(draft);
   return (
     <span className="slider">
-      <input type="range" min={min} max={max} value={draft} onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
-      <output>{draft}{unit}</output>
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        value={draft}
+        onChange={(e) => {
+          setDraft(Number(e.target.value));
+          peek?.(Number(e.target.value));
+        }}
+        onPointerUp={commit}
+        onKeyUp={commit}
+      />
+      <output>{draft} {unit}</output>
     </span>
   );
 }
 
-function General({ settings, save }: PageProps) {
+function General({ settings, save, peek }: PageProps) {
   const [monitors, setMonitors] = useState<string[]>([]);
   useEffect(() => void call("monitors").then(setMonitors), []);
+
   return (
     <>
-      <Row title="Запускать вместе с Windows">
-        <Toggle on={settings.autostart} change={(autostart) => save({ autostart })} />
-      </Row>
-      <Row title="Прятать в полноэкранных программах" note="Игры, видео на весь экран, презентации">
-        <Toggle on={settings.hideFullscreen} change={(hideFullscreen) => save({ hideFullscreen })} />
-      </Row>
-      <Row title="Автоскрытие" note="Остров уходит за край и возвращается, когда задержать курсор у самого верха">
-        <Toggle on={settings.autoHide} change={(autoHide) => save({ autoHide })} />
-      </Row>
-      <Row title="Сквозной режим" note="Свёрнутый остров пропускает клики и не раскрывается под курсором">
-        <Toggle on={settings.through} change={(through) => save({ through })} />
-      </Row>
-      <Row title="Показывать на скриншотах и в записи">
-        <Toggle on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
-      </Row>
-      <Row title="Монитор">
-        <select value={settings.monitor} onChange={(e) => save({ monitor: Number(e.target.value) })}>
-          <option value={0}>Основной</option>
-          {monitors.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
-        </select>
-      </Row>
-      <Row title="Сдвиг вдоль края" note="0 — по центру">
-        <Slider value={settings.offset} min={-50} max={50} unit=" %" change={(offset) => save({ offset })} />
-      </Row>
-    </>
-  );
-}
+      <Card title="Запуск и поведение">
+        <Switch title="Запускать вместе с Windows" on={settings.autostart} change={(autostart) => save({ autostart })} />
+        <Switch title="Прятать в полноэкранных программах" note="Игры, видео на весь экран, презентации" on={settings.hideFullscreen} change={(hideFullscreen) => save({ hideFullscreen })} />
+        <Switch title="Показывать на скриншотах и в записи" note="Обычно остров на них не попадает" on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
+        <Switch title="Автоскрытие" note="Свёрнутый остров уходит за край экрана и возвращается, когда задержать курсор у самого верха над ним" on={settings.autoHide} change={(autoHide) => save({ autoHide })} />
+        <Switch title="Сквозной режим" note="Свёрнутый остров пропускает клики и не раскрывается под курсором. Открывается клавишами" on={settings.through} change={(through) => save({ through })} />
+      </Card>
 
-const TAB_NAMES = [
-  ["clipboard", "Буфер"], ["shelf", "Полка"], ["text", "Текст"], ["chat", "Чат"],
-  ["note", "Заметка"], ["weather", "Погода"], ["controls", "Управление"],
-];
-
-function Look({ settings, save }: PageProps) {
-  return (
-    <>
-      <Row title="Тема">
-        <Choice value={settings.theme} options={[["dark", "Тёмная"], ["light", "Светлая"], ["system", "Как в Windows"]]} change={(theme) => save({ theme })} />
-      </Row>
-      <Row title="Цвет">
-        <input type="color" value={settings.accent} onChange={(e) => save({ accent: e.target.value })} />
-      </Row>
-      <Row title="Размер">
-        <Slider value={settings.scale} min={80} max={200} unit=" %" change={(scale) => save({ scale })} />
-      </Row>
-      <Row title="Непрозрачность свёрнутого">
-        <Slider value={settings.opacityClosed} min={30} max={100} unit=" %" change={(opacityClosed) => save({ opacityClosed })} />
-      </Row>
-      <Row title="Непрозрачность раскрытого">
-        <Slider value={settings.opacityOpen} min={50} max={100} unit=" %" change={(opacityOpen) => save({ opacityOpen })} />
-      </Row>
-      <Row title="Секунды на часах">
-        <Toggle on={settings.seconds} change={(seconds) => save({ seconds })} />
-      </Row>
-      <h2>Вкладки</h2>
-      {TAB_NAMES.map(([id, name]) => (
-        <Row key={id} title={name}>
-          <Toggle
-            on={!settings.hiddenTabs.includes(id)}
-            change={(on) => save({ hiddenTabs: on ? settings.hiddenTabs.filter((t) => t !== id) : [...settings.hiddenTabs, id] })}
-          />
+      <Card title="Вид">
+        <Row title="Тема острова" note="Цвета самого острова. Тема Windows переключается на вкладке «Управление»">
+          <Choice value={settings.theme} options={[["dark", "Тёмная"], ["light", "Светлая"], ["system", "Как в Windows"]]} change={(theme) => save({ theme })} />
         </Row>
-      ))}
+        <Row title="Цвет выделения">
+          <input type="color" aria-label="Цвет выделения" value={settings.accent} onChange={(e) => save({ accent: e.target.value })} />
+        </Row>
+        <Row title="Размер острова" note="На большом мониторе его можно сделать крупнее">
+          <Slider label="Размер острова" value={settings.scale} min={80} max={200} unit="%" peek={(scale) => peek({ scale })} change={(scale) => save({ scale })} />
+        </Row>
+        <Row title="Непрозрачность свёрнутого" note="Пилюля и её карточки">
+          <Slider label="Непрозрачность свёрнутого" value={settings.opacityClosed} min={30} max={100} unit="%" peek={(opacityClosed) => peek({ opacityClosed })} change={(opacityClosed) => save({ opacityClosed })} />
+        </Row>
+        <Row title="Непрозрачность раскрытого">
+          <Slider label="Непрозрачность раскрытого" value={settings.opacityOpen} min={50} max={100} unit="%" change={(opacityOpen) => save({ opacityOpen })} />
+        </Row>
+        <Switch title="Секунды на часах" note="21:05:09 вместо 21:05" on={settings.seconds} change={(seconds) => save({ seconds })} />
+      </Card>
+
+      <Card title="Где стоит остров">
+        <Row title="Монитор">
+          <select aria-label="Монитор" value={settings.monitor} onChange={(e) => save({ monitor: Number(e.target.value) })}>
+            <option value={0}>Основной</option>
+            {monitors.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+          </select>
+        </Row>
+        <Row title="Положение вдоль верхнего края" note="0 — посередине, минус — левее, плюс — правее">
+          <Slider label="Положение вдоль верхнего края" value={settings.offset} min={-50} max={50} unit="%" change={(offset) => save({ offset })} />
+        </Row>
+      </Card>
     </>
   );
 }
 
-function Characters({ settings, save }: PageProps) {
-  const [mood, setMood] = useState<Mood>("idle");
+function Characters({ settings, save, mood, setMood }: PageProps) {
   return (
-    <>
+    <Card>
       <Row title="Посмотреть реакцию">
         <Choice value={mood} options={[["idle", "Покой"], ["music", "Музыка"], ["alert", "Внимание"], ["sleep", "Сон"]]} change={setMood} />
       </Row>
@@ -133,15 +172,17 @@ function Characters({ settings, save }: PageProps) {
           </button>
         ))}
       </div>
-    </>
+    </Card>
   );
 }
 
 function Holidays({ settings, save }: PageProps) {
   return (
-    <Row title="Гирлянда и снег" note="«Зимой» — в декабре и январе">
-      <Choice value={settings.holiday} options={[["off", "Выключены"], ["winter", "Зимой"], ["on", "Всегда"]]} change={(holiday) => save({ holiday })} />
-    </Row>
+    <Card>
+      <Row title="Гирлянда и снег на острове" note="«Зимой» — в декабре и январе">
+        <Choice value={settings.holiday} options={[["off", "Выключены"], ["winter", "Зимой"], ["on", "Всегда"]]} change={(holiday) => save({ holiday })} />
+      </Row>
+    </Card>
   );
 }
 
@@ -184,55 +225,156 @@ function Hotkeys({ settings, onError }: PageProps) {
   }, [waiting]);
 
   return (
-    <>
+    <Card>
       {ACTIONS.map(([action, name]) => (
-        <div className="row" key={action}>
-          <span>{name}</span>
+        <Row key={action} title={name}>
           <span className="hotkey">
             <button onClick={() => setWaiting(action)}>
-              {waiting === action ? "Нажмите сочетание…" : current[action] || "не задано"}
+              {waiting === action ? "Нажмите сочетание…" : current[action] || "не назначено"}
             </button>
-            <button aria-label="Убрать сочетание" disabled={!current[action]} onClick={() => void assign(action, "")}>
+            <button aria-label={`Убрать сочетание: ${name}`} disabled={!current[action]} onClick={() => void assign(action, "")}>
               <X size={13} />
             </button>
           </span>
-        </div>
+        </Row>
       ))}
+    </Card>
+  );
+}
+
+function Ai({ onError }: PageProps) {
+  return (
+    <>
+      <Card title="Сайты ИИ без ключа">
+        <Row title="Открыть в браузере" note="Нужен только вход в аккаунт">
+          <span className="links">
+            <button className="plain" onClick={() => open("https://gemini.google.com/")}>Gemini</button>
+            <button className="plain" onClick={() => open("https://chat.deepseek.com/")}>DeepSeek</button>
+            <button className="plain" onClick={() => open("https://chatgpt.com/")}>ChatGPT</button>
+          </span>
+        </Row>
+      </Card>
+      <Card title="Свой ключ">
+        <div className="form-box">
+          <AiSettings onError={onError} />
+        </div>
+      </Card>
     </>
+  );
+}
+
+function Voice({ onError }: PageProps) {
+  const [config, setConfig] = useState<AiConfig | null>(null);
+  useEffect(() => void call("ai_config").then(setConfig), []);
+
+  const change = (next: Partial<AiConfig>) => {
+    if (!config) return;
+    const updated = { ...config, ...next };
+    setConfig(updated);
+    const { hasKey: _, ...stored } = updated;
+    call("ai_save", { config: stored, key: null }).catch((e) => onError(String(e)));
+  };
+
+  if (!config) return null;
+  if (!config.baseUrl) return <p className="note-text-block">Сначала настройте сервис в разделе «ИИ»: диктовка идёт через него.</p>;
+
+  return (
+    <Card>
+      <Row title="Сервис" note={config.speechModel ? config.baseUrl : "У этого сервиса не задана модель распознавания. Задайте её в разделе «ИИ»"}>
+        <code>{config.speechModel || "—"}</code>
+      </Row>
+      <Row title="Язык речи" note="Подсказка сервису: с ней он реже путает языки">
+        <Choice value={config.speechLanguage} options={[["", "Сам определит"], ["ru", "Русский"], ["en", "English"]]} change={(speechLanguage) => change({ speechLanguage })} />
+      </Row>
+      <Switch title="Сразу вставлять текст" note="В окно, где стоял курсор. В буфере текст остаётся в любом случае" on={config.autoInsert} change={(autoInsert) => change({ autoInsert })} />
+      <Row title="Как диктовать" note="Нажмите сочетание, скажите и нажмите ещё раз. Сочетание меняется в разделе «Клавиши»" />
+    </Card>
+  );
+}
+
+function WeatherPage({ settings, save, onError }: PageProps) {
+  const { cities, current } = useStore(placesStore);
+  return (
+    <>
+      <Card title="Города">
+        {cities.map((city, index) => (
+          <Row key={`${city.lat},${city.lon}`} title={city.name} note={city.region}>
+            <span className="links">
+              <button className="plain" aria-pressed={index === current} onClick={() => placesStore.set((p) => ({ ...p, current: index }))}>
+                {index === current ? "Показывается" : "Показывать"}
+              </button>
+              <button
+                className="plain"
+                aria-label={`Убрать ${city.name}`}
+                onClick={() => placesStore.set((p) => ({ cities: p.cities.filter((_, i) => i !== index), current: 0 }))}
+              >
+                <X size={13} />
+              </button>
+            </span>
+          </Row>
+        ))}
+        <div className="form-box">
+          <Search onDone={() => {}} onError={onError} />
+        </div>
+      </Card>
+      <Card title="На острове">
+        <Switch title="Температура в свёрнутом острове" on={settings.pillTemperature} change={(pillTemperature) => save({ pillTemperature })} />
+        <Switch title="Предупреждать о дожде и снеге" note="Карточка примерно за час до начала" on={settings.rainWarning} change={(rainWarning) => save({ rainWarning })} />
+      </Card>
+      <p className="credit">Прогноз и поиск городов — Open-Meteo.com. Город по сетевому адресу не определяется.</p>
+    </>
+  );
+}
+
+const TAB_NAMES = [
+  ["clipboard", "Буфер"], ["shelf", "Полка"], ["text", "Текст"], ["chat", "Чат"],
+  ["note", "Заметка"], ["weather", "Погода"], ["controls", "Управление"],
+];
+
+function Modules({ settings, save }: PageProps) {
+  return (
+    <Card title="Вкладки острова">
+      {TAB_NAMES.map(([id, name]) => (
+        <Switch
+          key={id}
+          title={name}
+          on={!settings.hiddenTabs.includes(id)}
+          change={(on) => save({ hiddenTabs: on ? settings.hiddenTabs.filter((t) => t !== id) : [...settings.hiddenTabs, id] })}
+        />
+      ))}
+    </Card>
   );
 }
 
 function Agents({ onError }: PageProps) {
   const [connected, setConnected] = useState<boolean | null>(null);
   useEffect(() => void call("agent_connected").then(setConnected), []);
-  const change = async (on: boolean) => {
-    try {
-      await call("agent_connect", { on });
-      setConnected(on);
-    } catch (error) {
-      onError(String(error));
-    }
-  };
+  const change = (on: boolean) =>
+    call("agent_connect", { on }).then(
+      () => setConnected(on),
+      (error) => onError(String(error)),
+    );
   return (
-    <>
-      <p>
-        Остров может показывать, что Claude Code работает, ждёт вашего ответа или закончил. Отвечать на запросы
-        разрешений с острова нельзя: это остаётся в терминале.
-      </p>
-      <p>
-        При подключении в <code>%USERPROFILE%\.claude\settings.json</code> добавляются четыре хука. Копия прежнего файла
-        остаётся рядом, отключение убирает только добавленное.
-      </p>
-      <button className="primary" disabled={connected === null} onClick={() => void change(!connected)}>
-        {connected ? "Отключить Claude Code" : "Подключить Claude Code"}
-      </button>
-    </>
+    <Card>
+      <Row
+        title="Claude Code"
+        note="Остров показывает, что агент работает, ждёт ответа или закончил. Отвечать на запросы разрешений с острова нельзя"
+      >
+        <button className="primary" disabled={connected === null} onClick={() => void change(!connected)}>
+          {connected ? "Отключить" : "Подключить"}
+        </button>
+      </Row>
+      <Row title="Что меняется" note="В %USERPROFILE%\.claude\settings.json добавляются четыре хука; копия прежнего файла остаётся рядом. Отключение убирает только добавленное" />
+    </Card>
   );
 }
 
-function Updates({ onError }: { onError: (message: string) => void }) {
+type Release = { tag_name: string; body: string };
+
+function Updates({ settings, save, onError }: PageProps) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const [busy, setBusy] = useState("Проверяю…");
+  const [busy, setBusy] = useState("");
+  const [releases, setReleases] = useState<Release[] | null>(null);
 
   const check = () => {
     setBusy("Проверяю…");
@@ -241,6 +383,11 @@ function Updates({ onError }: { onError: (message: string) => void }) {
       .finally(() => setBusy(""));
   };
   useEffect(check, []);
+  useEffect(() => {
+    fetch("https://api.github.com/repos/DraimCiDo/CorpaIs/releases?per_page=8")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then(setReleases, () => setReleases([]));
+  }, []);
 
   const install = () => {
     setBusy("Скачиваю…");
@@ -251,70 +398,135 @@ function Updates({ onError }: { onError: (message: string) => void }) {
   };
 
   return (
-    <div className="row">
-      <span>
-        {status ? `Версия ${status.current}` : "Обновления"}
-        <small>
-          {busy || (status?.available ? `Доступна ${status.available.version}` : status ? "Это последняя версия" : "")}
-        </small>
-      </span>
-      <button className="primary" disabled={Boolean(busy)} onClick={status?.available ? install : check}>
-        {status?.available ? "Обновить" : "Проверить"}
-      </button>
-    </div>
-  );
-}
-
-function About({ onError }: PageProps) {
-  return (
     <>
-      <Updates onError={onError} />
-      <p>CorpaIs — «динамический остров» для Windows. Открытый код, лицензия MIT.</p>
-      <button className="link" onClick={() => void call("open_target", { target: "https://github.com/DraimCiDo/CorpaIs", admin: false })}>
-        github.com/DraimCiDo/CorpaIs
-      </button>
-      <p>Настройки ИИ находятся на вкладке «Чат» острова.</p>
+      <Card>
+        <Row
+          title={status ? `Версия ${status.current}` : "Версия"}
+          note={busy || (status?.available ? `Доступна ${status.available.version}` : status ? "Стоит последняя версия" : "")}
+        >
+          <button className="primary" disabled={Boolean(busy)} onClick={status?.available ? install : check}>
+            {status?.available ? "Обновить" : "Проверить сейчас"}
+          </button>
+        </Row>
+        <Switch title="Проверять новые версии" note="При запуске и раз в 6 часов" on={settings.autoUpdate} change={(autoUpdate) => save({ autoUpdate })} />
+      </Card>
+      <Card title="Что нового">
+        {releases === null && <Row title="Загружаю…" />}
+        {releases?.length === 0 && <Row title="Список версий сейчас недоступен" />}
+        {releases?.map((release, i) => (
+          <details key={release.tag_name} className="release" open={i === 0}>
+            <summary>Версия {release.tag_name.replace(/^v/, "")}</summary>
+            <Markdown components={{ a: ({ href, children }) => <button className="link" onClick={() => href?.startsWith("https://") && open(href)}>{children}</button>, img: () => null }}>
+              {release.body}
+            </Markdown>
+          </details>
+        ))}
+        <Row title="Все версии">
+          <button className="plain" onClick={() => open("https://github.com/DraimCiDo/CorpaIs/releases")}>GitHub</button>
+        </Row>
+      </Card>
     </>
   );
 }
 
-const PAGES: [string, LucideIcon, (props: PageProps) => ReactNode][] = [
-  ["Общее", SlidersHorizontal, General],
-  ["Вид", Palette, Look],
-  ["Персонажи", Smile, Characters],
-  ["Праздники", Snowflake, Holidays],
-  ["Клавиши", Keyboard, Hotkeys],
-  ["ИИ-агенты", Bot, Agents],
-  ["О программе", Info, About],
+type Page = {
+  id: string;
+  name: string;
+  icon: LucideIcon;
+  body: (props: PageProps) => ReactNode;
+  /** Показывать ли предпросмотр острова. */
+  preview?: boolean;
+  /** Номер группы в боковой панели. */
+  group: number;
+  /** Версия, в которой раздел появился или сильно изменился. */
+  added?: string;
+};
+
+const PAGES: Page[] = [
+  { id: "characters", name: "Персонаж", icon: Smile, body: Characters, preview: true, group: 0 },
+  { id: "holidays", name: "Праздники", icon: Snowflake, body: Holidays, preview: true, group: 0 },
+  { id: "general", name: "Общее", icon: SlidersHorizontal, body: General, preview: true, group: 1 },
+  { id: "hotkeys", name: "Клавиши", icon: Keyboard, body: Hotkeys, group: 1 },
+  { id: "ai", name: "ИИ", icon: Sparkles, body: Ai, group: 1, added: "0.8" },
+  { id: "voice", name: "Голос в текст", icon: Mic, body: Voice, group: 1, added: "0.8" },
+  { id: "weather", name: "Погода", icon: CloudSun, body: WeatherPage, preview: true, group: 1, added: "0.8" },
+  { id: "agents", name: "ИИ-агенты", icon: Bot, body: Agents, group: 1 },
+  { id: "modules", name: "Модули", icon: LayoutGrid, body: Modules, group: 1 },
+  { id: "updates", name: "Обновления", icon: RefreshCw, body: Updates, group: 2 },
 ];
 
-export function SettingsWindow() {
-  const { settings, save } = useSettings();
-  const [page, setPage] = useState(0);
-  const [error, setError] = useState("");
-  const [title, , Page] = PAGES[page];
+const SEEN = "seen-pages";
+const readSeen = (): string[] => JSON.parse(localStorage.getItem(SEEN) ?? "[]");
 
-  const change: Save = (next) => void save(next).catch((e) => setError(String(e)));
+export function SettingsWindow() {
+  const { settings, save } = useSettings(false);
+  const [id, setId] = useState("general");
+  const [draft, setDraft] = useState<Partial<Settings>>({});
+  const [mood, setMood] = useState<Mood>("idle");
+  const [error, setError] = useState("");
+  const [seen, setSeen] = useState(readSeen);
+  const [version, setVersion] = useState("");
+  const page = PAGES.find((p) => p.id === id)!;
+  const Body = page.body;
+
+  useEffect(() => void call("update_check").then((s) => setVersion(s.current), () => {}), []);
+
+  const go = (next: string) => {
+    setId(next);
+    setError("");
+    setDraft({});
+    setMood("idle");
+    const all = [...new Set([...seen, next])];
+    setSeen(all);
+    localStorage.setItem(SEEN, JSON.stringify(all));
+  };
+
+  const change: Save = (next) => {
+    setDraft({});
+    void save(next).catch((e) => setError(String(e)));
+  };
 
   return (
     <div className="settings">
       <nav>
-        <strong>CorpaIs</strong>
-        {PAGES.map(([name, Icon], i) => (
-          <button key={name} aria-current={i === page ? "page" : undefined} onClick={() => { setPage(i); setError(""); }}>
-            <Icon size={16} /> {name}
-          </button>
-        ))}
+        <header>
+          <span className="logo" aria-hidden />
+          <span>
+            <strong>CorpaIs</strong>
+            {version && <small>Версия {version}</small>}
+          </span>
+        </header>
+        {PAGES.map((p, i) => {
+          const fresh = p.added && !seen.includes(p.id);
+          return (
+            <div key={p.id} className={i > 0 && p.group !== PAGES[i - 1].group ? "nav-item separated" : "nav-item"}>
+              <button aria-current={p.id === id ? "page" : undefined} onClick={() => go(p.id)}>
+                <p.icon size={16} /> {p.name}
+                {fresh && <i className="fresh" title="Новое" />}
+              </button>
+            </div>
+          );
+        })}
         <span className="spacer" />
         <small>Изменения сохраняются сразу</small>
         <button className="danger" onClick={() => void call("quit")}>
-          <Power size={16} /> Выйти
+          <Power size={16} /> Выйти из CorpaIs
         </button>
       </nav>
-      <main>
-        <h1>{title}</h1>
-        {error && <p className="error" role="alert">{error}</p>}
-        <Page key={title} settings={settings} save={change} onError={setError} />
+      <main key={id}>
+        <div className="page-width">
+          <h1>{page.name}</h1>
+          {error && <p className="error" role="alert">{error}</p>}
+          {page.preview && <Preview settings={{ ...settings, ...draft }} mood={mood} />}
+          <Body
+            settings={settings}
+            save={change}
+            peek={(next) => setDraft((d) => ({ ...d, ...next }))}
+            mood={mood}
+            setMood={setMood}
+            onError={setError}
+          />
+        </div>
       </main>
     </div>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("./bridge", () => ({ call: () => Promise.resolve(null) }));
+vi.mock("./bridge", () => ({ call: () => Promise.resolve(null), subscribe: () => () => {} }));
 
 const { instantResults, powerRequest } = await import("./commands");
 

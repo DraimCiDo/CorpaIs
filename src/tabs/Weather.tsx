@@ -8,7 +8,7 @@ import { City, Forecast, describe, placesStore, searchCities, temperature, useFo
 const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric" });
 const clock = (iso: string) => iso.slice(11, 16);
 
-function Search({ onDone, onError }: { onDone: () => void; onError: (message: string) => void }) {
+export function Search({ onDone, onError }: { onDone: () => void; onError: (message: string) => void }) {
   const [name, setName] = useState("");
   const [found, setFound] = useState<City[] | null>(null);
 
@@ -26,6 +26,8 @@ function Search({ onDone, onError }: { onDone: () => void; onError: (message: st
       const rest = cities.filter((c) => c.lat !== city.lat || c.lon !== city.lon);
       return { cities: [...rest, city], current: rest.length };
     });
+    setName("");
+    setFound(null);
     onDone();
   };
 

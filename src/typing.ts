@@ -1,11 +1,15 @@
 // Клавиатура достаётся острову только на время ввода в его поле.
-import { call } from "./bridge";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { call, inTauri } from "./bridge";
+
+// Фокус по требованию нужен только острову: остальные окна обычные.
+const island = !inTauri || getCurrentWindow().label === "island";
 
 let active = false;
 export const isTyping = () => active;
 
 export async function startTyping(field: HTMLElement): Promise<void> {
-  if (!active) {
+  if (island && !active) {
     active = true;
     await call("set_typing", { on: true, giveBack: true });
   }
