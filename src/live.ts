@@ -1,11 +1,11 @@
 // Живые события: индикаторы пилюли, идущая загрузка и короткие карточки.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Indicators, call, subscribe } from "./bridge";
 import { bytes, rgb } from "./format";
 
 export type Notice = {
   id: number;
-  kind: "screenshot" | "color" | "qr" | "downloaded" | "battery" | "layout" | "mic";
+  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "downloaded" | "battery" | "layout" | "mic";
   title: string;
   note: string;
   /** Путь к файлу, цвет или картинка — по виду карточки. */
@@ -74,6 +74,9 @@ export function useLive(onFailure: (message: string) => void) {
       subscribe<string>("picked-qr", (text) =>
         show({ kind: "qr", title: text, note: "Из QR-кода · в буфере", value: text }, 10_000),
       ),
+      subscribe<string>("picked-ocr", (text) =>
+        show({ kind: "ocr", title: text, note: "Текст с экрана · в буфере", value: text }, 10_000),
+      ),
       subscribe<{ name: string; level: number }>("low-battery", (device) =>
         show({ kind: "battery", title: device.name, note: `Мало заряда · ${device.level} %` }, 8000),
       ),
@@ -85,5 +88,10 @@ export function useLive(onFailure: (message: string) => void) {
     return () => stops.forEach((stop) => stop());
   }, []);
 
-  return { indicators, download, notice, dismiss: () => setNotice(null) };
+  const show = useCallback(
+    (next: Omit<Notice, "id">) => setNotice({ ...next, id: Date.now() }),
+    [],
+  );
+
+  return { indicators, download, notice, show, dismiss: () => setNotice(null) };
 }

@@ -137,7 +137,7 @@ fn open_editor(app: &AppHandle, area: Area, frame: Frame) -> Result<(), String> 
     run().map_err(|e| e.to_string())
 }
 
-/// `mode`: «shot», «color» или «qr».
+/// `mode`: «shot», «color», «qr» или «ocr».
 pub fn start(app: &AppHandle, mode: &str) -> Result<(), String> {
     let area = monitor_under_cursor(app)?;
     let png = frame_of(&area)?;
@@ -201,7 +201,7 @@ pub fn full_screen(app: &AppHandle) -> Result<(), String> {
 pub fn capture_start(mode: String, app: AppHandle) -> Result<(), String> {
     match mode.as_str() {
         "screen" => full_screen(&app),
-        "shot" | "color" | "qr" => start(&app, &mode),
+        "shot" | "color" | "qr" | "ocr" => start(&app, &mode),
         _ => Err("Неизвестный режим".into()),
     }
 }
@@ -255,7 +255,7 @@ pub fn capture_save(request: Request<'_>, app: AppHandle) -> Result<(), String> 
 pub fn capture_close(result: Option<(String, String)>, app: AppHandle) -> Result<(), String> {
     close(&app);
     if let Some((kind, value)) = result {
-        if kind == "color" || kind == "qr" {
+        if matches!(kind.as_str(), "color" | "qr" | "ocr") {
             Clipboard::new()
                 .and_then(|mut c| c.set_text(value.clone()))
                 .map_err(|e| e.to_string())?;

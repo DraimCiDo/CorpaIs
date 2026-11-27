@@ -10,7 +10,7 @@ pub struct DataDir(pub PathBuf);
 /// Только известные имена: интерфейс не выбирает, куда писать.
 fn file(dir: &DataDir, name: &str) -> Result<PathBuf, String> {
     match name {
-        "shelf" | "notes" | "schedule" => Ok(dir.0.join(format!("{name}.json"))),
+        "shelf" | "notes" | "schedule" | "weather" | "chat" => Ok(dir.0.join(format!("{name}.json"))),
         _ => Err(format!("Неизвестные данные: {name}")),
     }
 }

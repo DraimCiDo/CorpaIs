@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod audio;
 mod capture;
 mod clipboard;
@@ -12,8 +13,12 @@ mod input;
 mod island;
 mod launcher;
 mod media;
+mod ocr;
 mod power;
+mod record;
+mod sound;
 mod system;
+mod voice;
 
 use std::sync::Mutex;
 
@@ -23,7 +28,7 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 /// Клавиши и действия.
-const HOTKEYS: [(&str, &str); 9] = [
+const HOTKEYS: [(&str, &str); 12] = [
     ("ctrl+alt+i", "toggle"),
     ("alt+space", "command"),
     ("ctrl+alt+v", "history"),
@@ -33,6 +38,9 @@ const HOTKEYS: [(&str, &str); 9] = [
     ("ctrl+alt+c", "color"),
     ("ctrl+alt+q", "qr"),
     ("ctrl+alt+m", "mic"),
+    ("ctrl+alt+o", "ocr"),
+    ("ctrl+alt+d", "voice"),
+    ("ctrl+alt+r", "record"),
 ];
 
 fn run_hotkey(app: &tauri::AppHandle, action: &'static str) {
@@ -40,7 +48,7 @@ fn run_hotkey(app: &tauri::AppHandle, action: &'static str) {
     // Не в потоке событий: снимок и создание окна ждут его же.
     std::thread::spawn(move || {
         let result = match action {
-            "shot" | "color" | "qr" => capture::start(&app, action),
+            "shot" | "color" | "qr" | "ocr" => capture::start(&app, action),
             "screen" => capture::full_screen(&app),
             "mic" => events::toggle_microphone().and_then(|muted| {
                 app.emit("mic-toggled", muted).map_err(|e| e.to_string())
@@ -65,6 +73,9 @@ fn main() {
         .manage(files::Index::default())
         .manage(system::Meter::default())
         .manage(capture::Pending::default())
+        .manage(ai::Generation::default())
+        .manage(voice::Voice::default())
+        .manage(record::Recorder::default())
         .manage(island::HitArea::default())
         .manage(input::Typing::default())
         .invoke_handler(tauri::generate_handler![
@@ -114,6 +125,18 @@ fn main() {
             capture::capture_frame,
             capture::capture_save,
             capture::capture_close,
+            ai::ai_config,
+            ai::ai_save,
+            ai::ai_remove_key,
+            ai::ai_models,
+            ai::ai_chat,
+            ai::ai_stop,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_cancel,
+            record::record_start,
+            record::record_stop,
+            ocr::ocr,
         ])
         .setup(|app| {
             // Переменная позволяет держать данные в другой папке (переносной запуск, проверки).

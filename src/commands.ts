@@ -10,10 +10,12 @@ import {
   Power,
   QrCode,
   Ruler,
+  Sparkles,
   SquareTerminal,
   Timer,
   Zap,
 } from "lucide-react";
+import { send } from "./ai";
 import { Found, call } from "./bridge";
 import { calculate, convertUnits, currencyRequest, exchange, formatNumber } from "./calc";
 import { parseDuration, parseReminder, parseTimer } from "./phrase";
@@ -79,6 +81,9 @@ function ownCommands({ openTab }: Actions): [keywords: string, Result][] {
     }),
     make("mic", "mic microphone", "Микрофон: выключить / включить", Zap, () => call("toggle_mic")),
     make("sleep", "sleep", "Сон", Power, () => call("sleep_computer"), { confirm: true }),
+    make("ocr", "ocr распознать", "Текст с экрана", Zap, () => later(() => call("capture_start", { mode: "ocr" })), { launches: true }),
+    tab("chat", "Чат с ИИ", "chat ai"),
+    tab("weather", "Погода", "weather прогноз"),
     tab("controls", "Управление", "controls нагрузка яркость"),
     make("lock", "lock блокировка", "Заблокировать компьютер", Lock, () => call("power_action", { action: "lock", seconds: 0 })),
     make("cancel", "cancel shutdown", "Отменить выключение", Power, () => call("power_action", { action: "cancel", seconds: 0 })),
@@ -219,6 +224,17 @@ export async function searchResults(query: string): Promise<{ first: Result[]; r
   const [apps, files] = await Promise.all([call("find_apps", { query: text }), call("find_files", { query: text })]);
   return { first, rest: [...apps.map(found("app")), ...files.map(found("file"))] };
 }
+
+export const askResult = (query: string, { openTab }: Actions): Result => ({
+  id: "tab-ask",
+  icon: Sparkles,
+  title: `Спросить ИИ: «${query}»`,
+  hint: "Чат",
+  run: () => {
+    void send(query);
+    openTab("chat");
+  },
+});
 
 export const webResult = (query: string): Result => ({
   id: "web",

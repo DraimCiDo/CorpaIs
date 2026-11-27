@@ -8,13 +8,20 @@ import { useStore } from "./store";
 import { scheduleStore, shelfStore } from "./stores";
 import { usePoll } from "./usePoll";
 import { useTrack } from "./useTrack";
+import { Forecast, temperature } from "./weather";
+import { WeatherIcon } from "./WeatherIcon";
 
 const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
-type Props = { active: boolean; indicators: Indicators | null; download: Downloading | null };
+type Props = {
+  active: boolean;
+  indicators: Indicators | null;
+  download: Downloading | null;
+  weather: Forecast | null;
+};
 
-/** Содержимое свёрнутого острова: музыка, события, часы и заряд батареи. */
-export function Pill({ active, indicators, download }: Props) {
+/** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
+export function Pill({ active, indicators, download, weather }: Props) {
   const [now, setNow] = useState(() => new Date());
   const [battery, setBattery] = useState<Battery | null>(null);
   const { track } = useTrack(2000, active);
@@ -51,6 +58,12 @@ export function Pill({ active, indicators, download }: Props) {
         </span>
       )}
       <span>{time.format(now)}</span>
+      {weather && (
+        <span className="pill-weather">
+          <WeatherIcon code={weather.now.code} day={weather.now.day} size={16} />
+          {temperature(weather.now.temperature)}
+        </span>
+      )}
       {battery && (
         <span className="battery">
           <Icon size={18} />

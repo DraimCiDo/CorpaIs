@@ -1237,6 +1237,481 @@ kbd {
   color: #ff453a;
 }
 
+/* Погода */
+
+.weather {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.sky {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #4a5a76, #64718a);
+  font-size: 12px;
+}
+
+.sky.is-clear,
+.sky.is-partly {
+  background: linear-gradient(160deg, #2f6fd0, #78b0ea);
+}
+
+.sky.is-rain,
+.sky.is-drizzle,
+.sky.is-storm {
+  background: linear-gradient(160deg, #2d3a4f, #4c5a70);
+}
+
+.sky.is-night {
+  background: linear-gradient(160deg, #0f1730, #2c3458);
+}
+
+.sky header,
+.city-list {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sky header strong {
+  flex: 1;
+}
+
+.sky button {
+  display: flex;
+  color: #fffc;
+}
+
+.sky button[aria-pressed="true"] {
+  text-decoration: underline;
+}
+
+.degrees {
+  font-size: 42px;
+  font-weight: 200;
+  line-height: 1.1;
+}
+
+.city-list {
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+.sky small {
+  opacity: 0.6;
+}
+
+.forecast {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.forecast ul {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.forecast li {
+  min-width: 46px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.wet {
+  min-height: 15px;
+  font-size: 10px;
+  color: #7fb4ff;
+}
+
+.switch {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.forecast .switch {
+  flex-direction: column;
+}
+
+.switch button {
+  flex: 1;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.switch button[aria-pressed="true"] {
+  color: var(--text);
+  background: #3a3a3d;
+}
+
+.weather-tiles {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.weather-tile {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 8px 10px;
+  overflow: hidden;
+  font-size: 11px;
+}
+
+.weather-tile h2 {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.weather-tile strong {
+  font-size: 19px;
+}
+
+.weather-tile .track,
+.uv {
+  height: 5px;
+  flex: none;
+}
+
+.wind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.compass {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #3a3a3d;
+  border-radius: 50%;
+}
+
+.compass i {
+  font-style: normal;
+  font-size: 18px;
+}
+
+.sun-path {
+  width: 100%;
+  max-height: 52px;
+  fill: #ffcc55;
+}
+
+.sun-path path {
+  fill: none;
+  stroke: #7a6a3a;
+  stroke-dasharray: 3 3;
+}
+
+.sun-times {
+  display: flex;
+  justify-content: space-between;
+}
+
+.rain {
+  height: 34px;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.rain i {
+  flex: 1;
+  border-radius: 1px;
+  background: #7fb4ff;
+}
+
+.uv {
+  position: relative;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #4cd08a, #ffd34d, #ff8a3d, #a86bff);
+}
+
+.uv i {
+  position: absolute;
+  top: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.city-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.city-search > button {
+  padding: 9px 12px;
+  text-align: left;
+}
+
+.pill-weather {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Чат */
+
+.chat-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-top button {
+  display: flex;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.messages {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: #333 transparent;
+}
+
+.message {
+  max-width: 92%;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.message.user {
+  align-self: flex-end;
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: var(--card);
+  white-space: pre-wrap;
+}
+
+.message img {
+  display: block;
+  max-width: 180px;
+  max-height: 110px;
+  border-radius: 8px;
+}
+
+.message.failed {
+  color: #ff8a8a;
+}
+
+.markdown > * + * {
+  margin-top: 6px;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 18px;
+}
+
+.markdown pre {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #151517;
+  overflow-x: auto;
+}
+
+.link,
+.link:hover:not(:disabled) {
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.message-tools {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.message-tools button {
+  display: flex;
+  padding: 0;
+}
+
+.attached {
+  display: flex;
+  align-items: flex-start;
+}
+
+.attached img {
+  height: 44px;
+  border-radius: 8px;
+}
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  border-radius: 18px;
+  background: var(--card);
+}
+
+.composer button {
+  display: flex;
+}
+
+.composer input:not([type="file"]) {
+  flex: 1;
+}
+
+.send,
+.send:hover:not(:disabled) {
+  padding: 6px;
+  border-radius: 50%;
+  color: #000;
+  background: #fff;
+}
+
+.ai-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.providers,
+.ai-settings footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.providers button,
+.ai-settings footer button {
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: var(--card);
+}
+
+.providers button[aria-pressed="true"],
+.ai-settings .primary {
+  color: #000;
+  background: var(--accent);
+}
+
+.ai-settings label {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-settings label input:not([type="checkbox"]) {
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.ai-settings label.check {
+  display: flex;
+}
+
+/* Диктовка и запись */
+
+.strip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 340px;
+  height: 42px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.strip button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.strip .stop,
+.strip .stop:hover:not(:disabled) {
+  padding: 6px 9px;
+  border-radius: 14px;
+  color: #ff6b61;
+  background: #33100e;
+}
+
+.red {
+  color: #ff453a;
+}
+
+.rec {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff453a;
+}
+
+.wave {
+  width: 80px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.wave i {
+  width: 3px;
+  border-radius: 2px;
+  background: #ff453a;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Свёрнутый остров */
 
 .pill-timer,

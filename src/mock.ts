@@ -17,6 +17,7 @@ const answers: Record<string, unknown> = {
   brightness: [{ name: "Монитор", level: 40 }],
   load_meter: { cpu: 39, memory: 61, gpu: 12, down: 2_300_000, up: 165_000 },
   indicators: { mic: false, camera: false, muted: false, layout: "RU", caps: false },
+  ai_config: { baseUrl: "https://api.groq.com/openai/v1", model: "demo", speechModel: "demo", proxy: "", speechLanguage: "", autoInsert: false, hasKey: true },
 };
 
 const stored: Record<string, string> = {

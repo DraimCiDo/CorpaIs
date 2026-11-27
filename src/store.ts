@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { call } from "./bridge";
 
-export type StoreName = "shelf" | "notes" | "schedule";
+export type StoreName = "shelf" | "notes" | "schedule" | "weather" | "chat";
 
 export type Store<T> = {
   get: () => T;

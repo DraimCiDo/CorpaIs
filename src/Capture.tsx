@@ -2,7 +2,7 @@
 import { PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Droplets, Highlighter, Square, Type, Undo2, X } from "lucide-react";
 import jsQR from "jsqr";
-import { CaptureMode, call, saveCapture } from "./bridge";
+import { CaptureMode, call, recognizeText, saveCapture } from "./bridge";
 import { hex } from "./format";
 import "./capture.css";
 
@@ -146,6 +146,28 @@ export function Capture() {
     }
   };
 
+  const readText = async (area: Box) => {
+    // Мелкий текст распознаётся заметно лучше, если картинку увеличить.
+    const zoom = Math.max(area.width, area.height) * 2 <= 4000 ? 2 : 1;
+    const out = document.createElement("canvas");
+    out.width = area.width * zoom;
+    out.height = area.height * zoom;
+    out.getContext("2d")!.drawImage(canvas.current!, area.x, area.y, area.width, area.height, 0, 0, out.width, out.height);
+    const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
+    setMessage("Распознаю…");
+    try {
+      const text = await recognizeText(new Uint8Array(await blob!.arrayBuffer()));
+      if (text.trim()) await call("capture_close", { result: ["ocr", text] });
+      else {
+        setSelection(null);
+        setMessage("Текст не найден. Выделите другую область или нажмите Esc");
+      }
+    } catch (error) {
+      setSelection(null);
+      setMessage(String(error));
+    }
+  };
+
   const down = (e: PointerEvent) => {
     if (e.button === 2) return cancel();
     if (!image || e.button !== 0) return;
@@ -156,7 +178,7 @@ export function Capture() {
       return;
     }
     start.current = point;
-    if (selection && mode !== "qr") {
+    if (selection && (mode === "shot" || mode === "edit")) {
       if (tool === "text") {
         start.current = null;
         setTyping(point);
@@ -197,8 +219,10 @@ export function Capture() {
     }
     const area = box(from, at(e));
     const tiny = area.width < 5 || area.height < 5;
-    if (mode === "qr") return readQr(tiny ? { x: 0, y: 0, width: image.width, height: image.height } : area);
+    const whole = { x: 0, y: 0, width: image.width, height: image.height };
+    if (mode === "qr") return readQr(tiny ? whole : area);
     setSelection(tiny ? null : area);
+    if (mode === "ocr" && !tiny) void readText(area);
   };
 
   const css = (b: Box) => ({
@@ -212,6 +236,7 @@ export function Capture() {
     message ||
     (mode === "color" ? "Щёлкните по нужному цвету · Esc — отмена"
       : mode === "qr" ? "Выделите QR-код или щёлкните по экрану · Esc — отмена"
+      : mode === "ocr" && !selection ? "Выделите текст · Esc — отмена"
       : !selection ? "Выделите область · Esc — отмена" : "");
 
   return (

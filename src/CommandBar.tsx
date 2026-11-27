@@ -1,7 +1,7 @@
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CornerDownLeft, Search } from "lucide-react";
 import QRCode from "qrcode";
-import { Result, instantResults, searchResults, webResult } from "./commands";
+import { Result, askResult, instantResults, searchResults, webResult } from "./commands";
 import { startTyping, typingProps } from "./typing";
 
 type Props = {
@@ -43,8 +43,9 @@ export function CommandBar({ close, openTab, onError }: Props) {
     ...current.first,
     ...instantResults(query, { openTab }),
     ...current.rest,
-    ...(text && !text.startsWith(">") ? [webResult(text)] : []),
-  ].slice(0, 8);
+  ].slice(0, 6);
+  // Вопрос ИИ и поиск есть всегда и не вытесняются находками.
+  if (text && !text.startsWith(">")) results.push(askResult(text, { openTab }), webResult(text));
 
   const run = async (result: Result, admin: boolean, folder: boolean) => {
     if (result.confirm && armed !== result.id) return setArmed(result.id);

@@ -1,6 +1,9 @@
 import {
   BatteryLow,
+  CloudRain,
   Copy,
+  ScanText,
+  Video,
   Download,
   FolderOpen,
   Keyboard,
@@ -22,11 +25,20 @@ const ICONS: Record<Notice["kind"], LucideIcon> = {
   battery: BatteryLow,
   layout: Keyboard,
   mic: Mic,
+  ocr: ScanText,
+  voice: Mic,
+  video: Video,
+  rain: CloudRain,
 };
 
-type Props = { notice: Notice; dismiss: () => void; onError: (message: string) => void };
+type Props = {
+  notice: Notice;
+  dismiss: () => void;
+  onError: (message: string) => void;
+  onTranslate: (text: string) => void;
+};
 
-export function NoticeCard({ notice, dismiss, onError }: Props) {
+export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
   const { kind, title, note, value, preview } = notice;
   const Icon = ICONS[kind];
   const run = (task: Promise<void>) => {
@@ -64,7 +76,18 @@ export function NoticeCard({ notice, dismiss, onError }: Props) {
           Разметить
         </button>
       )}
-      {(kind === "screenshot" || kind === "downloaded") && (
+      {kind === "ocr" && (
+        <button
+          className="alert-again"
+          onClick={() => {
+            dismiss();
+            onTranslate(value!);
+          }}
+        >
+          Перевести
+        </button>
+      )}
+      {(kind === "screenshot" || kind === "downloaded" || kind === "video") && (
         <button className="alert-round" aria-label="Показать в папке" onClick={() => run(call("reveal", { path: value! }))}>
           <FolderOpen size={16} />
         </button>
@@ -74,7 +97,7 @@ export function NoticeCard({ notice, dismiss, onError }: Props) {
           Открыть
         </button>
       )}
-      {(kind === "color" || kind === "qr") && (
+      {(kind === "color" || kind === "qr" || kind === "ocr" || kind === "voice") && (
         <button className="alert-round" aria-label="Копировать" onClick={() => run(call("copy_text", { text: value! }))}>
           <Copy size={16} />
         </button>

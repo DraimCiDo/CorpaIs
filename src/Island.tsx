@@ -15,7 +15,13 @@ import {
 import { Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
 import { Card } from "./Card";
 import { CommandBar } from "./CommandBar";
+import { send } from "./ai";
 import { useLive } from "./live";
+import { RecordStrip } from "./RecordStrip";
+import { Chat } from "./tabs/Chat";
+import { Weather } from "./tabs/Weather";
+import { useRecorders } from "./useRecorders";
+import { precipitationSoon, temperature, useForecast } from "./weather";
 import { NoticeCard } from "./NoticeCard";
 import { Controls } from "./tabs/Controls";
 import { Pill } from "./Pill";
@@ -34,7 +40,7 @@ import { isTyping, stopTyping } from "./typing";
 const WINDOW_WIDTH = 760;
 const CENTER = WINDOW_WIDTH / 2;
 
-type View = "closed" | "open" | "card" | "command";
+type View = "closed" | "open" | "card" | "command" | "strip";
 type Size = { width: number; height: number; radius: number };
 
 const SIZES: Record<View, Size> = {
@@ -42,20 +48,21 @@ const SIZES: Record<View, Size> = {
   open: { width: 680, height: 420, radius: 34 },
   card: { width: 460, height: 78, radius: 28 },
   command: { width: 600, height: 400, radius: 30 },
+  strip: { width: 340, height: 42, radius: 20 },
 };
 
 const OPEN_DELAY = 160;
 const CLOSE_DELAY = 380;
 
 const TABS = [
-  { id: "home", label: "Главная", icon: House, stage: 2 },
-  { id: "clipboard", label: "Буфер", icon: ClipboardList, stage: 2 },
-  { id: "shelf", label: "Полка", icon: Inbox, stage: 3 },
-  { id: "text", label: "Текст", icon: Type, stage: 2 },
-  { id: "chat", label: "Чат", icon: MessageCircle, stage: 5 },
-  { id: "note", label: "Заметка", icon: NotebookPen, stage: 3 },
-  { id: "weather", label: "Погода", icon: CloudSun, stage: 5 },
-  { id: "controls", label: "Управление", icon: SlidersHorizontal, stage: 4 },
+  { id: "home", label: "Главная", icon: House },
+  { id: "clipboard", label: "Буфер", icon: ClipboardList },
+  { id: "shelf", label: "Полка", icon: Inbox },
+  { id: "text", label: "Текст", icon: Type },
+  { id: "chat", label: "Чат", icon: MessageCircle },
+  { id: "note", label: "Заметка", icon: NotebookPen },
+  { id: "weather", label: "Погода", icon: CloudSun },
+  { id: "controls", label: "Управление", icon: SlidersHorizontal },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -84,14 +91,30 @@ export function Island() {
 
   const live = useLive(setError);
   const alert = schedule.alerts[0];
-  const view: View = command ? "command" : open ? "open" : alert || live.notice ? "card" : "closed";
+  const recorders = useRecorders({
+    onError: setError,
+    onText: (text) => live.show({ kind: "voice", title: text, note: "Надиктовано · в буфере", value: text, time: 10_000 }),
+    onVideo: (path) => live.show({ kind: "video", title: "Запись готова", note: path.split("\\").pop()!, value: path, time: 10_000 }),
+  });
+  const { forecast } = useForecast();
+  const recording = recorders.voice !== null || recorders.recording !== null;
+  const view: View = command ? "command" : open ? "open" : alert || live.notice ? "card" : recording ? "strip" : "closed";
+
+  // Карточка о дожде один раз, пока он не начнётся и не кончится.
+  const soon = forecast && precipitationSoon(forecast);
+  const { show } = live;
+  useEffect(() => {
+    if (soon) {
+      show({ kind: "rain", title: `${soon} в течение часа`, note: `Сейчас ${temperature(forecast.now.temperature)}`, time: 12_000 });
+    }
+  }, [soon, show]);
   // Пилюле с таймером, загрузкой и значками нужно больше места.
   const closedWidth = Math.min(
     SIZES.open.width,
-    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0),
+    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast ? 60 : 0),
   );
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth } : SIZES[view];
-  const area = hitRect(size, view === "closed" ? 4 : 16);
+  const area = hitRect(size, view === "closed" || view === "strip" ? 4 : 16);
 
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -106,6 +129,15 @@ export function Island() {
   const closeCommand = useCallback((launched = false) => {
     stopTyping(!launched);
     setCommand(false);
+  }, []);
+  const toggleCommand = useCallback(() => {
+    setOpen(false);
+    setCommand(true);
+  }, []);
+  const translate = useCallback((text: string) => {
+    void send(`Переведи на русский, а если уже на русском — на английский:\n\n${text}`);
+    setTab("chat");
+    setOpen(true);
   }, []);
   const openTab = useCallback((id: string) => {
     stopTyping();
@@ -154,7 +186,7 @@ export function Island() {
 
   useEffect(() => {
     void call("set_hit_area", { area: state.current.area });
-    if (view === "closed" || view === "card") stopTyping();
+    if (view === "closed" || view === "card" || view === "strip") stopTyping();
     animate();
   }, [view, size.width, animate]);
 
@@ -249,6 +281,8 @@ export function Island() {
         setOpen(true);
       }),
       subscribe("paste-plain", () => void call("paste_plain").catch((e) => setError(String(e)))),
+      subscribe("voice", () => void recorders.toggleVoice()),
+      subscribe("record", () => void recorders.toggleRecording()),
       onFileDrag((event) => {
         plan(null);
         setCommand(false);
@@ -262,9 +296,8 @@ export function Island() {
       clearTimeout(timer);
       stops.forEach((stop) => stop());
     };
-  }, [animate]);
+  }, [animate, recorders.toggleVoice, recorders.toggleRecording]);
 
-  const active = TABS.find((t) => t.id === tab)!;
   const isOpen = view === "open";
 
   return (
@@ -274,10 +307,11 @@ export function Island() {
       </svg>
 
       <div ref={bodyRef} className={`body is-${view}`} style={{ width: SIZES.closed.width, height: SIZES.closed.height }}>
-        <Pill active={view === "closed"} indicators={live.indicators} download={live.download} />
+        <Pill active={view === "closed"} indicators={live.indicators} download={live.download} weather={forecast} />
 
         {view === "card" &&
-          (alert ? <Card alert={alert} /> : <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} />)}
+          (alert ? <Card alert={alert} /> : <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} />)}
+        {view === "strip" && <RecordStrip recorders={recorders} />}
         {view === "command" && <CommandBar close={closeCommand} openTab={openTab} onError={setError} />}
 
         <div className="panel" inert={!isOpen}>
@@ -302,7 +336,14 @@ export function Island() {
               ))}
             </nav>
             <div className="tools">
-              <button className="tool" title="Голос в текст — этап 5" disabled>
+              <button
+                className="tool"
+                title="Голос в текст (Ctrl+Alt+D)"
+                onClick={() => {
+                  setOpen(false);
+                  void recorders.toggleVoice();
+                }}
+              >
                 <AudioLines size={18} />
               </button>
               <button
@@ -321,21 +362,28 @@ export function Island() {
 
           <main className="content">
             {tab === "home" ? (
-              <Home active={isOpen} close={close} onError={setError} />
+              <Home
+                active={isOpen}
+                close={close}
+                onCommand={toggleCommand}
+                onRecord={() => {
+                  setOpen(false);
+                  void recorders.toggleRecording();
+                }}
+                onError={setError}
+              />
             ) : tab === "clipboard" ? (
               <Clipboard active={isOpen} close={close} onError={setError} />
             ) : tab === "shelf" ? (
               <Shelf active={isOpen} onError={setError} />
+            ) : tab === "chat" ? (
+              <Chat onError={setError} />
             ) : tab === "note" ? (
               <Note onError={setError} />
+            ) : tab === "weather" ? (
+              <Weather onError={setError} />
             ) : tab === "controls" ? (
               <Controls active={isOpen} onError={setError} />
-            ) : tab !== "text" ? (
-              <div className="page">
-                <active.icon size={40} strokeWidth={1.5} />
-                <h1>{active.label}</h1>
-                <p>Появится на этапе {active.stage}.</p>
-              </div>
             ) : null}
             {/* Вкладка не размонтируется, чтобы набранный текст не пропадал. */}
             <div className="keep" hidden={tab !== "text"}>

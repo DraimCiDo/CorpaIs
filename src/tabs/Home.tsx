@@ -105,7 +105,14 @@ function VolumeRow({ active }: { active: boolean }) {
   );
 }
 
-function Actions({ onDone, onError }: { onDone: () => void; onError: (message: string) => void }) {
+type ActionProps = {
+  onDone: () => void;
+  onRecord: () => void;
+  onCommand: () => void;
+  onError: (message: string) => void;
+};
+
+function Actions({ onDone, onRecord, onCommand, onError }: ActionProps) {
   const run = (task: () => Promise<void>) => () => {
     // Остров закрывается до действия, чтобы не мешать снимку.
     onDone();
@@ -114,17 +121,17 @@ function Actions({ onDone, onError }: { onDone: () => void; onError: (message: s
   const actions = [
     { label: "Область", icon: SquareDashedMousePointer, run: run(() => call("capture_start", { mode: "shot" })) },
     { label: "Весь экран", icon: Monitor, run: run(() => call("capture_start", { mode: "screen" })) },
-    { label: "Текст с экрана", icon: ScanText, stage: 5 },
+    { label: "Текст с экрана", icon: ScanText, run: run(() => call("capture_start", { mode: "ocr" })) },
     { label: "QR-код", icon: QrCode, run: run(() => call("capture_start", { mode: "qr" })) },
     { label: "Пипетка", icon: Pipette, run: run(() => call("capture_start", { mode: "color" })) },
     { label: "Чистый текст", icon: Eraser, run: run(() => call("paste_plain")) },
-    { label: "Запись экрана", icon: Video, stage: 5 },
-    { label: "Команда", icon: Search, stage: 3 },
+    { label: "Запись экрана", icon: Video, run: onRecord },
+    { label: "Команда", icon: Search, run: onCommand },
   ];
   return (
     <div className="actions">
-      {actions.map(({ label, icon: Icon, run, stage }) => (
-        <button key={label} className="card" disabled={!run} title={stage ? `Этап ${stage}` : label} onClick={run}>
+      {actions.map(({ label, icon: Icon, run }) => (
+        <button key={label} className="card" onClick={run}>
           <Icon size={18} />
           <span>{label}</span>
         </button>
@@ -206,14 +213,22 @@ function Launcher({ active, onError }: { active: boolean; onError: (message: str
   );
 }
 
-export function Home({ active, close, onError }: { active: boolean; close: () => void; onError: (message: string) => void }) {
+type HomeProps = {
+  active: boolean;
+  close: () => void;
+  onRecord: () => void;
+  onCommand: () => void;
+  onError: (message: string) => void;
+};
+
+export function Home({ active, close, onRecord, onCommand, onError }: HomeProps) {
   return (
     <div className="home">
       <div className="home-left">
         <Player active={active} />
         <VolumeRow active={active} />
       </div>
-      <Actions onDone={close} onError={onError} />
+      <Actions onDone={close} onRecord={onRecord} onCommand={onCommand} onError={onError} />
       <Launcher active={active} onError={onError} />
     </div>
   );

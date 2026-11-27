@@ -37,7 +37,16 @@ export type Device = { name: string; connected: boolean; battery: number | null 
 export type Screen = { name: string; level: number };
 export type Load = { cpu: number; memory: number; gpu: number | null; down: number; up: number };
 export type Indicators = { mic: boolean; camera: boolean; muted: boolean; layout: string; caps: boolean };
-export type CaptureMode = "shot" | "color" | "qr" | "edit";
+export type CaptureMode = "shot" | "color" | "qr" | "ocr" | "edit";
+export type AiConfig = {
+  baseUrl: string;
+  model: string;
+  speechModel: string;
+  proxy: string;
+  speechLanguage: string;
+  autoInsert: boolean;
+  hasKey: boolean;
+};
 
 type Commands = {
   set_hit_area: [{ area: Rect }, void];
@@ -62,7 +71,18 @@ type Commands = {
   sleep_computer: [undefined, void];
   indicators: [undefined, Indicators];
   toggle_mic: [undefined, boolean];
-  capture_start: [{ mode: "shot" | "screen" | "color" | "qr" }, void];
+  capture_start: [{ mode: "shot" | "screen" | "color" | "qr" | "ocr" }, void];
+  ai_config: [undefined, AiConfig];
+  ai_save: [{ config: Omit<AiConfig, "hasKey">; key: string | null }, void];
+  ai_remove_key: [undefined, void];
+  ai_models: [undefined, string[]];
+  ai_chat: [{ messages: unknown; onText: unknown }, void];
+  ai_stop: [undefined, void];
+  voice_start: [undefined, void];
+  voice_stop: [undefined, string];
+  voice_cancel: [undefined, void];
+  record_start: [undefined, void];
+  record_stop: [undefined, string];
   capture_edit: [{ path: string }, void];
   capture_mode: [undefined, CaptureMode];
   capture_frame: [undefined, ArrayBuffer];
@@ -98,6 +118,9 @@ export function call<K extends keyof Commands>(
 /** Снимок уходит телом запроса, без превращения в JSON. */
 export const saveCapture = (png: Uint8Array): Promise<void> =>
   inTauri ? invoke("capture_save", png) : Promise.resolve();
+
+export const recognizeText = (png: Uint8Array): Promise<string> =>
+  inTauri ? invoke("ocr", png) : Promise.resolve("Пример распознанного текста");
 
 export function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
   if (!inTauri) return () => {};

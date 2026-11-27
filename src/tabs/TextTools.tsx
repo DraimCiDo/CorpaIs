@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ClipboardPaste, Copy, Undo2 } from "lucide-react";
 import QRCode from "qrcode";
+import { ACTIONS, transform } from "../ai";
 import { call } from "../bridge";
 import * as t from "../text";
 import { typingProps } from "../typing";
@@ -26,7 +27,24 @@ export function TextTools({ onError }: { onError: (message: string) => void }) {
   const [text, setText] = useState("");
   const [previous, setPrevious] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
+  const [ai, setAi] = useState(false);
+  const [working, setWorking] = useState(false);
   const count = t.stats(text);
+
+  const ask = async (instruction: string) => {
+    const source = text;
+    setPrevious(source);
+    setQr(null);
+    setWorking(true);
+    try {
+      await transform(instruction, source, setText);
+    } catch (error) {
+      setText(source);
+      onError(String(error));
+    } finally {
+      setWorking(false);
+    }
+  };
 
   const replace = (next: string) => {
     setPrevious(text);
@@ -90,15 +108,31 @@ export function TextTools({ onError }: { onError: (message: string) => void }) {
           </button>
         </footer>
       </div>
-      <div className="tool-grid">
-        {TOOLS.map(([label, tool]) => (
-          <button key={label} className="card" disabled={!text} onClick={() => apply(tool)}>
-            {label}
-          </button>
-        ))}
-        <button className="card" disabled={!text} onClick={() => void showQr()}>
-          QR-код
-        </button>
+      <div className="column">
+        <div className="switch">
+          <button aria-pressed={!ai} onClick={() => setAi(false)}>Инструменты</button>
+          <button aria-pressed={ai} onClick={() => setAi(true)}>ИИ</button>
+        </div>
+        <div className="tool-grid">
+          {ai ? (
+            ACTIONS.map(([label, instruction]) => (
+              <button key={label} className="card" disabled={!text || working} onClick={() => void ask(instruction)}>
+                {label}
+              </button>
+            ))
+          ) : (
+            <>
+              {TOOLS.map(([label, tool]) => (
+                <button key={label} className="card" disabled={!text || working} onClick={() => apply(tool)}>
+                  {label}
+                </button>
+              ))}
+              <button className="card" disabled={!text} onClick={() => void showQr()}>
+                QR-код
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

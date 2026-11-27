@@ -1,0 +1,84 @@
+// Диктовка и запись экрана: что сейчас идёт и как это остановить.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { call, subscribe } from "./bridge";
+
+export type Voice = { phase: "listening" | "recognizing"; since: number; levels: number[] };
+
+type Options = { onText: (text: string) => void; onVideo: (path: string) => void; onError: (message: string) => void };
+
+export function useRecorders(options: Options) {
+  const [voice, setVoice] = useState<Voice | null>(null);
+  const [recording, setRecording] = useState<number | null>(null);
+  const latest = useRef({ options, voice, recording });
+  latest.current = { options, voice, recording };
+  const starting = useRef(false);
+
+  const run = useCallback(async (task: () => Promise<void>) => {
+    if (starting.current) return;
+    starting.current = true;
+    try {
+      await task();
+    } catch (error) {
+      setVoice(null);
+      latest.current.options.onError(String(error));
+    } finally {
+      starting.current = false;
+    }
+  }, []);
+
+  const toggleVoice = useCallback(
+    () =>
+      run(async () => {
+        const current = latest.current.voice;
+        if (!current) {
+          const config = await call("ai_config");
+          if (!config.baseUrl || !config.speechModel) throw "Для диктовки настройте ИИ с моделью распознавания";
+          await call("voice_start");
+          setVoice({ phase: "listening", since: Date.now(), levels: [] });
+        } else if (current.phase === "listening") {
+          setVoice({ ...current, phase: "recognizing" });
+          // Распознавание может длиться долго: новые нажатия не должны ждать его.
+          void call("voice_stop").then(
+            (text) => {
+              setVoice(null);
+              latest.current.options.onText(text);
+            },
+            (error) => {
+              setVoice(null);
+              latest.current.options.onError(String(error));
+            },
+          );
+        }
+      }),
+    [run],
+  );
+
+  const cancelVoice = useCallback(() => {
+    void call("voice_cancel");
+    setVoice(null);
+  }, []);
+
+  const toggleRecording = useCallback(
+    () =>
+      run(async () => {
+        if (latest.current.recording === null) {
+          await call("record_start");
+          setRecording(Date.now());
+        } else {
+          setRecording(null);
+          latest.current.options.onVideo(await call("record_stop"));
+        }
+      }),
+    [run],
+  );
+
+  useEffect(
+    () =>
+      subscribe<number>("voice-level", (level) =>
+        setVoice((v) => v && { ...v, levels: [...v.levels.slice(-15), level] }),
+      ),
+    [],
+  );
+
+  return { voice, recording, toggleVoice, cancelVoice, toggleRecording };
+}
