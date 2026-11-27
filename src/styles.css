@@ -1,0 +1,170 @@
+:root {
+  --accent: #8ea2ff;
+  --text: #f4f4f5;
+  --dim: #8a8a90;
+  --card: #1c1c1e;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  user-select: none;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  overflow: hidden;
+  background: transparent;
+}
+
+.shape {
+  position: fixed;
+  inset: 0 auto auto 0;
+  fill: #000;
+  pointer-events: none;
+}
+
+.body {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  overflow: hidden;
+}
+
+.pill {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 38px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 0.15s 0.08s;
+}
+
+.battery {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Панель всегда свёрстана в полный размер, а остров лишь открывает её. */
+.panel {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 680px;
+  height: 420px;
+  padding: 14px 18px 20px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.is-open .pill {
+  opacity: 0;
+  transition: opacity 0.08s;
+}
+
+.is-open .panel {
+  opacity: 1;
+  transition: opacity 0.22s 0.08s;
+}
+
+.bar,
+.tabs,
+.tools {
+  display: flex;
+  align-items: center;
+}
+
+.bar {
+  justify-content: space-between;
+}
+
+.tabs,
+.tools {
+  gap: 4px;
+}
+
+button {
+  font: inherit;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tab,
+.tool {
+  height: 34px;
+  min-width: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 17px;
+}
+
+.tab.is-active {
+  padding: 0 15px;
+  color: var(--text);
+  background: var(--card);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tool.is-on {
+  color: var(--text);
+  background: var(--card);
+}
+
+.page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 18px;
+  background: #101011;
+  color: var(--dim);
+}
+
+.page h1 {
+  font-size: 18px;
+  color: var(--text);
+}
+
+.page p {
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill,
+  .panel {
+    transition: none !important;
+  }
+}

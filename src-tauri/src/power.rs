@@ -1,0 +1,34 @@
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub struct Battery {
+    percent: u8,
+    charging: bool,
+}
+
+/// `None` на компьютерах без батареи.
+#[tauri::command]
+pub fn battery() -> Option<Battery> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+
+        // SAFETY: структура из простых чисел, функция только заполняет её.
+        let mut status: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+        if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+            return None;
+        }
+        // 128 — батареи нет, 255 — состояние неизвестно.
+        if status.BatteryFlag & 128 != 0 || status.BatteryLifePercent > 100 {
+            return None;
+        }
+        Some(Battery {
+            percent: status.BatteryLifePercent,
+            charging: status.ACLineStatus == 1,
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
