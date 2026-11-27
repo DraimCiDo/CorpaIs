@@ -23,6 +23,8 @@ const answers: Record<string, unknown> = {
     hotkeys: { toggle: "ctrl+alt+i", command: "alt+space" },
   },
   settings_save: [],
+  front_window: { process: "", desktop: true, fullscreen: false, covering: false },
+  open_programs: ["code.exe", "chrome.exe"],
   monitors: ["1 · 2560×1440"],
   phone_status: null,
   update_check: { current: "0.7.0", available: null },

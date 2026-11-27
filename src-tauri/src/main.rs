@@ -53,6 +53,9 @@ fn main() {
     if agents::handle_hook_call() {
         return;
     }
+    if !settings::gpu_wanted() {
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
+    }
     tauri::Builder::default()
         // Второй запуск не создаёт второй остров.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -131,7 +134,9 @@ fn main() {
             record::record_start,
             record::record_stop,
             ocr::ocr,
-            island::set_peek,
+            island::front_window,
+            island::set_window_visible,
+            island::open_programs,
             settings::settings_get,
             settings::settings_save,
             settings::hotkeys_pause,
@@ -175,7 +180,7 @@ fn main() {
                 eprintln!("не удалось занять {keys}");
             }
             window.show()?;
-            island::watch_fullscreen(window.clone());
+            island::watch_front(window.clone());
             island::watch_cursor(window);
             let toggle = MenuItem::with_id(app, "toggle", "Открыть или закрыть", true, None::<&str>)?;
             let preferences = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
@@ -202,6 +207,14 @@ fn main() {
             tray.build(app)?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("не удалось запустить CorpaIs");
+        .build(tauri::generate_context!())
+        .expect("не удалось запустить CorpaIs")
+        .run(|app, event| {
+            // Зарезервированная полоса не должна остаться после выхода.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(window) = app.get_webview_window("island") {
+                    island::reserve(&window, None);
+                }
+            }
+        });
 }

@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { mock } from "./mock";
 import type { Settings } from "./settings";
+import type { Front } from "./behavior";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -91,7 +92,9 @@ type Commands = {
   hotkeys_pause: [{ paused: boolean }, void];
   monitors: [undefined, string[]];
   quit: [undefined, void];
-  set_peek: [{ on: boolean }, void];
+  front_window: [undefined, Front];
+  set_window_visible: [{ on: boolean }, void];
+  open_programs: [undefined, string[]];
   agent_connected: [undefined, boolean];
   agent_connect: [{ on: boolean }, void];
   phone_start: [undefined, string];

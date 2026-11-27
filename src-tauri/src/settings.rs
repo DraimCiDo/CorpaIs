@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -12,7 +11,7 @@ use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
 use winreg::RegKey;
 
 use crate::data::DataDir;
-use crate::island::{self, Shell};
+use crate::island;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = "CorpaIs";
@@ -57,6 +56,28 @@ pub struct Settings {
     pub character: String,
     /// «off», «on» или «winter».
     pub holiday: String,
+    /// «notch» (вырез от края) или «capsule».
+    pub shape: String,
+    /// Свой цвет острова «#rrggbb»; пусто — цвет темы.
+    pub island_color: String,
+    pub through_opacity: u32,
+    pub open_delay: u32,
+    pub close_delay: u32,
+    pub show_clock: bool,
+    pub show_battery: bool,
+    /// «auto», «24» или «12».
+    pub time_format: String,
+    pub keep_on_desktop: bool,
+    pub keep_on_music: bool,
+    pub only_when_covering: bool,
+    /// Что делать с программами из списка: «hide» или «keep».
+    pub app_mode: String,
+    pub apps: Vec<String>,
+    pub reveal_over_fullscreen: bool,
+    pub yield_hotkeys: bool,
+    pub reserve_space: bool,
+    pub under_taskbar: bool,
+    pub gpu: bool,
     pub pill_temperature: bool,
     pub rain_warning: bool,
     pub auto_update: bool,
@@ -82,6 +103,24 @@ impl Default for Settings {
             seconds: false,
             character: "none".into(),
             holiday: "off".into(),
+            shape: "notch".into(),
+            island_color: String::new(),
+            through_opacity: 45,
+            open_delay: 150,
+            close_delay: 350,
+            show_clock: true,
+            show_battery: true,
+            time_format: "auto".into(),
+            keep_on_desktop: true,
+            keep_on_music: false,
+            only_when_covering: false,
+            app_mode: "hide".into(),
+            apps: Vec::new(),
+            reveal_over_fullscreen: false,
+            yield_hotkeys: false,
+            reserve_space: false,
+            under_taskbar: true,
+            gpu: true,
             pill_temperature: true,
             rain_warning: true,
             auto_update: true,
@@ -98,8 +137,18 @@ impl Settings {
     /// Чинит значения из файла: чужие правки не должны ломать окно.
     fn sanitize(mut self) -> Self {
         self.scale = self.scale.clamp(80, 200);
-        self.opacity_closed = self.opacity_closed.clamp(30, 100);
-        self.opacity_open = self.opacity_open.clamp(50, 100);
+        self.opacity_closed = self.opacity_closed.clamp(20, 100);
+        self.opacity_open = self.opacity_open.clamp(20, 100);
+        self.through_opacity = self.through_opacity.clamp(20, 100);
+        self.open_delay = self.open_delay.min(600);
+        self.close_delay = self.close_delay.clamp(100, 1500);
+        self.apps = self
+            .apps
+            .iter()
+            .map(|name| name.trim().to_lowercase())
+            .filter(|name| !name.is_empty())
+            .take(100)
+            .collect();
         self.offset = if self.offset.is_finite() {
             self.offset.clamp(-50.0, 50.0)
         } else {
@@ -167,24 +216,68 @@ fn register_hotkeys(
     failed
 }
 
+fn place(window: &tauri::WebviewWindow, settings: &Settings) -> Result<(), String> {
+    let zoom = f64::from(settings.scale) / 100.0;
+    // Сначала старая полоса убирается, иначе она сдвинет сам остров.
+    island::reserve(window, None);
+    island::place(
+        window,
+        settings.monitor,
+        settings.offset,
+        zoom,
+        !settings.under_taskbar || settings.reserve_space,
+    )
+    .map_err(|e| e.to_string())?;
+    if settings.reserve_space {
+        let height = (38.0 * zoom * window.scale_factor().map_err(|e| e.to_string())?).round();
+        island::reserve(window, Some(height as i32));
+    }
+    Ok(())
+}
+
+fn current(app: &AppHandle) -> Option<Settings> {
+    Some(app.state::<Current>().0.lock().ok()?.clone())
+}
+
+/// Заново ставит окно: после смены набора мониторов.
+pub fn replace(app: &AppHandle) {
+    if let (Some(window), Some(settings)) = (app.get_webview_window("island"), current(app)) {
+        let _ = place(&window, &settings);
+    }
+}
+
+pub fn yields_hotkeys(app: &AppHandle) -> bool {
+    current(app).is_some_and(|s| s.yield_hotkeys)
+}
+
+/// Отдаёт клавиши программе на весь экран и забирает их обратно.
+pub fn set_hotkeys_active(app: &AppHandle, active: bool) {
+    if !active {
+        let _ = app.global_shortcut().unregister_all();
+    } else if let Some(settings) = current(app) {
+        register_hotkeys(app, &settings.hotkeys, crate::run_hotkey);
+    }
+}
+
+/// Читается до запуска окон: от этого зависит, как их создавать.
+pub fn gpu_wanted() -> bool {
+    let dir = match std::env::var_os("CORPAIS_DATA_DIR") {
+        Some(dir) => Some(std::path::PathBuf::from(dir)),
+        None => std::env::var_os("APPDATA")
+            .map(|d| std::path::PathBuf::from(d).join("dev.corpais.island")),
+    };
+    dir.is_none_or(|dir| load(&DataDir(dir)).gpu)
+}
+
 /// Применяет настройки к окну и клавишам.
 pub fn apply(app: &AppHandle, settings: &Settings) -> Result<Vec<String>, String> {
     let window = app
         .get_webview_window("island")
         .ok_or("окно острова не создано")?;
-    island::place(
-        &window,
-        settings.monitor,
-        settings.offset,
-        f64::from(settings.scale) / 100.0,
-    )
-    .map_err(|e| e.to_string())?;
+    place(&window, settings)?;
     window
         .set_content_protected(!settings.show_in_capture)
         .map_err(|e| e.to_string())?;
-    app.state::<Shell>()
-        .hide_fullscreen
-        .store(settings.hide_fullscreen, Ordering::Relaxed);
     Ok(register_hotkeys(app, &settings.hotkeys, crate::run_hotkey))
 }
 

@@ -2406,3 +2406,61 @@ kbd {
     animation: none !important;
   }
 }
+
+/* Цвет острова и список программ */
+
+.row.is-wide {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatches button,
+.swatches input {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #ffffff22;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatches input {
+  overflow: hidden;
+  background: conic-gradient(#f66, #fd6, #6d8, #6bf, #b7f, #f66);
+}
+
+.swatches input::-webkit-color-swatch-wrapper,
+.swatches input::-webkit-color-swatch {
+  opacity: 0;
+}
+
+.swatches button[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.swatches .by-theme {
+  background: linear-gradient(135deg, #000 50%, #fff 50%);
+}
+
+.programs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.programs textarea {
+  width: 100%;
+  height: 64px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #111113;
+  resize: vertical;
+}

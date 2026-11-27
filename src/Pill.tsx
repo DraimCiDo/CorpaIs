@@ -1,34 +1,32 @@
 import { ReactNode, useEffect, useState } from "react";
 import { BatteryCharging, BatteryMedium, Bot, Download, Inbox, MicOff } from "lucide-react";
-import { Battery, Indicators, call } from "./bridge";
+import { Battery, Indicators, Track, call } from "./bridge";
 import { bytes } from "./format";
 import { AgentEvent, Downloading } from "./live";
 import { countdown, timeLeft } from "./schedule";
 import { useStore } from "./store";
 import { scheduleStore, shelfStore } from "./stores";
 import { usePoll } from "./usePoll";
-import { useTrack } from "./useTrack";
+import { formatClock } from "./behavior";
+import type { Settings } from "./settings";
 import { Forecast, temperature } from "./weather";
 import { WeatherIcon } from "./WeatherIcon";
 
-const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
-const precise = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 type Props = {
-  active: boolean;
+  settings: Settings;
+  track: Track | null;
   indicators: Indicators | null;
   download: Downloading | null;
   weather: Forecast | null;
-  seconds: boolean;
   character: ReactNode;
   agent: AgentEvent | null;
 };
 
 /** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
-export function Pill({ active, indicators, download, weather, seconds, character, agent }: Props) {
+export function Pill({ settings, track, indicators, download, weather, character, agent }: Props) {
   const [now, setNow] = useState(() => new Date());
   const [battery, setBattery] = useState<Battery | null>(null);
-  const { track } = useTrack(2000, active);
   const { timer } = useStore(scheduleStore);
   const files = useStore(shelfStore).length;
 
@@ -68,14 +66,14 @@ export function Pill({ active, indicators, download, weather, seconds, character
           <span className="dim">{bytes(download.speed)}/с</span>
         </span>
       )}
-      <span>{(seconds ? precise : time).format(now)}</span>
+      {settings.showClock && <span>{formatClock(now, settings.timeFormat, settings.seconds)}</span>}
       {weather && (
         <span className="pill-weather">
           <WeatherIcon code={weather.now.code} day={weather.now.day} size={16} />
           {temperature(weather.now.temperature)}
         </span>
       )}
-      {battery && (
+      {settings.showBattery && battery && (
         <span className="battery">
           <Icon size={18} />
           {battery.percent}%

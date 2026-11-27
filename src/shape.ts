@@ -5,6 +5,8 @@ export type Shape = {
   width: number;
   height: number;
   radius: number;
+  /** «capsule»: не вырез от края, а отдельная пилюля под ним. */
+  capsule?: boolean;
   /** x курсора и сила притяжения края (в пикселях). */
   pullX: number;
   pull: number;
@@ -13,9 +15,23 @@ export type Shape = {
 const EAR = 14;
 const STEP = 6;
 
-export function islandPath({ center, width, height, radius, pullX, pull }: Shape): string {
+/** Отступ капсулы от края экрана. */
+export const CAPSULE_GAP = 6;
+
+export function islandPath({ center, width, height, radius, pullX, pull, capsule }: Shape): string {
   const left = center - width / 2;
   const right = center + width / 2;
+  if (capsule) {
+    const r = Math.min(radius, height / 2, width / 2);
+    const top = CAPSULE_GAP;
+    const bottom = top + height;
+    return (
+      `M ${left + r} ${top} L ${right - r} ${top} Q ${right} ${top} ${right} ${top + r}` +
+      ` L ${right} ${bottom - r} Q ${right} ${bottom} ${right - r} ${bottom}` +
+      ` L ${left + r} ${bottom} Q ${left} ${bottom} ${left} ${bottom - r}` +
+      ` L ${left} ${top + r} Q ${left} ${top} ${left + r} ${top} Z`
+    );
+  }
   const r = Math.min(radius, height - EAR, width / 2);
   const from = left + r;
   const to = right - r;

@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { AiConfig, UpdateStatus, call } from "./bridge";
+import { ISLAND_COLORS } from "./behavior";
 import { CHARACTERS, Character, Mood } from "./Character";
 import { Preview } from "./Preview";
 import { Settings, hotkeyFrom, useSettings } from "./settings";
@@ -110,23 +111,103 @@ function Slider({ label, value, min, max, unit, change, peek }: {
   );
 }
 
+function Colors({ value, change }: { value: string; change: (color: string) => void }) {
+  return (
+    <div className="swatches">
+      {ISLAND_COLORS.map(([color, name]) => (
+        <button
+          key={name}
+          type="button"
+          title={name}
+          aria-label={name}
+          aria-pressed={value === color}
+          className={color ? undefined : "by-theme"}
+          style={color ? { background: color } : undefined}
+          onClick={() => change(color)}
+        />
+      ))}
+      <input type="color" aria-label="Свой цвет" title="Свой цвет" value={value || "#222222"} onChange={(e) => change(e.target.value)} />
+    </div>
+  );
+}
+
+/** Список имён программ: по одному на строку. */
+function Programs({ apps, change }: { apps: string[]; change: (apps: string[]) => void }) {
+  const [text, setText] = useState(apps.join("\n"));
+  const [running, setRunning] = useState<string[] | null>(null);
+  useEffect(() => setText(apps.join("\n")), [apps.join("\n")]);
+  const parse = (value: string) => value.split("\n").map((l) => l.trim().toLowerCase()).filter(Boolean);
+
+  return (
+    <div className="form-box programs">
+      <textarea
+        aria-label="Список программ"
+        placeholder={"code.exe\nchrome.exe"}
+        value={text}
+        spellCheck={false}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => change([...new Set(parse(text))])}
+      />
+      <button type="button" className="plain" onClick={() => void call("open_programs").then(setRunning)}>
+        Выбрать из открытых
+      </button>
+      {running?.filter((name) => !apps.includes(name)).map((name) => (
+        <button key={name} type="button" className="plain" onClick={() => change([...apps, name])}>+ {name}</button>
+      ))}
+    </div>
+  );
+}
+
 function General({ settings, save, peek }: PageProps) {
   const [monitors, setMonitors] = useState<string[]>([]);
   useEffect(() => void call("monitors").then(setMonitors), []);
+
+  /** Ползунок прозрачности: в настройках хранится непрозрачность. */
+  const transparency = (title: string, key: "opacityClosed" | "opacityOpen" | "throughOpacity", note?: string) => (
+    <Row title={title} note={note}>
+      <Slider
+        label={title}
+        value={100 - settings[key]}
+        min={0}
+        max={80}
+        unit="%"
+        peek={key === "opacityClosed" ? (v) => peek({ opacityClosed: 100 - v }) : undefined}
+        change={(v) => save({ [key]: 100 - v })}
+      />
+    </Row>
+  );
 
   return (
     <>
       <Card title="Запуск и поведение">
         <Switch title="Запускать вместе с Windows" on={settings.autostart} change={(autostart) => save({ autostart })} />
-        <Switch title="Прятать в полноэкранных программах" note="Игры, видео на весь экран, презентации" on={settings.hideFullscreen} change={(hideFullscreen) => save({ hideFullscreen })} />
         <Switch title="Показывать на скриншотах и в записи" note="Обычно остров на них не попадает" on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
-        <Switch title="Автоскрытие" note="Свёрнутый остров уходит за край экрана и возвращается, когда задержать курсор у самого верха над ним" on={settings.autoHide} change={(autoHide) => save({ autoHide })} />
-        <Switch title="Сквозной режим" note="Свёрнутый остров пропускает клики и не раскрывается под курсором. Открывается клавишами" on={settings.through} change={(through) => save({ through })} />
+        <Switch title="Ускорение видеокартой" note="Выключите, если остров мигает или тормозит рядом с тяжёлыми программами. Действует после перезапуска" on={settings.gpu} change={(gpu) => save({ gpu })} />
+      </Card>
+
+      <Card title="Когда прятаться">
+        <Switch title="Прятать в полноэкранных программах" note="Игры, видео на весь экран, презентации" on={settings.hideFullscreen} change={(hideFullscreen) => save({ hideFullscreen })} />
+        <Switch title="Выходить над ними по курсору" note="Задержите курсор у верхнего края, и остров выйдет поверх. В играх лучше не включать" on={settings.revealOverFullscreen} change={(revealOverFullscreen) => save({ revealOverFullscreen })} />
+        <Switch title="Отдавать им горячие клавиши" note="Пока программа на весь экран, сочетания CorpaIs не перехватываются" on={settings.yieldHotkeys} change={(yieldHotkeys) => save({ yieldHotkeys })} />
+        <Switch title="Автоскрытие" note="Свёрнутый остров уходит за край и возвращается, когда задержать курсор у самого верха над ним" on={settings.autoHide} change={(autoHide) => save({ autoHide })} />
+        <Switch title="Не прятать на рабочем столе" note="Для автоскрытия: пока нет окон программ впереди" on={settings.keepOnDesktop} change={(keepOnDesktop) => save({ keepOnDesktop })} />
+        <Switch title="Не прятать, пока играет музыка" note="Для автоскрытия" on={settings.keepOnMusic} change={(keepOnMusic) => save({ keepOnMusic })} />
+        <Switch title="Прятать, только когда окно под островом" note="Окно в стороне от острова его не прячет" on={settings.onlyWhenCovering} change={(onlyWhenCovering) => save({ onlyWhenCovering })} />
+        <Row title="Выбранные программы" note="Имя процесса, по одному на строку">
+          <Choice value={settings.appMode} options={[["hide", "Прятать"], ["keep", "Оставлять"]]} change={(appMode) => save({ appMode })} />
+        </Row>
+        <Programs apps={settings.apps} change={(apps) => save({ apps })} />
       </Card>
 
       <Card title="Вид">
+        <Row title="Форма острова">
+          <Choice value={settings.shape} options={[["notch", "Вырез"], ["capsule", "Капсула"]]} change={(shape) => save({ shape })} />
+        </Row>
         <Row title="Тема острова" note="Цвета самого острова. Тема Windows переключается на вкладке «Управление»">
           <Choice value={settings.theme} options={[["dark", "Тёмная"], ["light", "Светлая"], ["system", "Как в Windows"]]} change={(theme) => save({ theme })} />
+        </Row>
+        <Row title="Цвет острова" note="Свой цвет вместо цвета темы; текст сам станет светлым или тёмным" wide>
+          <Colors value={settings.islandColor} change={(islandColor) => save({ islandColor })} />
         </Row>
         <Row title="Цвет выделения">
           <input type="color" aria-label="Цвет выделения" value={settings.accent} onChange={(e) => save({ accent: e.target.value })} />
@@ -134,13 +215,25 @@ function General({ settings, save, peek }: PageProps) {
         <Row title="Размер острова" note="На большом мониторе его можно сделать крупнее">
           <Slider label="Размер острова" value={settings.scale} min={80} max={200} unit="%" peek={(scale) => peek({ scale })} change={(scale) => save({ scale })} />
         </Row>
-        <Row title="Непрозрачность свёрнутого" note="Пилюля и её карточки">
-          <Slider label="Непрозрачность свёрнутого" value={settings.opacityClosed} min={30} max={100} unit="%" peek={(opacityClosed) => peek({ opacityClosed })} change={(opacityClosed) => save({ opacityClosed })} />
-        </Row>
-        <Row title="Непрозрачность раскрытого">
-          <Slider label="Непрозрачность раскрытого" value={settings.opacityOpen} min={50} max={100} unit="%" change={(opacityOpen) => save({ opacityOpen })} />
-        </Row>
+        {transparency("Прозрачность свёрнутого", "opacityClosed", "Пилюля и её карточки")}
+        {transparency("Прозрачность раскрытого", "opacityOpen")}
+      </Card>
+
+      <Card title="Свёрнутый остров">
+        <Switch title="Часы" on={settings.showClock} change={(showClock) => save({ showClock })} />
         <Switch title="Секунды на часах" note="21:05:09 вместо 21:05" on={settings.seconds} change={(seconds) => save({ seconds })} />
+        <Row title="Формат времени">
+          <Choice value={settings.timeFormat} options={[["auto", "Авто"], ["24", "24 часа"], ["12", "12 часов"]]} change={(timeFormat) => save({ timeFormat })} />
+        </Row>
+        <Switch title="Заряд батареи" note="На компьютере с аккумулятором" on={settings.showBattery} change={(showBattery) => save({ showBattery })} />
+        <Switch title="Сквозной режим" note="Свёрнутый остров пропускает клики и не раскрывается под курсором. Открывается клавишами" on={settings.through} change={(through) => save({ through })} />
+        {transparency("Прозрачность в сквозном режиме", "throughOpacity")}
+        <Row title="Задержка открытия" note="Сколько держать курсор на острове">
+          <Slider label="Задержка открытия" value={settings.openDelay} min={0} max={600} unit="мс" change={(openDelay) => save({ openDelay })} />
+        </Row>
+        <Row title="Задержка закрытия" note="Сколько ждать после ухода курсора">
+          <Slider label="Задержка закрытия" value={settings.closeDelay} min={100} max={1500} unit="мс" change={(closeDelay) => save({ closeDelay })} />
+        </Row>
       </Card>
 
       <Card title="Где стоит остров">
@@ -153,6 +246,8 @@ function General({ settings, save, peek }: PageProps) {
         <Row title="Положение вдоль верхнего края" note="0 — посередине, минус — левее, плюс — правее">
           <Slider label="Положение вдоль верхнего края" value={settings.offset} min={-50} max={50} unit="%" change={(offset) => save({ offset })} />
         </Row>
+        <Switch title="Под панелью задач, если она сверху" note="Иначе поверх её кнопок" on={settings.underTaskbar} change={(underTaskbar) => save({ underTaskbar })} />
+        <Switch title="Режим выреза, как на MacBook" note="Полоса высотой с пилюлю остаётся за островом: развёрнутые окна начинаются под ней" on={settings.reserveSpace} change={(reserveSpace) => save({ reserveSpace })} />
       </Card>
     </>
   );

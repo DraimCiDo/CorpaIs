@@ -1,5 +1,6 @@
 // Настройки приходят из Rust и обновляются во всех окнах сразу.
 import { useEffect, useState } from "react";
+import { isLight } from "./behavior";
 import { call, subscribe } from "./bridge";
 
 export type Settings = {
@@ -22,6 +23,24 @@ export type Settings = {
   pillTemperature: boolean;
   rainWarning: boolean;
   autoUpdate: boolean;
+  shape: "notch" | "capsule";
+  islandColor: string;
+  throughOpacity: number;
+  openDelay: number;
+  closeDelay: number;
+  showClock: boolean;
+  showBattery: boolean;
+  timeFormat: "auto" | "24" | "12";
+  keepOnDesktop: boolean;
+  keepOnMusic: boolean;
+  onlyWhenCovering: boolean;
+  appMode: "hide" | "keep";
+  apps: string[];
+  revealOverFullscreen: boolean;
+  yieldHotkeys: boolean;
+  reserveSpace: boolean;
+  underTaskbar: boolean;
+  gpu: boolean;
   hotkeys: Record<string, string>;
 };
 
@@ -45,6 +64,24 @@ export const DEFAULTS: Settings = {
   pillTemperature: true,
   rainWarning: true,
   autoUpdate: true,
+  shape: "notch",
+  islandColor: "",
+  throughOpacity: 45,
+  openDelay: 150,
+  closeDelay: 350,
+  showClock: true,
+  showBattery: true,
+  timeFormat: "auto",
+  keepOnDesktop: true,
+  keepOnMusic: false,
+  onlyWhenCovering: false,
+  appMode: "hide",
+  apps: [],
+  revealOverFullscreen: false,
+  yieldHotkeys: false,
+  reserveSpace: false,
+  underTaskbar: true,
+  gpu: true,
   hotkeys: {},
 };
 
@@ -52,13 +89,23 @@ export const holidayNow = (holiday: Settings["holiday"], date: Date) =>
   holiday === "on" || (holiday === "winter" && (date.getMonth() === 11 || date.getMonth() === 0));
 
 /** Тема и цвет для всего окна. */
-function paint({ theme, accent }: Settings, themed: boolean): () => void {
+function paint({ theme, accent, islandColor }: Settings, themed: boolean): () => void {
   const root = document.documentElement;
   const media = window.matchMedia("(prefers-color-scheme: light)");
   const apply = () => {
     // Окно настроек всегда тёмное; тему острова в нём показывает предпросмотр.
-    root.dataset.theme = !themed ? "dark" : theme === "system" ? (media.matches ? "light" : "dark") : theme;
+    const chosen = theme === "system" ? (media.matches ? "light" : "dark") : theme;
+    // Свой цвет острова сам решает, каким быть тексту.
+    root.dataset.theme = !themed ? "dark" : islandColor ? (isLight(islandColor) ? "light" : "dark") : chosen;
     root.style.setProperty("--accent", accent);
+    if (themed && islandColor) {
+      root.style.setProperty("--bg", islandColor);
+      for (const [name, part] of [["--panel", 7], ["--card", 13], ["--line", 22]] as const) {
+        root.style.setProperty(name, `color-mix(in srgb, ${islandColor}, var(--text) ${part}%)`);
+      }
+    } else {
+      for (const name of ["--bg", "--panel", "--card", "--line"]) root.style.removeProperty(name);
+    }
   };
   apply();
   media.addEventListener("change", apply);
@@ -70,10 +117,11 @@ export function useSettings(themed = true) {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
 
   useEffect(() => {
-    void call("settings_get").then(setSettings);
-    return subscribe<Settings>("settings", setSettings);
+    const apply = (saved: Settings) => setSettings({ ...DEFAULTS, ...saved });
+    void call("settings_get").then(apply);
+    return subscribe<Settings>("settings", apply);
   }, []);
-  useEffect(() => paint(settings, themed), [settings.theme, settings.accent, themed]);
+  useEffect(() => paint(settings, themed), [settings.theme, settings.accent, settings.islandColor, themed]);
 
   /** Сохраняет изменение; возвращает сочетания, которые занять не удалось. */
   const save = (change: Partial<Settings>) => {
