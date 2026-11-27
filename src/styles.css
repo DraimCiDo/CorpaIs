@@ -2962,3 +2962,16 @@ select option {
   width: auto;
   aspect-ratio: 1;
 }
+
+.pill-chip.is-live {
+  color: #fff;
+  background: #c4302b;
+  font-weight: 700;
+}
+
+.settings input.port {
+  width: 90px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #111113;
+}

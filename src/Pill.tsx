@@ -8,6 +8,7 @@ import { useStore } from "./store";
 import { scheduleStore, shelfStore } from "./stores";
 import { usePoll } from "./usePoll";
 import { formatClock } from "./behavior";
+import type { ObsState } from "./obs";
 import { MusicPill } from "./MusicPill";
 import type { Settings } from "./settings";
 import { Forecast, temperature } from "./weather";
@@ -23,12 +24,13 @@ type Props = {
   character: ReactNode;
   agent: AgentEvent | null;
   devices: DeviceBattery[];
+  obs: ObsState;
   /** `null` на компьютерах без аккумулятора. */
   battery: Battery | null;
 };
 
 /** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
-export function Pill({ settings, track, indicators, download, weather, character, agent, devices, battery }: Props) {
+export function Pill({ settings, track, indicators, download, weather, character, agent, devices, battery, obs }: Props) {
   const [now, setNow] = useState(() => new Date());
   const { timer } = useStore(scheduleStore);
   const files = useStore(shelfStore).length;
@@ -84,6 +86,8 @@ export function Pill({ settings, track, indicators, download, weather, character
           </span>
         );
       })}
+      {obs.recording && <span className="pill-chip is-live">REC</span>}
+      {obs.streaming && <span className="pill-chip is-live">LIVE</span>}
       {settings.layoutPill && indicators?.layout && <span className="pill-chip">{indicators.layout}</span>}
       {settings.desktopPill && indicators?.desktop && <span className="pill-chip" title="Виртуальный стол">{indicators.desktop}</span>}
       {settings.evVpn && indicators?.vpn && <span className="pill-chip" title={indicators.vpn}>VPN</span>}

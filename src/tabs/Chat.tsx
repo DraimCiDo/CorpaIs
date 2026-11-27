@@ -3,14 +3,15 @@ import Markdown from "react-markdown";
 import { ArrowUp, Copy, Paperclip, RotateCcw, Settings2, Square, SquarePen, X } from "lucide-react";
 import { chatStore, clearChat, retry, send, stop, useBusy } from "../ai";
 import { call } from "../bridge";
+import { readDocument } from "../documents";
 import { useStore } from "../store";
 import { typingProps } from "../typing";
 import { AiSettings } from "./AiSettings";
 
 const SITES = [
-  ["Gemini", "https://gemini.google.com/"],
-  ["DeepSeek", "https://chat.deepseek.com/"],
-  ["ChatGPT", "https://chatgpt.com/"],
+  ["Gemini", "gemini"],
+  ["DeepSeek", "deepseek"],
+  ["ChatGPT", "chatgpt"],
 ] as const;
 
 const open = (target: string) => void call("open_target", { target, admin: false });
@@ -46,12 +47,10 @@ export function Chat({ onError }: { onError: (message: string) => void }) {
   const attach = (file: File | null | undefined) => {
     if (!file) return;
     if (file.type.startsWith("image/")) return void shrink(file).then(setImage, () => onError("Не удалось прочитать картинку"));
-    if (file.size > 200_000) return onError("Файл больше 200 КБ");
-    void file.text().then((text) => {
-      // Нулевые байты — признак двоичного файла.
-      if (text.includes("\u0000")) return onError("Можно приложить картинку или текстовый файл");
-      setDocument({ name: file.name, text });
-    });
+    void readDocument(file).then(
+      (text) => setDocument({ name: file.name, text }),
+      (error) => onError(error instanceof Error ? error.message : String(error)),
+    );
   };
 
   const submit = (e: FormEvent) => {
@@ -79,8 +78,8 @@ export function Chat({ onError }: { onError: (message: string) => void }) {
   return (
     <div className="column chat">
       <nav className="chat-top">
-        {SITES.map(([name, url]) => (
-          <button key={name} title="Открыть сайт в браузере" onClick={() => open(url)}>{name} ↗</button>
+        {SITES.map(([name, site]) => (
+          <button key={name} title="Открыть сайт в своём окне" onClick={() => call("open_ai_site", { site }).catch((e) => onError(String(e)))}>{name} ↗</button>
         ))}
         <span className="spacer" />
         <button title="Новый разговор" disabled={busy || !messages.length} onClick={clearChat}><SquarePen size={15} /></button>
@@ -134,8 +133,8 @@ export function Chat({ onError }: { onError: (message: string) => void }) {
         </div>
       )}
       <form className="composer" onSubmit={submit}>
-        <button type="button" title="Приложить картинку или текстовый файл" onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
-        <input ref={picker} type="file" accept="image/*,text/*,.md,.json,.csv,.log,.ts,.js,.py,.rs,.toml,.yml,.xml" hidden onChange={(e) => attach(e.target.files?.[0])} />
+        <button type="button" title="Приложить картинку или документ" onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
+        <input ref={picker} type="file" accept="image/*,text/*,.pdf,.docx,.xlsx,.pptx,.md,.json,.csv,.log,.ts,.js,.py,.rs,.toml,.yml,.xml" hidden onChange={(e) => attach(e.target.files?.[0])} />
         <input {...typingProps} value={text} placeholder="Сообщение для ИИ…" onChange={(e) => setText(e.target.value)} onPaste={paste} />
         {busy ? (
           <button type="button" className="send" aria-label="Остановить" onClick={stop}><Square size={13} /></button>

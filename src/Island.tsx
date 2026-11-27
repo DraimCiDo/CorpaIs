@@ -25,6 +25,7 @@ import { holidayNow, useSettings } from "./settings";
 import { useLive } from "./live";
 import { Front, NOTHING_IN_FRONT, canReveal, hideReason } from "./behavior";
 import { useTrack } from "./useTrack";
+import { useObs } from "./obs";
 import { MUSIC_WIDTH } from "./MusicPill";
 import { RecordStrip } from "./RecordStrip";
 import { Chat } from "./tabs/Chat";
@@ -103,6 +104,7 @@ export function Island() {
 
   const { settings, save } = useSettings();
   const live = useLive(setError, settings);
+  const obs = useObs(settings.obs, settings.obsPort, settings.obsPassword);
   const latestSettings = useRef({ settings, save });
   latestSettings.current = { settings, save };
   const [revealed, setRevealed] = useState(false);
@@ -153,7 +155,7 @@ export function Island() {
   const closedWidth = Math.min(
     SIZES.open.width,
     SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? (settings.downloadStyle === "icon" ? 30 : 230) : 0) + settings.loadPill.length * 56 +
-      (settings.layoutPill ? 30 : 0) + (settings.desktopPill && live.indicators?.desktop ? 40 : 0) + (settings.evVpn && live.indicators?.vpn ? 46 : 0) +
+      (obs.recording ? 44 : 0) + (obs.streaming ? 44 : 0) + (settings.layoutPill ? 30 : 0) + (settings.desktopPill && live.indicators?.desktop ? 40 : 0) + (settings.evVpn && live.indicators?.vpn ? 46 : 0) +
       Math.min(3, settings.batteryMode === "off" ? 0 : live.devices.filter((d) => settings.batteryMode === "always" || d.level <= settings.btThreshold).length) * 54 + (forecast && settings.pillTemperature ? 60 : 0) + (body ? (settings.characterLarge ? 56 : 40) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
       (settings.showClock ? 0 : 50) - (settings.showBattery && battery ? 0 : 62) + musicWidth,
   );
@@ -535,6 +537,7 @@ export function Island() {
           battery={battery}
           agent={live.agent}
           devices={live.devices}
+          obs={obs}
           character={
             <Character
               kind={character}

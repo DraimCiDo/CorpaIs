@@ -752,6 +752,16 @@ function Events({ settings, save }: PageProps) {
         {toggle("Виртуальный стол в пилюле", "desktopPill", "Пока столов больше одного")}
       </Card>
 
+      <Card title="OBS">
+        <Switch title="Запись и трансляция OBS" note="Пока идёт, в пилюле горит REC или LIVE. Включите в OBS: Сервис → Настройки сервера WebSocket" on={settings.obs} change={(obs) => save({ obs })} />
+        <Row title="Порт">
+          <input className="port" type="number" aria-label="Порт OBS" min={1} max={65535} defaultValue={settings.obsPort} onBlur={(e) => save({ obsPort: Math.max(1, Math.min(65535, Number(e.target.value) || 4455)) })} />
+        </Row>
+        <Row title="Пароль сервера" note="Хранится в настройках на этом компьютере" wide>
+          <input className="path" type="password" aria-label="Пароль OBS" autoComplete="off" defaultValue={settings.obsPassword} onBlur={(e) => save({ obsPassword: e.target.value })} />
+        </Row>
+      </Card>
+
       <Card title="Сеть и агенты">
         {toggle("VPN", "evVpn", "Значок в острове и карточка о подключении")}
         {toggle("Узнавать страну и IP", "vpnGeo", "Запрос к ipwho.is при подключении VPN")}

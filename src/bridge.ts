@@ -105,6 +105,7 @@ type Commands = {
   hotkeys_pause: [{ paused: boolean }, void];
   monitors: [undefined, string[]];
   quit: [undefined, void];
+  open_ai_site: [{ site: "gemini" | "deepseek" | "chatgpt" }, void];
   snow_set: [{ on: boolean }, void];
   system_24h: [undefined, boolean];
   front_window: [undefined, Front];

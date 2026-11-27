@@ -1,6 +1,6 @@
 // Окно поверх замороженного кадра: выделение с разметкой, пипетка и чтение QR.
 import { PointerEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, Droplets, Highlighter, Square, Type, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Check, Droplets, Highlighter, Pencil, Square, Type, Undo2, X } from "lucide-react";
 import jsQR from "jsqr";
 import { CaptureMode, call, recognizeText, saveCapture } from "./bridge";
 import { hex } from "./format";
@@ -8,11 +8,12 @@ import "./capture.css";
 
 type Point = { x: number; y: number };
 type Box = { x: number; y: number; width: number; height: number };
-type Tool = "arrow" | "box" | "marker" | "text" | "blur";
-type Shape = { tool: Tool; from: Point; to: Point; color: string; text?: string };
+type Tool = "arrow" | "pencil" | "box" | "marker" | "text" | "blur";
+type Shape = { tool: Tool; from: Point; to: Point; color: string; text?: string; points?: Point[] };
 
 const TOOLS = [
   ["arrow", "Стрелка", ArrowUpRight],
+  ["pencil", "Карандаш", Pencil],
   ["box", "Рамка", Square],
   ["marker", "Маркер", Highlighter],
   ["text", "Текст", Type],
@@ -35,7 +36,12 @@ function draw(ctx: CanvasRenderingContext2D, image: CanvasImageSource, shape: Sh
   ctx.lineWidth = 3 * scale;
   ctx.lineCap = ctx.lineJoin = "round";
 
-  if (tool === "box") {
+  if (tool === "pencil") {
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    for (const p of shape.points ?? [to]) ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  } else if (tool === "box") {
     ctx.strokeRect(area.x, area.y, area.width, area.height);
   } else if (tool === "marker") {
     ctx.globalAlpha = 0.4;
@@ -209,7 +215,7 @@ export function Capture() {
       return;
     }
     if (!start.current) return;
-    if (draft) setDraft({ ...draft, to: point });
+    if (draft) setDraft({ ...draft, to: point, points: draft.tool === "pencil" ? [...(draft.points ?? []), point] : undefined });
     else setSelection(box(start.current, point));
   };
 
@@ -220,7 +226,8 @@ export function Capture() {
     if (draft) {
       // Конец берётся из точки отпускания; щелчок без движения фигуры не даёт.
       const to = at(e);
-      if (Math.hypot(to.x - from.x, to.y - from.y) >= 5) setShapes((s) => [...s, { ...draft, to }]);
+      // Карандашный росчерк может вернуться в начало: ему важна длина пути.
+      if ((draft.points?.length ?? 0) > 2 || Math.hypot(to.x - from.x, to.y - from.y) >= 5) setShapes((s) => [...s, { ...draft, to }]);
       setDraft(null);
       return;
     }

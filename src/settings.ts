@@ -40,6 +40,9 @@ export type Settings = {
   evCaps: boolean;
   batteryMode: "off" | "low" | "always";
   hiddenDevices: string[];
+  obs: boolean;
+  obsPort: number;
+  obsPassword: string;
   btThreshold: number;
   loadPill: string[];
   layoutPill: boolean;
@@ -137,6 +140,9 @@ export const DEFAULTS: Settings = {
   evCaps: true,
   batteryMode: "always",
   hiddenDevices: [],
+  obs: false,
+  obsPort: 4455,
+  obsPassword: "",
   btThreshold: 20,
   loadPill: [],
   layoutPill: false,

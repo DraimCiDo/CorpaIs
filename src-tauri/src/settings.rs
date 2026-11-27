@@ -89,6 +89,9 @@ pub struct Settings {
     /// «off», «low» или «always».
     pub battery_mode: String,
     pub hidden_devices: Vec<String>,
+    pub obs: bool,
+    pub obs_port: u16,
+    pub obs_password: String,
     pub bt_threshold: u32,
     pub load_pill: Vec<String>,
     pub layout_pill: bool,
@@ -196,6 +199,9 @@ impl Default for Settings {
             ev_caps: true,
             battery_mode: "always".into(),
             hidden_devices: Vec::new(),
+            obs: false,
+            obs_port: 4455,
+            obs_password: String::new(),
             bt_threshold: 20,
             load_pill: Vec::new(),
             layout_pill: false,
@@ -552,6 +558,28 @@ pub fn system_24h() -> bool {
 #[tauri::command(async)]
 pub fn snow_set(on: bool, app: AppHandle) {
     screen_snow(&app, on);
+}
+
+/// Сайт ИИ в отдельном окне. Окно не входит в capabilities, поэтому
+/// команды CorpaIs ему недоступны.
+#[tauri::command(async)]
+pub fn open_ai_site(site: String, app: AppHandle) -> Result<(), String> {
+    let (label, title, address) = match site.as_str() {
+        "gemini" => ("site-gemini", "Gemini", "https://gemini.google.com/"),
+        "deepseek" => ("site-deepseek", "DeepSeek", "https://chat.deepseek.com/"),
+        "chatgpt" => ("site-chatgpt", "ChatGPT", "https://chatgpt.com/"),
+        _ => return Err("Неизвестный сайт".into()),
+    };
+    if let Some(window) = app.get_webview_window(label) {
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let url = address.parse().map_err(|_| "Неверный адрес".to_string())?;
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
+        .title(title)
+        .inner_size(520.0, 760.0)
+        .build()
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
