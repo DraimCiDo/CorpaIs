@@ -12,6 +12,11 @@ const answers: Record<string, unknown> = {
   media: { key: "demo", title: "Название трека", artist: "Исполнитель", playing: true, position: 85, duration: 215, art: null },
   volume: { level: 62, muted: false, device: "Динамики" },
   shortcuts: ["Проводник", "Блокнот", "PowerShell"].map((name) => ({ name, target: name, icon: null })),
+  switches: { wifi: true, bluetooth: true, network: "Домашняя сеть", dark: true },
+  bluetooth_devices: [{ name: "Наушники", connected: true, battery: 80 }],
+  brightness: [{ name: "Монитор", level: 40 }],
+  load_meter: { cpu: 39, memory: 61, gpu: 12, down: 2_300_000, up: 165_000 },
+  indicators: { mic: false, camera: false, muted: false, layout: "RU", caps: false },
 };
 
 const stored: Record<string, string> = {

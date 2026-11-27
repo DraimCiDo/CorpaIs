@@ -636,7 +636,9 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "windows 0.62.2",
+ "windows-collections",
  "windows-sys 0.61.2",
+ "winreg",
 ]
 
 [[package]]

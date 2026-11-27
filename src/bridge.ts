@@ -32,6 +32,12 @@ export type Volume = { level: number; muted: boolean; device: string };
 export type Shortcut = { name: string; target: string; icon: string | null };
 export type FileInfo = { path: string; name: string; exists: boolean; size: number; icon: string | null };
 export type Found = { name: string; target: string };
+export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
+export type Device = { name: string; connected: boolean; battery: number | null };
+export type Screen = { name: string; level: number };
+export type Load = { cpu: number; memory: number; gpu: number | null; down: number; up: number };
+export type Indicators = { mic: boolean; camera: boolean; muted: boolean; layout: string; caps: boolean };
+export type CaptureMode = "shot" | "color" | "qr" | "edit";
 
 type Commands = {
   set_hit_area: [{ area: Rect }, void];
@@ -46,6 +52,21 @@ type Commands = {
   run_console: [{ line: string }, void];
   power_action: [{ action: "shutdown" | "restart" | "cancel" | "lock"; seconds: number }, void];
   beep: [undefined, void];
+  switches: [undefined, Switches];
+  set_radio: [{ kind: "wifi" | "bluetooth"; on: boolean }, void];
+  set_dark: [{ on: boolean }, void];
+  bluetooth_devices: [undefined, Device[]];
+  brightness: [undefined, Screen[]];
+  set_brightness: [{ index: number | null; level: number }, void];
+  load_meter: [undefined, Load];
+  sleep_computer: [undefined, void];
+  indicators: [undefined, Indicators];
+  toggle_mic: [undefined, boolean];
+  capture_start: [{ mode: "shot" | "screen" | "color" | "qr" }, void];
+  capture_edit: [{ path: string }, void];
+  capture_mode: [undefined, CaptureMode];
+  capture_frame: [undefined, ArrayBuffer];
+  capture_close: [{ result: [string, string] | null }, void];
   battery: [undefined, Battery | null];
   clips: [{ query: string }, Clip[]];
   clip_use: [{ id: number; paste: boolean }, void];
@@ -64,7 +85,6 @@ type Commands = {
   shortcut_pick: [undefined, void];
   shortcut_link: [{ link: string }, void];
   shortcut_remove: [{ index: number }, void];
-  snip_area: [undefined, void];
 };
 
 export function call<K extends keyof Commands>(
@@ -75,7 +95,11 @@ export function call<K extends keyof Commands>(
   return (inTauri ? invoke(command, payload) : mock(command, payload)) as Promise<Commands[K][1]>;
 }
 
-function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
+/** Снимок уходит телом запроса, без превращения в JSON. */
+export const saveCapture = (png: Uint8Array): Promise<void> =>
+  inTauri ? invoke("capture_save", png) : Promise.resolve();
+
+export function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
   if (!inTauri) return () => {};
   const unlisten = listen<T>(name, (event) => handler(event.payload));
   return () => void unlisten.then((stop) => stop());

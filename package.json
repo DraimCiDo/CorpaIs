@@ -1,7 +1,7 @@
 {
   "name": "corpais",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,7 @@
     "@tiptap/pm": "^3.35.0",
     "@tiptap/react": "^3.35.0",
     "@tiptap/starter-kit": "^3.35.0",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.82.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

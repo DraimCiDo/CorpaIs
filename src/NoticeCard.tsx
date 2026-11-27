@@ -1,0 +1,87 @@
+import {
+  BatteryLow,
+  Copy,
+  Download,
+  FolderOpen,
+  Keyboard,
+  LucideIcon,
+  Mic,
+  PencilLine,
+  Pipette,
+  QrCode,
+  X,
+} from "lucide-react";
+import { call } from "./bridge";
+import { Notice, colorHistory } from "./live";
+
+const ICONS: Record<Notice["kind"], LucideIcon> = {
+  screenshot: PencilLine,
+  color: Pipette,
+  qr: QrCode,
+  downloaded: Download,
+  battery: BatteryLow,
+  layout: Keyboard,
+  mic: Mic,
+};
+
+type Props = { notice: Notice; dismiss: () => void; onError: (message: string) => void };
+
+export function NoticeCard({ notice, dismiss, onError }: Props) {
+  const { kind, title, note, value, preview } = notice;
+  const Icon = ICONS[kind];
+  const run = (task: Promise<void>) => {
+    dismiss();
+    task.catch((e) => onError(String(e)));
+  };
+  const isLink = kind === "qr" && /^https?:\/\//i.test(value ?? "");
+
+  return (
+    <div className="alert" role="status">
+      {preview ? (
+        <img className="alert-preview" src={preview} alt="" />
+      ) : kind === "color" ? (
+        <span className="alert-icon" style={{ background: value }} />
+      ) : (
+        <span className="alert-icon"><Icon size={20} /></span>
+      )}
+      <span className="body-text">
+        <strong className="line">{title}</strong>
+        <span className="line dim">{note}</span>
+      </span>
+
+      {kind === "color" &&
+        colorHistory().slice(1, 5).map((color) => (
+          <button
+            key={color}
+            className="swatch"
+            style={{ background: color }}
+            title={`Копировать ${color}`}
+            onClick={() => run(call("copy_text", { text: color }))}
+          />
+        ))}
+      {kind === "screenshot" && (
+        <button className="alert-again" onClick={() => run(call("capture_edit", { path: value! }))}>
+          Разметить
+        </button>
+      )}
+      {(kind === "screenshot" || kind === "downloaded") && (
+        <button className="alert-round" aria-label="Показать в папке" onClick={() => run(call("reveal", { path: value! }))}>
+          <FolderOpen size={16} />
+        </button>
+      )}
+      {isLink && (
+        <button className="alert-again" onClick={() => run(call("open_target", { target: value!, admin: false }))}>
+          Открыть
+        </button>
+      )}
+      {(kind === "color" || kind === "qr") && (
+        <button className="alert-round" aria-label="Копировать" onClick={() => run(call("copy_text", { text: value! }))}>
+          <Copy size={16} />
+        </button>
+      )}
+      <button className="alert-round" aria-label="Закрыть" onClick={dismiss}>
+        <X size={16} />
+      </button>
+    </div>
+  );
+}

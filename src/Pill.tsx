@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { BatteryCharging, BatteryMedium, Inbox } from "lucide-react";
-import { Battery, call } from "./bridge";
+import { BatteryCharging, BatteryMedium, Download, Inbox, MicOff } from "lucide-react";
+import { Battery, Indicators, call } from "./bridge";
+import { bytes } from "./format";
+import { Downloading } from "./live";
 import { countdown, timeLeft } from "./schedule";
 import { useStore } from "./store";
 import { scheduleStore, shelfStore } from "./stores";
@@ -9,8 +11,10 @@ import { useTrack } from "./useTrack";
 
 const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
-/** Содержимое свёрнутого острова: музыка, таймер, полка, часы и заряд батареи. */
-export function Pill({ active }: { active: boolean }) {
+type Props = { active: boolean; indicators: Indicators | null; download: Downloading | null };
+
+/** Содержимое свёрнутого острова: музыка, события, часы и заряд батареи. */
+export function Pill({ active, indicators, download }: Props) {
   const [now, setNow] = useState(() => new Date());
   const [battery, setBattery] = useState<Battery | null>(null);
   const { track } = useTrack(2000, active);
@@ -39,6 +43,13 @@ export function Pill({ active }: { active: boolean }) {
           <Inbox size={13} /> {files}
         </span>
       )}
+      {download && (
+        <span className="pill-download" title={download.name}>
+          <Download size={14} />
+          <span className="line">{download.name.replace(/\.(crdownload|part|partial|opdownload|download)$/i, "")}</span>
+          <span className="dim">{bytes(download.speed)}/с</span>
+        </span>
+      )}
       <span>{time.format(now)}</span>
       {battery && (
         <span className="battery">
@@ -46,6 +57,15 @@ export function Pill({ active }: { active: boolean }) {
           {battery.percent}%
         </span>
       )}
+      {indicators?.camera && <span className="dot camera" title="Камера используется" />}
+      {indicators?.mic &&
+        (indicators.muted ? (
+          <button className="pill-mic" title="Включить микрофон" onClick={() => void call("toggle_mic")}>
+            <MicOff size={13} />
+          </button>
+        ) : (
+          <button className="dot mic" title="Микрофон используется. Нажмите, чтобы выключить" onClick={() => void call("toggle_mic")} />
+        ))}
       <span className="side end">
         {track?.playing && (
           <span className="bars" aria-label="Играет музыка">

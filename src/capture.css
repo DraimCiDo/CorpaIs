@@ -1,0 +1,109 @@
+.capture {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  font-size: 13px;
+  cursor: crosshair;
+}
+
+.capture > canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+}
+
+.veil,
+.selection {
+  position: fixed;
+  pointer-events: none;
+}
+
+.veil {
+  inset: 0;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.selection {
+  outline: 1px solid #fff;
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45);
+}
+
+.capture-hint {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #000d;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.capture-bar {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #111;
+  cursor: default;
+}
+
+.capture-bar button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #ddd;
+}
+
+.capture-bar button[aria-pressed="true"] {
+  background: #333;
+}
+
+.capture-bar .dot {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #111;
+  border-radius: 50%;
+}
+
+.capture-bar .dot[aria-pressed="true"] {
+  outline: 2px solid #fff;
+}
+
+.capture-bar .done,
+.capture-bar .done:hover {
+  color: #000;
+  background: #fff;
+}
+
+.capture-text {
+  position: fixed;
+  min-width: 160px;
+  padding: 0;
+  background: transparent;
+  outline: 1px dashed #fff8;
+  font: 600 20px "Segoe UI", sans-serif;
+}
+
+.loupe {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #111;
+  pointer-events: none;
+  font-weight: 600;
+}
+
+.loupe[hidden] {
+  display: none;
+}

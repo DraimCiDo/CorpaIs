@@ -26,6 +26,7 @@
         "minimizable": false,
         "focus": false,
         "focusable": false,
+        "contentProtected": true,
         "visible": false
       }
     ],

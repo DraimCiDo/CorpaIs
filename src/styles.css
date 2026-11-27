@@ -1015,6 +1015,228 @@ kbd {
   flex: 1;
 }
 
+/* Управление */
+
+.controls-tab {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 82px 92px;
+  gap: 8px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+
+.tile {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 12px;
+}
+
+.round {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  margin-bottom: auto;
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.round.is-on,
+.round.is-on:hover:not(:disabled) {
+  color: #000;
+  background: var(--accent);
+}
+
+.tile-more {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.meters {
+  display: grid;
+  grid-template-columns: 1fr 230px;
+  gap: 8px;
+  min-height: 0;
+}
+
+.load {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+}
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  height: 4px;
+  border-radius: 2px;
+  background: #2c2c2e;
+  overflow: hidden;
+}
+
+.track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.brightness {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.brightness svg {
+  flex: none;
+}
+
+.brightness label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.brightness input {
+  width: 100%;
+  accent-color: #ffd60a;
+}
+
+.devices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 0;
+  padding: 8px 14px;
+  overflow-y: auto;
+}
+
+.devices ul {
+  width: 100%;
+  padding: 0;
+  list-style: none;
+}
+
+.devices li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.devices button {
+  color: var(--accent);
+  padding: 0;
+}
+
+.power {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.power button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.power button.is-armed,
+.power button.is-armed:hover:not(:disabled) {
+  background: #4a1f22;
+}
+
+/* Карточки событий и значки пилюли */
+
+.alert-preview {
+  width: 84px;
+  height: 52px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.alert-round {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.swatch {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 5px;
+}
+
+.pill-download {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pill-download .line {
+  max-width: 130px;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.dot.camera {
+  background: #32d74b;
+}
+
+.dot.mic {
+  background: #ff9f0a;
+}
+
+.pill-mic {
+  display: grid;
+  padding: 0;
+  color: #ff453a;
+}
+
 /* Свёрнутый остров */
 
 .pill-timer,

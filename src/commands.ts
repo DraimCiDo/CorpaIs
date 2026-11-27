@@ -40,6 +40,15 @@ const when = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", 
 
 const copy = (value: number) => () => call("copy_text", { text: String(Math.round(value * 1e8) / 1e8) });
 
+const later = (task: () => Promise<void>) => void setTimeout(() => void task().catch(console.error), 300);
+
+/** «яркость 50», «brightness 50». */
+export function brightnessRequest(query: string): number | null {
+  const match = /^(?:яркость|brightness)\s+(\d{1,3})\s*%?$/i.exec(query.trim());
+  const level = match ? Number(match[1]) : NaN;
+  return level <= 100 ? level : null;
+}
+
 function ownCommands({ openTab }: Actions): [keywords: string, Result][] {
   const make = (id: string, keywords: string, title: string, icon: LucideIcon, run: Result["run"], extra?: Partial<Result>) =>
     [`${title} ${keywords}`.toLowerCase(), { id, title, icon, run, hint: "CorpaIs", ...extra }] as [string, Result];
@@ -51,7 +60,26 @@ function ownCommands({ openTab }: Actions): [keywords: string, Result][] {
     tab("shelf", "Полка с файлами", "shelf"),
     tab("text", "Инструменты для текста", "text"),
     tab("note", "Заметки и напоминания", "note timer таймер"),
-    make("snip", "screenshot snip", "Скриншот области", Zap, () => call("snip_area"), { launches: true }),
+    // Снимок ждёт, пока уйдёт сама строка, иначе фокус достанется ей.
+    make("snip", "screenshot snip", "Скриншот области", Zap, () => later(() => call("capture_start", { mode: "shot" })), { launches: true }),
+    make("screen", "screenshot", "Скриншот экрана", Zap, () => later(() => call("capture_start", { mode: "screen" }))),
+    make("color", "color picker", "Пипетка", Zap, () => later(() => call("capture_start", { mode: "color" })), { launches: true }),
+    make("qr-screen", "qr код scan", "QR-код с экрана", QrCode, () => later(() => call("capture_start", { mode: "qr" })), { launches: true }),
+    make("wifi", "wifi вайфай сеть", "Wi-Fi: вкл. / выкл.", Zap, async () => {
+      const { wifi } = await call("switches");
+      await call("set_radio", { kind: "wifi", on: !wifi });
+    }),
+    make("bluetooth", "bluetooth блютуз", "Bluetooth: вкл. / выкл.", Zap, async () => {
+      const { bluetooth } = await call("switches");
+      await call("set_radio", { kind: "bluetooth", on: !bluetooth });
+    }),
+    make("theme", "theme тема dark тёмная светлая", "Тема Windows: тёмная / светлая", Zap, async () => {
+      const { dark } = await call("switches");
+      await call("set_dark", { on: !dark });
+    }),
+    make("mic", "mic microphone", "Микрофон: выключить / включить", Zap, () => call("toggle_mic")),
+    make("sleep", "sleep", "Сон", Power, () => call("sleep_computer"), { confirm: true }),
+    tab("controls", "Управление", "controls нагрузка яркость"),
     make("lock", "lock блокировка", "Заблокировать компьютер", Lock, () => call("power_action", { action: "lock", seconds: 0 })),
     make("cancel", "cancel shutdown", "Отменить выключение", Power, () => call("power_action", { action: "cancel", seconds: 0 })),
   ];
@@ -124,6 +152,17 @@ export function instantResults(query: string, actions: Actions): Result[] {
       hint: "Enter дважды",
       confirm: true,
       run: () => call("power_action", power),
+    });
+  }
+
+  const level = brightnessRequest(text);
+  if (level !== null) {
+    results.push({
+      id: "brightness",
+      icon: Zap,
+      title: `Яркость ${level} %`,
+      hint: "Применить",
+      run: () => call("set_brightness", { index: null, level }),
     });
   }
 

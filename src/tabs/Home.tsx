@@ -112,11 +112,11 @@ function Actions({ onDone, onError }: { onDone: () => void; onError: (message: s
     setTimeout(() => task().catch((e) => onError(String(e))), 250);
   };
   const actions = [
-    { label: "Область", icon: SquareDashedMousePointer, run: run(() => call("snip_area")) },
-    { label: "Весь экран", icon: Monitor, stage: 4 },
+    { label: "Область", icon: SquareDashedMousePointer, run: run(() => call("capture_start", { mode: "shot" })) },
+    { label: "Весь экран", icon: Monitor, run: run(() => call("capture_start", { mode: "screen" })) },
     { label: "Текст с экрана", icon: ScanText, stage: 5 },
-    { label: "QR-код", icon: QrCode, stage: 4 },
-    { label: "Пипетка", icon: Pipette, stage: 4 },
+    { label: "QR-код", icon: QrCode, run: run(() => call("capture_start", { mode: "qr" })) },
+    { label: "Пипетка", icon: Pipette, run: run(() => call("capture_start", { mode: "color" })) },
     { label: "Чистый текст", icon: Eraser, run: run(() => call("paste_plain")) },
     { label: "Запись экрана", icon: Video, stage: 5 },
     { label: "Команда", icon: Search, stage: 3 },

@@ -253,12 +253,6 @@ pub fn shortcut_remove(index: usize, launcher: State<'_, Launcher>) -> Result<()
     })
 }
 
-/// Выделение области средствами самой Windows.
-#[tauri::command(async)]
-pub fn snip_area() -> Result<(), String> {
-    open("ms-screenclip:")
-}
-
 #[cfg(test)]
 mod tests {
     use super::is_link;

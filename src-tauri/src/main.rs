@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod capture;
 mod clipboard;
 mod data;
+mod events;
 mod files;
 mod history;
 mod image;
@@ -11,6 +13,7 @@ mod island;
 mod launcher;
 mod media;
 mod power;
+mod system;
 
 use std::sync::Mutex;
 
@@ -19,8 +22,36 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-/// Клавиши и события, которые они посылают интерфейсу.
-const HOTKEYS: [(&str, &str); 2] = [("ctrl+alt+i", "toggle"), ("alt+space", "command")];
+/// Клавиши и действия.
+const HOTKEYS: [(&str, &str); 9] = [
+    ("ctrl+alt+i", "toggle"),
+    ("alt+space", "command"),
+    ("ctrl+alt+v", "history"),
+    ("ctrl+alt+shift+v", "paste-plain"),
+    ("ctrl+alt+s", "shot"),
+    ("ctrl+alt+shift+s", "screen"),
+    ("ctrl+alt+c", "color"),
+    ("ctrl+alt+q", "qr"),
+    ("ctrl+alt+m", "mic"),
+];
+
+fn run_hotkey(app: &tauri::AppHandle, action: &'static str) {
+    let app = app.clone();
+    // Не в потоке событий: снимок и создание окна ждут его же.
+    std::thread::spawn(move || {
+        let result = match action {
+            "shot" | "color" | "qr" => capture::start(&app, action),
+            "screen" => capture::full_screen(&app),
+            "mic" => events::toggle_microphone().and_then(|muted| {
+                app.emit("mic-toggled", muted).map_err(|e| e.to_string())
+            }),
+            _ => app.emit(action, ()).map_err(|e| e.to_string()),
+        };
+        if let Err(error) = result {
+            let _ = app.emit("failure", error);
+        }
+    });
+}
 
 fn main() {
     tauri::Builder::default()
@@ -32,6 +63,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
         .manage(files::Index::default())
+        .manage(system::Meter::default())
+        .manage(capture::Pending::default())
         .manage(island::HitArea::default())
         .manage(input::Typing::default())
         .invoke_handler(tauri::generate_handler![
@@ -55,7 +88,6 @@ fn main() {
             launcher::shortcut_pick,
             launcher::shortcut_link,
             launcher::shortcut_remove,
-            launcher::snip_area,
             data::load,
             data::save,
             files::file_info,
@@ -66,6 +98,22 @@ fn main() {
             files::run_console,
             files::power_action,
             files::beep,
+            system::switches,
+            system::set_radio,
+            system::set_dark,
+            system::bluetooth_devices,
+            system::brightness,
+            system::set_brightness,
+            system::load_meter,
+            system::sleep_computer,
+            events::indicators,
+            events::toggle_mic,
+            capture::capture_start,
+            capture::capture_edit,
+            capture::capture_mode,
+            capture::capture_frame,
+            capture::capture_save,
+            capture::capture_close,
         ])
         .setup(|app| {
             // Переменная позволяет держать данные в другой папке (переносной запуск, проверки).
@@ -78,7 +126,9 @@ fn main() {
             app.manage(clipboard::Store(Mutex::new(history::History::new(database)?)));
             app.manage(launcher::Launcher::load(data.join("launcher.json")));
             app.manage(data::DataDir(data.clone()));
+            app.manage(capture::Shots::new(app.handle())?);
             clipboard::watch(app.handle().clone());
+            events::watch(app.handle().clone());
 
             let window = app
                 .get_webview_window("island")
@@ -89,10 +139,10 @@ fn main() {
             island::watch_cursor(window);
 
             // Клавиша может быть занята другой программой: это не повод падать.
-            for (keys, message) in HOTKEYS {
+            for (keys, action) in HOTKEYS {
                 let registered = app.global_shortcut().on_shortcut(keys, move |app, _, event| {
                     if event.state() == ShortcutState::Pressed {
-                        let _ = app.emit(message, ());
+                        run_hotkey(app, action);
                     }
                 });
                 if let Err(error) = registered {

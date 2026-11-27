@@ -12,9 +12,12 @@ import {
   SlidersHorizontal,
   Type,
 } from "lucide-react";
-import { Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle } from "./bridge";
+import { Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
 import { Card } from "./Card";
 import { CommandBar } from "./CommandBar";
+import { useLive } from "./live";
+import { NoticeCard } from "./NoticeCard";
+import { Controls } from "./tabs/Controls";
 import { Pill } from "./Pill";
 import { tick } from "./schedule";
 import { islandPath } from "./shape";
@@ -79,10 +82,14 @@ export function Island() {
   const schedule = useStore(scheduleStore);
   const shelved = useStore(shelfStore).length;
 
+  const live = useLive(setError);
   const alert = schedule.alerts[0];
-  const view: View = command ? "command" : open ? "open" : alert ? "card" : "closed";
-  // Пилюле с таймером или значком полки нужно больше места.
-  const closedWidth = SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0);
+  const view: View = command ? "command" : open ? "open" : alert || live.notice ? "card" : "closed";
+  // Пилюле с таймером, загрузкой и значками нужно больше места.
+  const closedWidth = Math.min(
+    SIZES.open.width,
+    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0),
+  );
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth } : SIZES[view];
   const area = hitRect(size, view === "closed" ? 4 : 16);
 
@@ -235,6 +242,13 @@ export function Island() {
         setOpen(false);
         setCommand((value) => !value);
       }),
+      subscribe("history", () => {
+        plan(null);
+        setCommand(false);
+        setTab("clipboard");
+        setOpen(true);
+      }),
+      subscribe("paste-plain", () => void call("paste_plain").catch((e) => setError(String(e)))),
       onFileDrag((event) => {
         plan(null);
         setCommand(false);
@@ -260,9 +274,10 @@ export function Island() {
       </svg>
 
       <div ref={bodyRef} className={`body is-${view}`} style={{ width: SIZES.closed.width, height: SIZES.closed.height }}>
-        <Pill active={view === "closed"} />
+        <Pill active={view === "closed"} indicators={live.indicators} download={live.download} />
 
-        {view === "card" && <Card alert={alert} />}
+        {view === "card" &&
+          (alert ? <Card alert={alert} /> : <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} />)}
         {view === "command" && <CommandBar close={closeCommand} openTab={openTab} onError={setError} />}
 
         <div className="panel" inert={!isOpen}>
@@ -313,6 +328,8 @@ export function Island() {
               <Shelf active={isOpen} onError={setError} />
             ) : tab === "note" ? (
               <Note onError={setError} />
+            ) : tab === "controls" ? (
+              <Controls active={isOpen} onError={setError} />
             ) : tab !== "text" ? (
               <div className="page">
                 <active.icon size={40} strokeWidth={1.5} />

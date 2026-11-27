@@ -21,6 +21,10 @@ describe("командная строка", () => {
     expect(ids("> ipconfig")).toEqual(["cmd"]);
     expect(ids("заблок")).toEqual(["lock"]);
   });
+  it("понимает яркость", () => {
+    expect(ids("яркость 50")).toContain("brightness");
+    expect(ids("яркость 150")).not.toContain("brightness");
+  });
   it("выключение требует подтверждения", () => {
     expect(instantResults("shutdown", { openTab: () => {} })[0].confirm).toBe(true);
   });
