@@ -2,6 +2,7 @@ import {
   BatteryLow,
   Bot,
   Smartphone,
+  RefreshCw,
   CloudRain,
   Copy,
   ScanText,
@@ -16,6 +17,7 @@ import {
   QrCode,
   X,
 } from "lucide-react";
+import { useState } from "react";
 import { call } from "./bridge";
 import { Notice, colorHistory } from "./live";
 
@@ -33,6 +35,7 @@ const ICONS: Record<Notice["kind"], LucideIcon> = {
   rain: CloudRain,
   agent: Bot,
   phone: Smartphone,
+  update: RefreshCw,
 };
 
 type Props = {
@@ -45,6 +48,7 @@ type Props = {
 export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
   const { kind, title, note, value, preview } = notice;
   const Icon = ICONS[kind];
+  const [installing, setInstalling] = useState(false);
   const run = (task: Promise<void>) => {
     dismiss();
     task.catch((e) => onError(String(e)));
@@ -78,6 +82,22 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
       {kind === "screenshot" && (
         <button className="alert-again" onClick={() => run(call("capture_edit", { path: value! }))}>
           Разметить
+        </button>
+      )}
+      {kind === "update" && (
+        <button
+          className="alert-again"
+          disabled={installing}
+          onClick={() => {
+            setInstalling(true);
+            // Карточка остаётся, пока идёт скачивание.
+            call("update_install").catch((e) => {
+              setInstalling(false);
+              onError(String(e));
+            });
+          }}
+        >
+          {installing ? "Скачиваю…" : "Обновить"}
         </button>
       )}
       {kind === "ocr" && (

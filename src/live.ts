@@ -6,7 +6,7 @@ import { addToShelf } from "./stores";
 
 export type Notice = {
   id: number;
-  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "agent" | "phone" | "downloaded" | "battery" | "layout" | "mic";
+  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "agent" | "phone" | "update" | "downloaded" | "battery" | "layout" | "mic";
   title: string;
   note: string;
   /** Путь к файлу, цвет или картинка — по виду карточки. */
@@ -34,6 +34,32 @@ export function useLive(onFailure: (message: string) => void) {
     const timer = setTimeout(() => setAgent(null), agent.state === "done" ? 20_000 : 30 * 60_000);
     return () => clearTimeout(timer);
   }, [agent]);
+  // Новая версия: при запуске и раз в 6 часов. О каждой версии напоминаем один раз.
+  const announced = useRef("");
+  useEffect(() => {
+    const check = () =>
+      call("update_check").then(
+        ({ available }) => {
+          if (!available || available.version === announced.current) return;
+          announced.current = available.version;
+          setNotice({
+            id: Date.now(),
+            kind: "update",
+            title: `Доступна версия ${available.version}`,
+            note: "Обновить и перезапустить",
+            time: 60_000,
+          });
+        },
+        // Нет сети — не повод беспокоить.
+        (error) => console.warn(error),
+      );
+    const first = setTimeout(check, 8000);
+    const next = setInterval(check, 6 * 3_600_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(next);
+    };
+  }, []);
   const failure = useRef(onFailure);
   failure.current = onFailure;
 

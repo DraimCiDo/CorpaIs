@@ -38,6 +38,7 @@ export type Device = { name: string; connected: boolean; battery: number | null 
 export type Screen = { name: string; level: number };
 export type Load = { cpu: number; memory: number; gpu: number | null; down: number; up: number };
 export type Indicators = { mic: boolean; camera: boolean; muted: boolean; layout: string; caps: boolean };
+export type UpdateStatus = { current: string; available: { version: string; notes: string } | null };
 export type CaptureMode = "shot" | "color" | "qr" | "ocr" | "edit";
 export type AiConfig = {
   baseUrl: string;
@@ -97,6 +98,8 @@ type Commands = {
   phone_stop: [undefined, void];
   phone_status: [undefined, string | null];
   phone_share: [{ paths: string[] }, void];
+  update_check: [undefined, UpdateStatus];
+  update_install: [undefined, void];
   capture_edit: [{ path: string }, void];
   capture_mode: [undefined, CaptureMode];
   capture_frame: [undefined, ArrayBuffer];

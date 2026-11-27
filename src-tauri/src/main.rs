@@ -21,6 +21,7 @@ mod record;
 mod settings;
 mod sound;
 mod system;
+mod update;
 mod voice;
 
 use std::sync::Mutex;
@@ -60,6 +61,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(files::Index::default())
         .manage(system::Meter::default())
         .manage(capture::Pending::default())
@@ -142,6 +144,8 @@ fn main() {
             phone::phone_stop,
             phone::phone_status,
             phone::phone_share,
+            update::update_check,
+            update::update_install,
         ])
         .setup(|app| {
             // Переменная позволяет держать данные в другой папке (переносной запуск, проверки).

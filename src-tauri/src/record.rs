@@ -141,6 +141,13 @@ struct Active {
 #[derive(Default)]
 pub struct Recorder(Mutex<Option<Active>>);
 
+impl Recorder {
+    /// Идёт ли запись прямо сейчас.
+    pub fn active(&self) -> bool {
+        self.0.lock().is_ok_and(|a| a.is_some())
+    }
+}
+
 fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     if std::env::var_os("CORPAIS_DATA_DIR").is_some() {
         return Ok(app.state::<DataDir>().0.join("videos"));

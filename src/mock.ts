@@ -25,6 +25,7 @@ const answers: Record<string, unknown> = {
   settings_save: [],
   monitors: ["1 · 2560×1440"],
   phone_status: null,
+  update_check: { current: "0.7.0", available: null },
   indicators: { mic: false, camera: false, muted: false, layout: "RU", caps: false },
   ai_config: { baseUrl: "https://api.groq.com/openai/v1", model: "demo", speechModel: "demo", proxy: "", speechLanguage: "", autoInsert: false, hasKey: true },
 };

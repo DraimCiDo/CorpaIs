@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from "react";
 import { Bot, Info, Keyboard, LucideIcon, Palette, Power, SlidersHorizontal, Smile, Snowflake, X } from "lucide-react";
-import { call } from "./bridge";
+import { UpdateStatus, call } from "./bridge";
 import { CHARACTERS, Character, Mood } from "./Character";
 import { Settings, hotkeyFrom, useSettings } from "./settings";
 
@@ -230,9 +230,45 @@ function Agents({ onError }: PageProps) {
   );
 }
 
-function About() {
+function Updates({ onError }: { onError: (message: string) => void }) {
+  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const [busy, setBusy] = useState("Проверяю…");
+
+  const check = () => {
+    setBusy("Проверяю…");
+    call("update_check")
+      .then(setStatus, (e) => onError(String(e)))
+      .finally(() => setBusy(""));
+  };
+  useEffect(check, []);
+
+  const install = () => {
+    setBusy("Скачиваю…");
+    call("update_install").catch((e) => {
+      setBusy("");
+      onError(String(e));
+    });
+  };
+
+  return (
+    <div className="row">
+      <span>
+        {status ? `Версия ${status.current}` : "Обновления"}
+        <small>
+          {busy || (status?.available ? `Доступна ${status.available.version}` : status ? "Это последняя версия" : "")}
+        </small>
+      </span>
+      <button className="primary" disabled={Boolean(busy)} onClick={status?.available ? install : check}>
+        {status?.available ? "Обновить" : "Проверить"}
+      </button>
+    </div>
+  );
+}
+
+function About({ onError }: PageProps) {
   return (
     <>
+      <Updates onError={onError} />
       <p>CorpaIs — «динамический остров» для Windows. Открытый код, лицензия MIT.</p>
       <button className="link" onClick={() => void call("open_target", { target: "https://github.com/DraimCiDo/CorpaIs", admin: false })}>
         github.com/DraimCiDo/CorpaIs
