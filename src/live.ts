@@ -6,7 +6,7 @@ import { addToShelf } from "./stores";
 
 export type Notice = {
   id: number;
-  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "agent" | "phone" | "update" | "downloaded" | "battery" | "layout" | "mic";
+  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "agent" | "phone" | "volume" | "update" | "downloaded" | "battery" | "layout" | "mic";
   title: string;
   note: string;
   /** Путь к файлу, цвет или картинка — по виду карточки. */

@@ -1,6 +1,6 @@
 // Настройки приходят из Rust и обновляются во всех окнах сразу.
 import { useEffect, useState } from "react";
-import { isLight } from "./behavior";
+import { isLight, setSystemClock } from "./behavior";
 import { call, subscribe } from "./bridge";
 
 export type Settings = {
@@ -41,6 +41,14 @@ export type Settings = {
   reserveSpace: boolean;
   underTaskbar: boolean;
   gpu: boolean;
+  pillMusic: "normal" | "titled" | "mini" | "lyrics";
+  homePlayer: "mirror" | "fill" | "compact";
+  lyrics: boolean;
+  hiddenPlayers: string[];
+  player: string;
+  volumeDevice: string;
+  micDevice: string;
+  edgeSpectrum: boolean;
   hotkeys: Record<string, string>;
 };
 
@@ -82,6 +90,14 @@ export const DEFAULTS: Settings = {
   reserveSpace: false,
   underTaskbar: true,
   gpu: true,
+  pillMusic: "normal",
+  homePlayer: "mirror",
+  lyrics: false,
+  hiddenPlayers: [],
+  player: "",
+  volumeDevice: "",
+  micDevice: "",
+  edgeSpectrum: false,
   hotkeys: {},
 };
 
@@ -118,6 +134,7 @@ export function useSettings(themed = true) {
 
   useEffect(() => {
     const apply = (saved: Settings) => setSettings({ ...DEFAULTS, ...saved });
+    void call("system_24h").then(setSystemClock);
     void call("settings_get").then(apply);
     return subscribe<Settings>("settings", apply);
   }, []);

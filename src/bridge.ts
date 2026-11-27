@@ -23,6 +23,7 @@ export type Clip = {
 };
 export type Track = {
   key: string;
+  source: string;
   title: string;
   artist: string;
   playing: boolean;
@@ -40,6 +41,9 @@ export type Screen = { name: string; level: number };
 export type Load = { cpu: number; memory: number; gpu: number | null; down: number; up: number };
 export type Indicators = { mic: boolean; camera: boolean; muted: boolean; layout: string; caps: boolean };
 export type UpdateStatus = { current: string; available: { version: string; notes: string } | null };
+export type AudioDevice = { id: string; name: string; default: boolean };
+export type Devices = { outputs: AudioDevice[]; inputs: AudioDevice[] };
+export type AppVolume = { pid: number; name: string; level: number; muted: boolean };
 export type CaptureMode = "shot" | "color" | "qr" | "ocr" | "edit";
 export type AiConfig = {
   baseUrl: string;
@@ -92,6 +96,7 @@ type Commands = {
   hotkeys_pause: [{ paused: boolean }, void];
   monitors: [undefined, string[]];
   quit: [undefined, void];
+  system_24h: [undefined, boolean];
   front_window: [undefined, Front];
   set_window_visible: [{ on: boolean }, void];
   open_programs: [undefined, string[]];
@@ -120,6 +125,12 @@ type Commands = {
   media_control: [{ action: "toggle" | "next" | "previous" }, void];
   volume: [undefined, Volume | null];
   set_volume: [{ level?: number; muted?: boolean }, void];
+  audio_devices: [undefined, Devices];
+  set_default_output: [{ id: string }, void];
+  app_volumes: [undefined, AppVolume[]];
+  set_app_volume: [{ pid: number; level?: number; muted?: boolean }, void];
+  spectrum_set: [{ on: boolean }, void];
+  media_players: [undefined, string[]];
   shortcuts: [undefined, Shortcut[]];
   shortcut_open: [{ index: number }, void];
   shortcut_pick: [undefined, void];

@@ -130,9 +130,13 @@ pub struct Front {
 
 /// Имя exe-файла процесса, которому принадлежит окно.
 pub fn process_of(window: HWND) -> String {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    process_name(process)
+}
+
+pub fn process_name(process: u32) -> String {
     unsafe {
-        let mut process = 0;
-        GetWindowThreadProcessId(window, Some(&mut process));
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else {
             return String::new();
         };

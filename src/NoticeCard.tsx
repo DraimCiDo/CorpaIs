@@ -3,6 +3,7 @@ import {
   Bot,
   Smartphone,
   RefreshCw,
+  Volume2,
   CloudRain,
   Copy,
   ScanText,
@@ -36,6 +37,7 @@ const ICONS: Record<Notice["kind"], LucideIcon> = {
   agent: Bot,
   phone: Smartphone,
   update: RefreshCw,
+  volume: Volume2,
 };
 
 type Props = {
@@ -66,7 +68,11 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
       )}
       <span className="body-text">
         <strong className="line">{title}</strong>
-        <span className="line dim">{note}</span>
+        {kind === "volume" ? (
+          <span className="volume-bar"><span style={{ width: `${value}%` }} /></span>
+        ) : (
+          <span className="line dim">{note}</span>
+        )}
       </span>
 
       {kind === "color" &&

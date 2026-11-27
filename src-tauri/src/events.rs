@@ -9,17 +9,12 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use windows::Win32::Globalization::LCIDToLocaleName;
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, IMMDeviceEnumerator, MMDeviceEnumerator,
-};
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
-use crate::system;
+use crate::{audio, system};
 
 const CONSENT: &str =
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
@@ -61,23 +56,6 @@ fn in_use(device: &str) -> bool {
     any(&root) || root.open_subkey("NonPackaged").is_ok_and(|key| any(&key))
 }
 
-fn microphone() -> windows::core::Result<IAudioEndpointVolume> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        enumerator
-            .GetDefaultAudioEndpoint(eCapture, eCommunications)?
-            .Activate(CLSCTX_ALL, None)
-    }
-}
-
-fn muted() -> bool {
-    microphone()
-        .and_then(|endpoint| unsafe { endpoint.GetMute() })
-        .is_ok_and(|muted| muted.as_bool())
-}
-
 /// «RU», «EN» — раскладка окна, в котором печатают.
 fn layout() -> String {
     unsafe {
@@ -102,37 +80,24 @@ fn caps() -> bool {
     }
 }
 
-fn current() -> Indicators {
+fn current(app: &AppHandle) -> Indicators {
     Indicators {
         mic: in_use("microphone"),
         camera: in_use("webcam"),
-        muted: muted(),
+        muted: audio::microphone_muted(app),
         layout: layout(),
         caps: caps(),
     }
 }
 
 #[tauri::command(async)]
-pub fn indicators() -> Indicators {
-    current()
-}
-
-/// Выключает или включает микрофон; возвращает новое состояние «выключен».
-pub fn toggle_microphone() -> Result<bool, String> {
-    let run = || -> windows::core::Result<bool> {
-        let endpoint = microphone()?;
-        unsafe {
-            let next = !endpoint.GetMute()?.as_bool();
-            endpoint.SetMute(next, std::ptr::null())?;
-            Ok(next)
-        }
-    };
-    run().map_err(|e| e.message())
+pub fn indicators(app: AppHandle) -> Indicators {
+    current(&app)
 }
 
 #[tauri::command(async)]
-pub fn toggle_mic() -> Result<bool, String> {
-    toggle_microphone()
+pub fn toggle_mic(app: AppHandle) -> Result<bool, String> {
+    audio::toggle_microphones(&app)
 }
 
 pub fn is_partial(name: &str) -> bool {
@@ -220,10 +185,10 @@ struct LowBattery {
 pub fn watch(app: AppHandle) {
     let fast = app.clone();
     thread::spawn(move || {
-        let mut last = current();
+        let mut last = current(&fast);
         loop {
             thread::sleep(Duration::from_millis(500));
-            let next = current();
+            let next = current(&fast);
             if next != last {
                 last = next.clone();
                 let _ = fast.emit("indicators", next);

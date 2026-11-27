@@ -78,6 +78,19 @@ pub struct Settings {
     pub reserve_space: bool,
     pub under_taskbar: bool,
     pub gpu: bool,
+    /// «normal», «titled», «mini» или «lyrics».
+    pub pill_music: String,
+    /// «mirror», «fill» или «compact».
+    pub home_player: String,
+    pub lyrics: bool,
+    pub hidden_players: Vec<String>,
+    /// Выбранный плеер; пусто — тот, что считает текущим Windows.
+    pub player: String,
+    /// Пусто — устройство Windows по умолчанию.
+    pub volume_device: String,
+    /// Пусто — выключаются все микрофоны.
+    pub mic_device: String,
+    pub edge_spectrum: bool,
     pub pill_temperature: bool,
     pub rain_warning: bool,
     pub auto_update: bool,
@@ -121,6 +134,14 @@ impl Default for Settings {
             reserve_space: false,
             under_taskbar: true,
             gpu: true,
+            pill_music: "normal".into(),
+            home_player: "mirror".into(),
+            lyrics: false,
+            hidden_players: Vec::new(),
+            player: String::new(),
+            volume_device: String::new(),
+            mic_device: String::new(),
+            edge_spectrum: false,
             pill_temperature: true,
             rain_warning: true,
             auto_update: true,
@@ -351,6 +372,15 @@ pub fn open_window(app: &AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn settings_open(app: AppHandle) -> Result<(), String> {
     open_window(&app)
+}
+
+/// Какие часы показывает сама Windows: в её формате «H» означает 24 часа.
+#[tauri::command]
+pub fn system_24h() -> bool {
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Control Panel\International")
+        .and_then(|key| key.get_value::<String, _>("sShortTime"))
+        .map_or(true, |format| format.contains('H'))
 }
 
 #[tauri::command]

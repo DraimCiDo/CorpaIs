@@ -22,6 +22,7 @@ import { holidayNow, useSettings } from "./settings";
 import { useLive } from "./live";
 import { Front, NOTHING_IN_FRONT, canReveal, hideReason } from "./behavior";
 import { useTrack } from "./useTrack";
+import { MUSIC_WIDTH } from "./MusicPill";
 import { RecordStrip } from "./RecordStrip";
 import { Chat } from "./tabs/Chat";
 import { Weather } from "./tabs/Weather";
@@ -68,6 +69,9 @@ const TABS = [
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
+
+/** Спрятан ли остров из-за программы на весь экран: тогда звук слушать незачем. */
+const hidden0 = (s: { hideFullscreen: boolean }, front: Front) => s.hideFullscreen && front.fullscreen;
 
 function hitRect(size: Size, margin: number): Rect {
   // Запас по краям, чтобы остров не закрывался от дрожания руки на границе.
@@ -119,11 +123,17 @@ export function Island() {
     }
   }, [soon, show]);
   // Пилюле с таймером, загрузкой и значками нужно больше места.
+  const musicWidth = track ? MUSIC_WIDTH[settings.pillMusic] : 0;
   const closedWidth = Math.min(
     SIZES.open.width,
     SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? 230 : 0) + (forecast && settings.pillTemperature ? 60 : 0) + (settings.character !== "none" ? 40 : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
-      (settings.showClock ? 0 : 50) - (settings.showBattery ? 0 : 40),
+      (settings.showClock ? 0 : 50) - (settings.showBattery ? 0 : 40) + musicWidth,
   );
+  // Мини-плеер открывается щелчком: иначе до его кнопок не добраться.
+  const byClick = track !== null && settings.pillMusic === "mini";
+
+  const bands = useRef<number[]>([]);
+  const listening = settings.edgeSpectrum && Boolean(track?.playing) && view !== "command" && !hidden0(settings, front);
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth } : SIZES[view];
   // Прячется только свёрнутый остров: карточки, команды и запись выходят сами.
   const reason = view === "closed" ? hideReason(settings, front, Boolean(track?.playing)) : null;
@@ -139,8 +149,8 @@ export function Island() {
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
-  const state = useRef({ view, pinned, size, area, hidden, revealable, capsule: gap > 0 });
-  state.current = { view, pinned, size, area, hidden, revealable, capsule: gap > 0 };
+  const state = useRef({ view, pinned, size, area, hidden, revealable, byClick, capsule: gap > 0 });
+  state.current = { view, pinned, size, area, hidden, revealable, byClick, capsule: gap > 0 };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -188,7 +198,7 @@ export function Island() {
       const pullGoal = near ? Math.max(0, 9 - Math.abs(c.y - m.height) / 8) : 0;
       m.pull += (pullGoal - m.pull) * Math.min(dt * 10, 1);
 
-      pathRef.current?.setAttribute("d", islandPath({ center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule }));
+      pathRef.current?.setAttribute("d", islandPath({ center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, bands: bands.current }));
       if (bodyRef.current) {
         bodyRef.current.style.width = `${m.width}px`;
         bodyRef.current.style.height = `${m.height}px`;
@@ -209,6 +219,22 @@ export function Island() {
     if (view === "closed" || view === "card" || view === "strip") stopTyping();
     animate();
   }, [view, size.width, passing, gap, settings.scale, animate]);
+
+  // Край-эквалайзер: Rust присылает спектр, только пока его просят.
+  useEffect(() => {
+    if (!listening) return;
+    void call("spectrum_set", { on: true });
+    const stop = subscribe<number[]>("spectrum", (next) => {
+      bands.current = next.map((v, i) => Math.max(v, (bands.current[i] ?? 0) * 0.7));
+      animate();
+    });
+    return () => {
+      stop();
+      void call("spectrum_set", { on: false });
+      bands.current = [];
+      animate();
+    };
+  }, [listening, animate]);
 
   useEffect(() => {
     void call("front_window").then(setFront);
@@ -322,7 +348,7 @@ export function Island() {
             hide = 0;
           }
         }
-        if (view === "closed") plan(inside ? true : null);
+        if (view === "closed") plan(inside && !state.current.byClick ? true : null);
         // Пока человек печатает, уход курсора остров не закрывает.
         else if (view === "open") plan(!inside && !pinned && !isTyping() ? false : null);
         else plan(null);
@@ -397,6 +423,18 @@ export function Island() {
         ref={bodyRef}
         className={`body is-${view}${hidden ? " is-hidden" : ""}`}
         style={{ width: SIZES.closed.width, height: SIZES.closed.height, top: gap }}
+        onClick={() => view === "closed" && byClick && setOpen(true)}
+        onWheel={(e) => {
+          // Колесо над свёрнутым островом меняет громкость.
+          if (view !== "closed") return;
+          const step = -Math.sign(e.deltaY) * 2;
+          void call("volume").then(async (v) => {
+            if (!v) return;
+            const level = Math.max(0, Math.min(100, v.level + step));
+            await call("set_volume", { level, muted: false });
+            live.show({ kind: "volume", title: `Громкость ${level}`, note: v.device, value: String(level), time: 1500 });
+          });
+        }}
       >
         <Pill settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature ? forecast : null}
           agent={live.agent}

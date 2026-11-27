@@ -8,6 +8,7 @@ import { useStore } from "./store";
 import { scheduleStore, shelfStore } from "./stores";
 import { usePoll } from "./usePoll";
 import { formatClock } from "./behavior";
+import { MusicPill } from "./MusicPill";
 import type { Settings } from "./settings";
 import { Forecast, temperature } from "./weather";
 import { WeatherIcon } from "./WeatherIcon";
@@ -38,10 +39,13 @@ export function Pill({ settings, track, indicators, download, weather, character
 
   const Icon = battery?.charging ? BatteryCharging : BatteryMedium;
 
+  const music = track && settings.pillMusic !== "normal" ? track : null;
+
   return (
     <div className="pill">
+      {music && <MusicPill track={music} style={settings.pillMusic} lyrics={settings.lyrics} />}
       {character}
-      <span className="side">{track?.art && <img src={track.art} alt="" />}</span>
+      {!music && <span className="side">{track?.art && <img src={track.art} alt="" />}</span>}
       {agent && (
         <span className={`pill-agent is-${agent.state}`} title={`Claude Code · ${agent.project}`}>
           <Bot size={14} />
@@ -66,7 +70,7 @@ export function Pill({ settings, track, indicators, download, weather, character
           <span className="dim">{bytes(download.speed)}/с</span>
         </span>
       )}
-      {settings.showClock && <span>{formatClock(now, settings.timeFormat, settings.seconds)}</span>}
+      {settings.showClock && settings.pillMusic !== "mini" && <span>{formatClock(now, settings.timeFormat, settings.seconds)}</span>}
       {weather && (
         <span className="pill-weather">
           <WeatherIcon code={weather.now.code} day={weather.now.day} size={16} />

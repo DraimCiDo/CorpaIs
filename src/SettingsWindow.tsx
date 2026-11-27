@@ -13,9 +13,10 @@ import {
   Smile,
   Snowflake,
   Sparkles,
+  Volume2,
   X,
 } from "lucide-react";
-import { AiConfig, UpdateStatus, call } from "./bridge";
+import { AiConfig, Devices, UpdateStatus, call } from "./bridge";
 import { ISLAND_COLORS } from "./behavior";
 import { CHARACTERS, Character, Mood } from "./Character";
 import { Preview } from "./Preview";
@@ -158,6 +159,41 @@ function Programs({ apps, change }: { apps: string[]; change: (apps: string[]) =
   );
 }
 
+function Players({ hidden, change }: { hidden: string[]; change: (hidden: string[]) => void }) {
+  const [players, setPlayers] = useState<string[]>([]);
+  useEffect(() => void call("media_players").then(setPlayers), []);
+  const all = [...new Set([...players, ...hidden])];
+  return (
+    <>
+      <Row title="Какие плееры показывать" note={all.length ? "Выключенные не попадают на остров" : "Сейчас ни один плеер не открыт"} />
+      {all.map((id) => (
+        <Switch key={id} title={id} on={!hidden.includes(id)} change={(on) => change(on ? hidden.filter((h) => h !== id) : [...hidden, id])} />
+      ))}
+    </>
+  );
+}
+
+function Sound({ settings, save }: PageProps) {
+  const [devices, setDevices] = useState<Devices | null>(null);
+  useEffect(() => void call("audio_devices").then(setDevices), []);
+  const select = (label: string, value: string, list: Devices["outputs"], auto: string, change: (id: string) => void) => (
+    <select aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
+      <option value="">{auto}</option>
+      {list.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+    </select>
+  );
+  return (
+    <Card>
+      <Row title="Чью громкость регулирует остров" note="Звук никуда не переключается: меняется только то, чью громкость показывают ползунок и колесо" wide>
+        {select("Устройство громкости", settings.volumeDevice, devices?.outputs ?? [], "То, что выбрано в Windows", (volumeDevice) => save({ volumeDevice }))}
+      </Row>
+      <Row title="Какой микрофон выключает остров" note="Пока не выбран, выключаются все подключённые микрофоны сразу" wide>
+        {select("Микрофон", settings.micDevice, devices?.inputs ?? [], "Все микрофоны", (micDevice) => save({ micDevice }))}
+      </Row>
+    </Card>
+  );
+}
+
 function General({ settings, save, peek }: PageProps) {
   const [monitors, setMonitors] = useState<string[]>([]);
   useEffect(() => void call("monitors").then(setMonitors), []);
@@ -197,6 +233,18 @@ function General({ settings, save, peek }: PageProps) {
           <Choice value={settings.appMode} options={[["hide", "Прятать"], ["keep", "Оставлять"]]} change={(appMode) => save({ appMode })} />
         </Row>
         <Programs apps={settings.apps} change={(apps) => save({ apps })} />
+      </Card>
+
+      <Card title="Музыка">
+        <Row title="Пилюля во время музыки" note="Мини-плеер открывается щелчком. «С текстом» показывает звучащую строку" wide>
+          <Choice value={settings.pillMusic} options={[["normal", "Обычная"], ["titled", "С названием"], ["mini", "Мини-плеер"], ["lyrics", "С текстом"]]} change={(pillMusic) => save({ pillMusic })} />
+        </Row>
+        <Row title="Плеер на «Главной»" wide>
+          <Choice value={settings.homePlayer} options={[["mirror", "Мягкое зеркало"], ["fill", "Заливка"], ["compact", "Компактный"]]} change={(homePlayer) => save({ homePlayer })} />
+        </Row>
+        <Switch title="Текст песни" note="Берётся из открытой базы lrclib.net только для играющей песни" on={settings.lyrics} change={(lyrics) => save({ lyrics })} />
+        <Switch title="Край по частотам" note="Пока играет музыка, нижний край острова показывает звук" on={settings.edgeSpectrum} change={(edgeSpectrum) => save({ edgeSpectrum })} />
+        <Players hidden={settings.hiddenPlayers} change={(hiddenPlayers) => save({ hiddenPlayers })} />
       </Card>
 
       <Card title="Вид">
@@ -545,6 +593,7 @@ const PAGES: Page[] = [
   { id: "ai", name: "ИИ", icon: Sparkles, body: Ai, group: 1, added: "0.8" },
   { id: "voice", name: "Голос в текст", icon: Mic, body: Voice, group: 1, added: "0.8" },
   { id: "weather", name: "Погода", icon: CloudSun, body: WeatherPage, preview: true, group: 1, added: "0.8" },
+  { id: "sound", name: "Звук", icon: Volume2, body: Sound, group: 1, added: "0.9" },
   { id: "agents", name: "ИИ-агенты", icon: Bot, body: Agents, group: 1 },
   { id: "modules", name: "Модули", icon: LayoutGrid, body: Modules, group: 1 },
   { id: "updates", name: "Обновления", icon: RefreshCw, body: Updates, group: 2 },

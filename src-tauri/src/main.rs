@@ -38,7 +38,7 @@ pub(crate) fn run_hotkey(app: &tauri::AppHandle, action: String) {
         let result = match action.as_str() {
             "shot" | "color" | "qr" | "ocr" => capture::start(&app, &action),
             "screen" => capture::full_screen(&app),
-            "mic" => events::toggle_microphone().and_then(|muted| {
+            "mic" => audio::toggle_microphones(&app).and_then(|muted| {
                 app.emit("mic-toggled", muted).map_err(|e| e.to_string())
             }),
             _ => app.emit(&action, ()).map_err(|e| e.to_string()),
@@ -72,6 +72,7 @@ fn main() {
         .manage(voice::Voice::default())
         .manage(record::Recorder::default())
         .manage(phone::Phone::default())
+        .manage(audio::Spectrum::default())
         .manage(island::Shell::default())
         .manage(island::HitArea::default())
         .manage(input::Typing::default())
@@ -91,6 +92,12 @@ fn main() {
             media::media_control,
             audio::volume,
             audio::set_volume,
+            audio::audio_devices,
+            audio::set_default_output,
+            audio::app_volumes,
+            audio::set_app_volume,
+            audio::spectrum_set,
+            media::media_players,
             launcher::shortcuts,
             launcher::shortcut_open,
             launcher::shortcut_pick,
@@ -143,6 +150,7 @@ fn main() {
             settings::monitors,
             settings::settings_open,
             settings::quit,
+            settings::system_24h,
             agents::agent_connected,
             agents::agent_connect,
             phone::phone_start,

@@ -3,6 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use tauri::{AppHandle, Manager as _};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -11,10 +12,12 @@ use windows::Media::Control::{
 use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 
 use crate::image;
+use crate::settings::Current;
 
 #[derive(Serialize)]
 pub struct Track {
     key: String,
+    source: String,
     title: String,
     artist: String,
     playing: bool,
@@ -25,8 +28,57 @@ pub struct Track {
     art: Option<String>,
 }
 
-fn session() -> windows::core::Result<Session> {
-    Manager::RequestAsync()?.join()?.GetCurrentSession()
+fn preferences(app: &AppHandle) -> (String, Vec<String>) {
+    app.state::<Current>()
+        .0
+        .lock()
+        .map(|s| (s.player.clone(), s.hidden_players.clone()))
+        .unwrap_or_default()
+}
+
+fn source_of(session: &Session) -> String {
+    session
+        .SourceAppUserModelId()
+        .map(|id| id.to_string())
+        .unwrap_or_default()
+}
+
+/// Выбранный плеер; иначе текущий по мнению Windows; скрытые пропускаются.
+fn session(app: &AppHandle) -> windows::core::Result<Session> {
+    let manager = Manager::RequestAsync()?.join()?;
+    let (preferred, hidden) = preferences(app);
+    let visible: Vec<Session> = manager
+        .GetSessions()?
+        .into_iter()
+        .filter(|s| !hidden.contains(&source_of(s)))
+        .collect();
+    if let Some(found) = visible.iter().find(|s| source_of(s) == preferred) {
+        return Ok(found.clone());
+    }
+    match manager.GetCurrentSession() {
+        Ok(current) if !hidden.contains(&source_of(&current)) => Ok(current),
+        _ => visible
+            .into_iter()
+            .next()
+            .ok_or_else(windows::core::Error::empty),
+    }
+}
+
+/// Все плееры, о которых знает Windows, вместе со скрытыми.
+#[tauri::command(async)]
+pub fn media_players() -> Vec<String> {
+    let list = || -> windows::core::Result<Vec<String>> {
+        let mut found: Vec<String> = Manager::RequestAsync()?
+            .join()?
+            .GetSessions()?
+            .into_iter()
+            .map(|s| source_of(&s))
+            .filter(|id| !id.is_empty())
+            .collect();
+        found.dedup();
+        Ok(found)
+    };
+    list().unwrap_or_default()
 }
 
 fn read_art(reference: IRandomAccessStreamReference) -> windows::core::Result<String> {
@@ -48,8 +100,9 @@ fn windows_now() -> i64 {
     (unix.as_nanos() / 100) as i64 + 116_444_736_000_000_000
 }
 
-fn read(known: &str) -> windows::core::Result<Track> {
-    let session = session()?;
+fn read(app: &AppHandle, known: &str) -> windows::core::Result<Track> {
+    let session = session(app)?;
+    let source = source_of(&session);
     let properties = session.TryGetMediaPropertiesAsync()?.join()?;
     let title = properties.Title()?.to_string();
     let artist = properties.Artist()?.to_string();
@@ -73,6 +126,7 @@ fn read(known: &str) -> windows::core::Result<Track> {
     };
     Ok(Track {
         key,
+        source,
         title,
         artist,
         playing,
@@ -84,14 +138,14 @@ fn read(known: &str) -> windows::core::Result<Track> {
 
 /// `None`, если ни один плеер не сообщает о себе.
 #[tauri::command(async)]
-pub fn media(known: String) -> Option<Track> {
-    read(&known).ok().filter(|t| !t.title.is_empty())
+pub fn media(known: String, app: AppHandle) -> Option<Track> {
+    read(&app, &known).ok().filter(|t| !t.title.is_empty())
 }
 
 #[tauri::command(async)]
-pub fn media_control(action: String) -> Result<(), String> {
+pub fn media_control(action: String, app: AppHandle) -> Result<(), String> {
     let run = || -> windows::core::Result<()> {
-        let session = session()?;
+        let session = session(&app)?;
         match action.as_str() {
             "toggle" => session.TryTogglePlayPauseAsync()?.join()?,
             "next" => session.TrySkipNextAsync()?.join()?,

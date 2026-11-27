@@ -16,10 +16,10 @@ import {
   SkipForward,
   SquareDashedMousePointer,
   Video,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
-import { Shortcut, Volume, call } from "../bridge";
+import { Shortcut, call } from "../bridge";
+import { VolumeRow } from "../Mixer";
+import { useSettings } from "../settings";
 import { stopTyping, typingProps } from "../typing";
 import { usePoll } from "../usePoll";
 import { useTrack } from "../useTrack";
@@ -29,6 +29,9 @@ const clock = (seconds: number) =>
 
 function Player({ active }: { active: boolean }) {
   const { track, refresh } = useTrack(1000, active);
+  const { settings, save } = useSettings(false);
+  const [players, setPlayers] = useState<string[]>([]);
+  usePoll(async () => setPlayers(await call("media_players")), 4000, active);
 
   const control = async (action: "toggle" | "next" | "previous") => {
     await call("media_control", { action });
@@ -45,8 +48,22 @@ function Player({ active }: { active: boolean }) {
     );
   }
 
+  const style = settings.homePlayer;
+  const others = players.filter((id) => !settings.hiddenPlayers.includes(id));
+
   return (
-    <section className="card player">
+    <section className={`card player is-${style}`}>
+      {style !== "compact" && track.art && <img className="backdrop" src={track.art} alt="" />}
+      {others.length > 1 && (
+        <select
+          className="player-choice"
+          aria-label="Какой плеер показывать"
+          value={track.source}
+          onChange={(e) => void save({ player: e.target.value }).then(() => setTimeout(() => void refresh(), 200))}
+        >
+          {others.map((id) => <option key={id} value={id}>{id.replace(/\.exe$/i, "").split("!")[0]}</option>)}
+        </select>
+      )}
       {track.art ? <img className="art" src={track.art} alt="" /> : <div className="art"><Music /></div>}
       <strong className="line">{track.title}</strong>
       <span className="line dim">{track.artist}</span>
@@ -66,41 +83,6 @@ function Player({ active }: { active: boolean }) {
         </button>
         <time>{clock(track.duration)}</time>
       </div>
-    </section>
-  );
-}
-
-function VolumeRow({ active }: { active: boolean }) {
-  const [volume, setVolume] = useState<Volume | null>(null);
-  usePoll(async () => setVolume(await call("volume")), 1000, active);
-
-  if (!volume) return <section className="card volume dim">Нет устройства вывода</section>;
-
-  const change = (next: { level?: number; muted?: boolean }) => {
-    setVolume({ ...volume, ...next });
-    void call("set_volume", next);
-  };
-
-  return (
-    <section
-      className="card volume"
-      onWheel={(e) =>
-        change({ level: Math.max(0, Math.min(100, volume.level - Math.sign(e.deltaY) * 2)) })
-      }
-    >
-      <button aria-label={volume.muted ? "Включить звук" : "Выключить звук"} onClick={() => change({ muted: !volume.muted })}>
-        {volume.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-      </button>
-      <input
-        type="range"
-        aria-label="Громкость"
-        min={0}
-        max={100}
-        value={volume.level}
-        onChange={(e) => change({ level: Number(e.target.value), muted: false })}
-      />
-      <span className="dim">{volume.level}</span>
-      <span className="device dim" title={volume.device}>{volume.device}</span>
     </section>
   );
 }
@@ -226,7 +208,7 @@ export function Home({ active, close, onRecord, onCommand, onError }: HomeProps)
     <div className="home">
       <div className="home-left">
         <Player active={active} />
-        <VolumeRow active={active} />
+        <VolumeRow active={active} onError={onError} />
       </div>
       <Actions onDone={close} onRecord={onRecord} onCommand={onCommand} onError={onError} />
       <Launcher active={active} onError={onError} />

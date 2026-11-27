@@ -2464,3 +2464,172 @@ kbd {
   background: #111113;
   resize: vertical;
 }
+/* Музыка */
+
+.music-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.music-pill img,
+.music-art {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.music-text {
+  width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.music-pill.is-lyrics .music-text {
+  width: 210px;
+  font-size: 12px;
+}
+
+.music-text .progress {
+  display: block;
+  height: 2px;
+  margin: 1px 0 0;
+}
+
+.music-text .progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.music-buttons {
+  display: flex;
+  gap: 2px;
+}
+
+.music-buttons button {
+  display: grid;
+  padding: 3px;
+  color: var(--text);
+}
+
+.player {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.player .backdrop {
+  position: absolute;
+  inset: -30px;
+  width: calc(100% + 60px);
+  height: calc(100% + 60px);
+  z-index: -1;
+  object-fit: cover;
+  filter: blur(38px) saturate(1.4);
+  opacity: 0.28;
+}
+
+.player.is-fill .backdrop {
+  opacity: 0.65;
+}
+
+.player.is-fill {
+  color: #fff;
+}
+
+.player.is-fill .dim,
+.player.is-fill time {
+  color: #ffffffb0;
+}
+
+.player.is-compact {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto;
+  align-content: center;
+  column-gap: 12px;
+}
+
+.player.is-compact .art {
+  grid-row: span 2;
+  width: 76px;
+  height: 76px;
+}
+
+.player.is-compact .progress,
+.player.is-compact .controls {
+  grid-column: 1 / -1;
+}
+
+.player-choice {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  max-width: 120px;
+}
+
+.player-choice,
+.volume select {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--card);
+  font: inherit;
+}
+
+.volume {
+  position: relative;
+}
+
+.volume select.device {
+  max-width: 112px;
+}
+
+.app-mixer {
+  position: absolute;
+  right: 0;
+  bottom: 46px;
+  left: 0;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--card);
+  z-index: 5;
+}
+
+.app-mixer > div {
+  display: grid;
+  grid-template-columns: 18px 110px 1fr 26px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.volume-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.volume-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.row select {
+  max-width: 100%;
+}

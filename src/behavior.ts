@@ -20,12 +20,17 @@ export function isLight(color: string): boolean {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
 }
 
+/** Что выбрано в самой Windows: узнаётся при запуске. */
+let system24 = true;
+export const setSystemClock = (is24: boolean) => (system24 = is24);
+
 export function formatClock(date: Date, format: Settings["timeFormat"], seconds: boolean): string {
-  return date.toLocaleTimeString(format === "auto" ? undefined : format === "12" ? "en-US" : "ru-RU", {
+  const is24 = format === "auto" ? system24 : format === "24";
+  return date.toLocaleTimeString(is24 ? "ru-RU" : "en-US", {
     hour: "2-digit",
     minute: "2-digit",
     second: seconds ? "2-digit" : undefined,
-    hourCycle: format === "24" ? "h23" : format === "12" ? "h12" : undefined,
+    hourCycle: is24 ? "h23" : "h12",
   });
 }
 
