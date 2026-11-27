@@ -6,6 +6,7 @@ mod audio;
 mod capture;
 mod clipboard;
 mod data;
+mod devices;
 mod events;
 mod files;
 mod history;
@@ -102,6 +103,7 @@ fn main() {
             media::media_players,
             periph::peripherals,
             periph::device_report,
+            devices::connected_devices,
             launcher::shortcuts,
             launcher::shortcut_open,
             launcher::shortcut_pick,

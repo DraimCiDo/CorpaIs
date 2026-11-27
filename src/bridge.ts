@@ -144,6 +144,7 @@ type Commands = {
   media_players: [undefined, Player[]];
   peripherals: [undefined, { name: string; level: number; kind: string }[]];
   device_report: [undefined, string];
+  connected_devices: [undefined, { name: string; kind: string; level: number | null }[]];
   shortcuts: [undefined, Shortcut[]];
   shortcut_open: [{ index: number }, void];
   shortcut_pick: [undefined, void];

@@ -2975,3 +2975,40 @@ select option {
   border-radius: 8px;
   background: #111113;
 }
+
+/* Вся периферия */
+
+.controls-tab.is-listing {
+  grid-template-rows: minmax(0, 150px) minmax(0, 1fr);
+}
+
+.controls-tab.is-listing .power {
+  display: none;
+}
+
+.all-devices ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 18px;
+}
+
+.all-devices li {
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.all-devices li svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.all-devices li .line {
+  flex: 1;
+}
+
+.tile.peripherals > strong {
+  flex: none;
+  min-height: 30px;
+}

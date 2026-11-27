@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Battery, Device, Load, Screen, Switches, call } from "../bridge";
 import { bytes } from "../format";
+import { deviceIcon } from "../deviceIcons";
 import { usePoll } from "../usePoll";
 
 type Props = { active: boolean; onError: (message: string) => void };
@@ -56,6 +57,7 @@ export function Controls({ active, onError }: Props) {
   const [screens, setScreens] = useState<Screen[]>([]);
   const [devices, setDevices] = useState<Device[] | "loading" | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
+  const [all, setAll] = useState<{ name: string; kind: string; level: number | null }[] | "loading" | null>(null);
   const [peripherals, setPeripherals] = useState<{ name: string; level: number }[]>([]);
   usePoll(async () => setPeripherals(await call("peripherals")), 15_000, active);
 
@@ -66,6 +68,7 @@ export function Controls({ active, onError }: Props) {
   useEffect(() => {
     if (!active) {
       setDevices(null);
+      setAll(null);
       setArmed(null);
       return;
     }
@@ -84,8 +87,16 @@ export function Controls({ active, onError }: Props) {
     void run(call("set_radio", { kind, on }));
   };
 
+  const showAll = () => {
+    if (all !== null) return setAll(null);
+    setDevices(null);
+    setAll("loading");
+    void call("connected_devices").then((found) => setAll((a) => a && found));
+  };
+
   const showDevices = () => {
     if (devices) return setDevices(null);
+    setAll(null);
     setDevices("loading");
     void call("bluetooth_devices").then((found) => setDevices((d) => d && found));
   };
@@ -100,7 +111,7 @@ export function Controls({ active, onError }: Props) {
   const radioNote = (on: boolean | null | undefined) => (on === null ? "Нет адаптера" : on ? "Включён" : "Выключен");
 
   return (
-    <div className="controls-tab">
+    <div className={all !== null ? "controls-tab is-listing" : "controls-tab"}>
       <div className="tiles">
         {switches && switches.wifi === null ? (
           <Tile
@@ -160,10 +171,18 @@ export function Controls({ active, onError }: Props) {
             title="Батарея"
             note={`${battery.percent} % · ${battery.charging ? "от сети" : "от батареи"}`}
             on={false}
+            extra={
+              <button className="tile-more" title="Вся подключённая периферия" aria-pressed={all !== null} onClick={showAll}>
+                <List size={16} />
+              </button>
+            }
           />
         ) : (
           <div className="card tile peripherals">
             <strong>Устройства</strong>
+            <button className="tile-more" title="Вся подключённая периферия" aria-pressed={all !== null} onClick={showAll}>
+              <List size={16} />
+            </button>
             {peripherals.length === 0 ? (
               <span className="dim">Никто не сообщает заряд</span>
             ) : (
@@ -178,7 +197,26 @@ export function Controls({ active, onError }: Props) {
         )}
       </div>
 
-      {devices ? (
+      {all !== null ? (
+        <div className="card devices all-devices">
+          {all === "loading" ? (
+            <p className="dim">Ищу устройства…</p>
+          ) : (
+            <ul>
+              {all.map((d) => {
+                const Icon = deviceIcon(d.kind);
+                return (
+                  <li key={`${d.kind}:${d.name}`}>
+                    <Icon size={14} />
+                    <span className="line">{d.name}</span>
+                    <span className="dim">{d.level === null ? "" : `${d.level} %`}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      ) : devices ? (
         <div className="card devices">
           {devices === "loading" ? (
             <p className="dim">Ищу устройства…</p>

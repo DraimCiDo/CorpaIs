@@ -17,7 +17,7 @@ pub struct Peripheral {
     pub kind: String,
 }
 
-fn entry(name: String, level: u8, kind: &str) -> Peripheral {
+pub fn entry(name: String, level: u8, kind: &str) -> Peripheral {
     Peripheral {
         name,
         level,

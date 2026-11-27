@@ -28,6 +28,7 @@ const answers: Record<string, unknown> = {
   app_volumes: [],
   media_players: [],
   peripherals: [{ name: "ROG", level: 80, kind: "mouse" }],
+  connected_devices: [{ name: "Мышь", kind: "mouse", level: 80 }, { name: "Микрофон", kind: "microphone", level: null }],
   front_window: { process: "", desktop: true, fullscreen: false, covering: false },
   open_programs: ["code.exe", "chrome.exe"],
   monitors: ["1 · 2560×1440"],
