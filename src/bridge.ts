@@ -1,7 +1,8 @@
-// Связь с Rust. В обычном браузере (npm run dev) всё заменяется заглушками,
+// Связь с Rust. В обычном браузере (npm run dev) вместо системы отвечают примеры из mock.ts,
 // чтобы интерфейс можно было смотреть без сборки приложения.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { mock } from "./mock";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -9,28 +10,70 @@ export const inTauri = "__TAURI_INTERNALS__" in window;
 export type Cursor = { x: number; y: number };
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Battery = { percent: number; charging: boolean };
+export type Clip = {
+  id: number;
+  text: string | null;
+  preview: string | null;
+  source: string;
+  created: number;
+  pinned: boolean;
+};
+export type Track = {
+  key: string;
+  title: string;
+  artist: string;
+  playing: boolean;
+  position: number;
+  duration: number;
+  art: string | null;
+};
+export type Volume = { level: number; muted: boolean; device: string };
+export type Shortcut = { name: string; target: string; icon: string | null };
+
+type Commands = {
+  set_hit_area: [{ area: Rect }, void];
+  set_typing: [{ on: boolean }, void];
+  battery: [undefined, Battery | null];
+  clips: [{ query: string }, Clip[]];
+  clip_use: [{ id: number; paste: boolean }, void];
+  clip_pin: [{ id: number }, void];
+  clip_remove: [{ id: number }, void];
+  clip_clear: [undefined, void];
+  clipboard_text: [undefined, string];
+  copy_text: [{ text: string }, void];
+  paste_plain: [undefined, void];
+  media: [{ known: string }, Track | null];
+  media_control: [{ action: "toggle" | "next" | "previous" }, void];
+  volume: [undefined, Volume | null];
+  set_volume: [{ level?: number; muted?: boolean }, void];
+  shortcuts: [undefined, Shortcut[]];
+  shortcut_open: [{ index: number }, void];
+  shortcut_pick: [undefined, void];
+  shortcut_link: [{ link: string }, void];
+  shortcut_remove: [{ index: number }, void];
+  snip_area: [undefined, void];
+};
+
+export function call<K extends keyof Commands>(
+  command: K,
+  ...args: Commands[K][0] extends undefined ? [] : [Commands[K][0]]
+): Promise<Commands[K][1]> {
+  const payload = args[0] as Record<string, unknown> | undefined;
+  return (inTauri ? invoke(command, payload) : mock(command, payload)) as Promise<Commands[K][1]>;
+}
+
+function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
+  if (!inTauri) return () => {};
+  const unlisten = listen<T>(name, (event) => handler(event.payload));
+  return () => void unlisten.then((stop) => stop());
+}
 
 export function onCursor(handler: (cursor: Cursor) => void): () => void {
-  if (!inTauri) {
-    const move = (e: MouseEvent) => handler({ x: e.clientX, y: e.clientY });
-    window.addEventListener("mousemove", move);
-    return () => window.removeEventListener("mousemove", move);
-  }
-  const unlisten = listen<Cursor>("cursor", (event) => handler(event.payload));
-  return () => void unlisten.then((stop) => stop());
+  if (inTauri) return subscribe("cursor", handler);
+  const move = (e: MouseEvent) => handler({ x: e.clientX, y: e.clientY });
+  window.addEventListener("mousemove", move);
+  return () => window.removeEventListener("mousemove", move);
 }
 
-export function onToggle(handler: () => void): () => void {
-  if (!inTauri) return () => {};
-  const unlisten = listen("toggle", handler);
-  return () => void unlisten.then((stop) => stop());
-}
-
-/** Область окна, которая принимает клики. Всё остальное пропускает их насквозь. */
-export function setHitArea(area: Rect): void {
-  if (inTauri) void invoke("set_hit_area", { area });
-}
-
-export async function getBattery(): Promise<Battery | null> {
-  return inTauri ? invoke<Battery | null>("battery") : null;
-}
+export const onToggle = (handler: () => void) => subscribe("toggle", handler);
+export const onClipboard = (handler: () => void) => subscribe("clipboard-changed", handler);

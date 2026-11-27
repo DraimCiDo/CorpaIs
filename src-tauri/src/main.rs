@@ -1,7 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
+mod clipboard;
+mod history;
+mod image;
+mod input;
 mod island;
+mod launcher;
+mod media;
 mod power;
+
+use std::sync::Mutex;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -17,9 +26,44 @@ fn main() {
             let _ = app.emit("toggle", ());
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(island::HitArea::default())
-        .invoke_handler(tauri::generate_handler![island::set_hit_area, power::battery])
+        .manage(input::Typing::default())
+        .invoke_handler(tauri::generate_handler![
+            island::set_hit_area,
+            power::battery,
+            input::set_typing,
+            clipboard::clips,
+            clipboard::clip_use,
+            clipboard::clip_pin,
+            clipboard::clip_remove,
+            clipboard::clip_clear,
+            clipboard::clipboard_text,
+            clipboard::copy_text,
+            clipboard::paste_plain,
+            media::media,
+            media::media_control,
+            audio::volume,
+            audio::set_volume,
+            launcher::shortcuts,
+            launcher::shortcut_open,
+            launcher::shortcut_pick,
+            launcher::shortcut_link,
+            launcher::shortcut_remove,
+            launcher::snip_area,
+        ])
         .setup(|app| {
+            // Переменная позволяет держать данные в другой папке (переносной запуск, проверки).
+            let data = match std::env::var_os("CORPAIS_DATA_DIR") {
+                Some(dir) => dir.into(),
+                None => app.path().app_data_dir()?,
+            };
+            std::fs::create_dir_all(&data)?;
+            let database = rusqlite::Connection::open(data.join("corpais.db"))?;
+            app.manage(clipboard::Store(Mutex::new(history::History::new(database)?)));
+            app.manage(launcher::Launcher::load(data.join("launcher.json")));
+            clipboard::watch(app.handle().clone());
+
             let window = app
                 .get_webview_window("island")
                 .ok_or("окно острова не создано")?;

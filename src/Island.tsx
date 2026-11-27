@@ -12,9 +12,13 @@ import {
   SlidersHorizontal,
   Type,
 } from "lucide-react";
-import { Cursor, Rect, onCursor, onToggle, setHitArea } from "./bridge";
+import { Cursor, Rect, call, onCursor, onToggle } from "./bridge";
 import { Pill } from "./Pill";
 import { islandPath } from "./shape";
+import { Clipboard } from "./tabs/Clipboard";
+import { Home } from "./tabs/Home";
+import { TextTools } from "./tabs/TextTools";
+import { isTyping, stopTyping } from "./typing";
 
 /** Должно совпадать с шириной окна в tauri.conf.json. */
 const WINDOW_WIDTH = 760;
@@ -58,6 +62,30 @@ export function Island() {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
+  const [error, setError] = useState("");
+  const close = useCallback(() => setOpen(false), []);
+
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(""), 3500);
+    return () => clearTimeout(timer);
+  }, [error]);
+
+  // Escape и уход в другое окно возвращают клавиатуру и закрывают остров.
+  useEffect(() => {
+    const leave = () => {
+      if (!isTyping()) return;
+      stopTyping();
+      if (!state.current.pinned) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && leave();
+    window.addEventListener("blur", leave);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("keydown", key);
+    };
+  }, []);
 
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -110,7 +138,8 @@ export function Island() {
   }, []);
 
   useEffect(() => {
-    setHitArea(hitRect(open));
+    void call("set_hit_area", { area: hitRect(open) });
+    if (!open) stopTyping();
     animate();
   }, [open, animate]);
 
@@ -146,7 +175,8 @@ export function Island() {
       const { open, pinned } = state.current;
       const inside = contains(hitRect(open), c);
       if (!open) schedule(inside ? true : null);
-      else schedule(!inside && !pinned ? false : null);
+      // Пока человек печатает, уход курсора остров не закрывает.
+      else schedule(!inside && !pinned && !isTyping() ? false : null);
     });
     const stopToggle = onToggle(() => {
       schedule(null);
@@ -173,7 +203,7 @@ export function Island() {
         className={open ? "body is-open" : "body"}
         style={{ width: CLOSED.width, height: CLOSED.height }}
       >
-        <Pill />
+        <Pill active={!open} />
 
         <div className="panel" inert={!open}>
           <header className="bar">
@@ -210,11 +240,24 @@ export function Island() {
             </div>
           </header>
 
-          <main className="page">
-            <active.icon size={40} strokeWidth={1.5} />
-            <h1>{active.label}</h1>
-            <p>Появится на этапе {active.stage}.</p>
+          <main className="content">
+            {tab === "home" ? (
+              <Home active={open} close={close} onError={setError} />
+            ) : tab === "clipboard" ? (
+              <Clipboard active={open} close={close} onError={setError} />
+            ) : tab !== "text" ? (
+              <div className="page">
+                <active.icon size={40} strokeWidth={1.5} />
+                <h1>{active.label}</h1>
+                <p>Появится на этапе {active.stage}.</p>
+              </div>
+            ) : null}
+            {/* Вкладка не размонтируется, чтобы набранный текст не пропадал. */}
+            <div className="keep" hidden={tab !== "text"}>
+              <TextTools onError={setError} />
+            </div>
           </main>
+          {error && <div className="toast" role="alert">{error}</div>}
         </div>
       </div>
     </>

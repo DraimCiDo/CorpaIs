@@ -1,0 +1,235 @@
+//! Слежение за буфером обмена и команды вкладки «Буфер».
+
+use std::borrow::Cow;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use arboard::{Clipboard, ImageData};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use windows::core::{w, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HGLOBAL, HWND};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, GetClipboardData, GetClipboardOwner, GetClipboardSequenceNumber,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
+};
+use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+use crate::history::{Content, Entry, History};
+use crate::image;
+use crate::input::{self, Typing};
+
+/// Тексты и картинки крупнее этого не запоминаются.
+const MAX_TEXT: usize = 1_000_000;
+const MAX_PIXELS: usize = 40_000_000;
+
+pub struct Store(pub Mutex<History>);
+
+fn with<T>(
+    store: &State<'_, Store>,
+    action: impl FnOnce(&History) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    let history = store.0.lock().map_err(|e| e.to_string())?;
+    action(&history).map_err(|e| e.to_string())
+}
+
+pub fn watch(app: AppHandle) {
+    thread::spawn(move || {
+        // То, что лежало в буфере до запуска, не записывается.
+        let mut seen = unsafe { GetClipboardSequenceNumber() };
+        loop {
+            thread::sleep(Duration::from_millis(300));
+            let number = unsafe { GetClipboardSequenceNumber() };
+            if number == seen {
+                continue;
+            }
+            seen = number;
+            // Программа-источник может ещё держать буфер открытым.
+            thread::sleep(Duration::from_millis(60));
+            if capture(&app) {
+                let _ = app.emit("clipboard-changed", ());
+            }
+        }
+    });
+}
+
+fn capture(app: &AppHandle) -> bool {
+    if is_private() {
+        return false;
+    }
+    let Ok(mut clipboard) = Clipboard::new() else {
+        return false;
+    };
+    let source = source_name();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default();
+    let store = app.state::<Store>();
+
+    if let Ok(text) = clipboard.get_text() {
+        if text.trim().is_empty() || text.len() > MAX_TEXT {
+            return false;
+        }
+        return with(&store, |h| h.add(Content::Text(&text), &source, now)).is_ok();
+    }
+    let Ok(picture) = clipboard.get_image() else {
+        return false;
+    };
+    let (width, height) = (picture.width as u32, picture.height as u32);
+    if picture.width * picture.height > MAX_PIXELS {
+        return false;
+    }
+    let (small_width, small_height, small) = image::shrink(width, height, &picture.bytes, 96);
+    let (Some(png), Some(thumb)) = (
+        image::encode_png(width, height, &picture.bytes),
+        image::encode_png(small_width, small_height, &small),
+    ) else {
+        return false;
+    };
+    let content = Content::Image { png: &png, thumb: &thumb };
+    with(&store, |h| h.add(content, &source, now)).is_ok()
+}
+
+/// Менеджеры паролей помечают копии, которые нельзя сохранять в историю.
+fn is_private() -> bool {
+    unsafe {
+        let exclude =
+            RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+        if IsClipboardFormatAvailable(exclude).is_ok() {
+            return true;
+        }
+        let history = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+        if IsClipboardFormatAvailable(history).is_err() {
+            return false;
+        }
+        // Если прочитать пометку не вышло, считаем запись приватной.
+        if OpenClipboard(None).is_err() {
+            return true;
+        }
+        let mut allowed = false;
+        if let Ok(handle) = GetClipboardData(history) {
+            let memory = HGLOBAL(handle.0);
+            let pointer = GlobalLock(memory) as *const u32;
+            if !pointer.is_null() {
+                allowed = *pointer != 0;
+                let _ = GlobalUnlock(memory);
+            }
+        }
+        let _ = CloseClipboard();
+        !allowed
+    }
+}
+
+/// Имя программы, из которой скопировали.
+fn source_name() -> String {
+    unsafe {
+        let window: HWND = GetClipboardOwner().unwrap_or_else(|_| GetForegroundWindow());
+        let mut process = 0;
+        GetWindowThreadProcessId(window, Some(&mut process));
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else {
+            return String::new();
+        };
+        let mut buffer = [0u16; 512];
+        let mut length = buffer.len() as u32;
+        let found = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        )
+        .is_ok();
+        let _ = CloseHandle(handle);
+        if !found {
+            return String::new();
+        }
+        let path = String::from_utf16_lossy(&buffer[..length as usize]);
+        std::path::Path::new(&path)
+            .file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+}
+
+#[tauri::command(async)]
+pub fn clips(query: String, store: State<'_, Store>) -> Result<Vec<Entry>, String> {
+    let mut entries = with(&store, |h| h.list(&query))?;
+    for entry in &mut entries {
+        entry.preview = entry.thumb.take().map(|png| image::data_url("image/png", &png));
+        // Списку хватает начала: полный текст берётся из базы при вставке.
+        if let Some(text) = &mut entry.text {
+            if let Some((cut, _)) = text.char_indices().nth(300) {
+                text.truncate(cut);
+            }
+        }
+    }
+    Ok(entries)
+}
+
+#[tauri::command(async)]
+pub fn clip_use(
+    id: i64,
+    paste: bool,
+    window: WebviewWindow,
+    store: State<'_, Store>,
+    typing: State<'_, Typing>,
+) -> Result<(), String> {
+    let (text, png) = with(&store, |h| h.content(id))?;
+    let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
+    if let Some(text) = text {
+        clipboard.set_text(text).map_err(|e| e.to_string())?;
+    } else if let Some((width, height, bytes)) = png.as_deref().and_then(image::decode_png) {
+        let picture = ImageData {
+            width: width as usize,
+            height: height as usize,
+            bytes: Cow::Owned(bytes),
+        };
+        clipboard.set_image(picture).map_err(|e| e.to_string())?;
+    }
+    if paste {
+        input::paste(&window, &typing)?;
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn clip_pin(id: i64, store: State<'_, Store>) -> Result<(), String> {
+    with(&store, |h| h.toggle_pin(id))
+}
+
+#[tauri::command(async)]
+pub fn clip_remove(id: i64, store: State<'_, Store>) -> Result<(), String> {
+    with(&store, |h| h.remove(id))
+}
+
+#[tauri::command(async)]
+pub fn clip_clear(store: State<'_, Store>) -> Result<(), String> {
+    with(&store, |h| h.clear())
+}
+
+#[tauri::command(async)]
+pub fn clipboard_text() -> String {
+    Clipboard::new()
+        .and_then(|mut c| c.get_text())
+        .unwrap_or_default()
+}
+
+#[tauri::command(async)]
+pub fn copy_text(text: String) -> Result<(), String> {
+    Clipboard::new()
+        .and_then(|mut c| c.set_text(text))
+        .map_err(|e| e.to_string())
+}
+
+/// Вставка без форматирования: в буфере остаётся только сам текст.
+#[tauri::command(async)]
+pub fn paste_plain(window: WebviewWindow, typing: State<'_, Typing>) -> Result<(), String> {
+    let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
+    let text = clipboard.get_text().map_err(|_| "В буфере нет текста".to_string())?;
+    clipboard.set_text(text).map_err(|e| e.to_string())?;
+    input::paste(&window, &typing)
+}
