@@ -184,15 +184,18 @@ function Folders() {
   );
 }
 
-function TimerPanel({ onError }: { onError: (message: string) => void }) {
+function TimerPanel({ active, onError }: { active: boolean; onError: (message: string) => void }) {
   const { timer } = useStore(scheduleStore);
   const [now, setNow] = useState(Date.now);
   const [custom, setCustom] = useState("");
 
+  const endsAt = timer?.endsAt;
   useEffect(() => {
+    if (!active || endsAt == null) return;
+    setNow(Date.now());
     const clock = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(clock);
-  }, []);
+  }, [active, endsAt]);
 
   const start = (seconds: number, label: string) =>
     scheduleStore.set((v) => s.startTimer(v, { seconds, label }, Date.now()));
@@ -279,7 +282,7 @@ function Reminders({ draft, setDraft, onError }: {
   );
 }
 
-export function Note({ onError }: { onError: (message: string) => void }) {
+export function Note({ active, onError }: { active: boolean; onError: (message: string) => void }) {
   const notes = useStore(notesStore);
   const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState("");
@@ -294,7 +297,7 @@ export function Note({ onError }: { onError: (message: string) => void }) {
         {loaded && <NoteEditor key={folder.id} folder={folder} onRemind={(text) => setDraft(`${text.trim()} `)} />}
       </div>
       <aside className="card side-panel">
-        <TimerPanel onError={onError} />
+        <TimerPanel active={active} onError={onError} />
         <Reminders draft={draft} setDraft={setDraft} onError={onError} />
       </aside>
     </div>

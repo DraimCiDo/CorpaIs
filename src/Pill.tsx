@@ -17,6 +17,7 @@ import { WeatherIcon } from "./WeatherIcon";
 
 
 type Props = {
+  active: boolean;
   settings: Settings;
   track: Track | null;
   indicators: Indicators | null;
@@ -31,22 +32,32 @@ type Props = {
 };
 
 /** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
-export function Pill({ settings, track, indicators, download, weather, character, agent, devices, battery, obs }: Props) {
+export function Pill({ active, settings, track, indicators, download, weather, character, agent, devices, battery, obs }: Props) {
   const [now, setNow] = useState(() => new Date());
   const { timer } = useStore(scheduleStore);
   const files = useStore(shelfStore).length;
 
+  const showClock = settings.showClock && settings.pillMusic !== "mini";
+  const timerRunning = timer?.endsAt != null;
   useEffect(() => {
-    const clock = window.setInterval(() => setNow(new Date()), 500);
-    return () => clearInterval(clock);
-  }, []);
+    if (!active || (!showClock && !timerRunning)) return;
+    const period = timerRunning ? 500 : settings.seconds ? 1000 : 60_000;
+    let timeout: number;
+    const update = () => {
+      const date = new Date();
+      setNow(date);
+      timeout = window.setTimeout(update, period - date.getTime() % period);
+    };
+    update();
+    return () => clearTimeout(timeout);
+  }, [active, showClock, settings.seconds, timerRunning]);
 
   const Icon = battery?.charging ? BatteryCharging : BatteryMedium;
 
   const music = track && settings.pillMusic !== "normal" ? track : null;
   const [load, setLoad] = useState<Load | null>(null);
   // Нагрузка измеряется, только если её просят показывать.
-  usePoll(async () => setLoad(await call("load_meter")), 2000, settings.loadPill.length > 0);
+  usePoll(async () => setLoad(await call("load_meter")), 2000, active && settings.loadPill.length > 0);
   const meters: Record<string, [string, string]> = load
     ? { cpu: ["ЦП", `${load.cpu}%`], memory: ["ОЗУ", `${load.memory}%`], gpu: ["ГП", load.gpu === null ? "—" : `${load.gpu}%`], net: ["↓", bytes(load.down)] }
     : {};
@@ -54,7 +65,7 @@ export function Pill({ settings, track, indicators, download, weather, character
 
   return (
     <div className="pill">
-      {music && <MusicPill track={music} style={settings.pillMusic} lyrics={settings.lyrics} />}
+      {music && <MusicPill track={music} style={settings.pillMusic} lyrics={active && settings.lyrics} />}
       {character}
       {!music && <span className="side">{track?.art && <img src={track.art} alt="" />}</span>}
       {agent && (
@@ -98,7 +109,7 @@ export function Pill({ settings, track, indicators, download, weather, character
           <span className="dim">{bytes(download.speed)}/с</span>
         </span>
       )}
-      {settings.showClock && settings.pillMusic !== "mini" && <span>{formatClock(now, settings.timeFormat, settings.seconds)}</span>}
+      {showClock && <span>{formatClock(now, settings.timeFormat, settings.seconds)}</span>}
       {weather && (
         <span className="pill-weather">
           <WeatherIcon code={weather.now.code} day={weather.now.day} size={16} />

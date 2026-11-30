@@ -57,6 +57,7 @@ function Player({ active }: { active: boolean }) {
       {style !== "compact" && track.art && <img className="backdrop" src={track.art} alt="" />}
       {others.length > 1 && (
         <Select
+          enabled={active}
           className="player-choice"
           label="Какой плеер показывать"
           value={track.source}

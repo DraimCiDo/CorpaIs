@@ -10,19 +10,25 @@ type Props = {
   onChange: (value: string) => void;
   className?: string;
   title?: string;
+  enabled?: boolean;
 };
 
 /**
  * Выпадающий список в виде самой программы: системный `<select>` рисует Windows.
  * Список не выходит за край острова (`data-popup-bounds`), иначе щелчок ушёл бы сквозь окно.
  */
-export default function Select({ label, value, options, onChange, className, title }: Props) {
+export default function Select({ label, value, options, onChange, className, title, enabled = true }: Props) {
   const anchor = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const [open, setOpen] = useState(false);
+  const [expanded, setOpen] = useState(false);
+  const open = enabled && expanded;
   const [at, setAt] = useState<Place | null>(null);
   const [active, setActive] = useState(0);
   const chosen = options.findIndex(([id]) => id === value);
+
+  useLayoutEffect(() => {
+    if (!enabled) setOpen(false);
+  }, [enabled]);
 
   const show = () => {
     setActive(Math.max(0, chosen));
@@ -90,6 +96,7 @@ export default function Select({ label, value, options, onChange, className, tit
         type="button"
         className={className ? `select ${className}` : "select"}
         aria-label={label}
+        disabled={!enabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         title={title}

@@ -1,4 +1,4 @@
-import { CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { CSSProperties, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePoll } from "./usePoll";
 import { coverColor, normalize, wavePath } from "./wave";
 import {
@@ -28,7 +28,6 @@ import { useTrack } from "./useTrack";
 import { useObs } from "./obs";
 import { MUSIC_WIDTH } from "./MusicPill";
 import { RecordStrip } from "./RecordStrip";
-import { Chat } from "./tabs/Chat";
 import { Weather } from "./tabs/Weather";
 import { useRecorders } from "./useRecorders";
 import { precipitationSoon, temperature, useForecast } from "./weather";
@@ -41,11 +40,13 @@ import { useStore } from "./store";
 import { addToShelf, scheduleStore, shelfStore } from "./stores";
 import { Clipboard } from "./tabs/Clipboard";
 import { Home } from "./tabs/Home";
-import { Note } from "./tabs/Note";
 import { Shelf } from "./tabs/Shelf";
-import { TextTools } from "./tabs/TextTools";
 import { isTyping, stopTyping } from "./typing";
 import { setSource } from "./sites";
+
+const Chat = lazy(() => import("./tabs/Chat").then((m) => ({ default: m.Chat })));
+const Note = lazy(() => import("./tabs/Note").then((m) => ({ default: m.Note })));
+const TextTools = lazy(() => import("./tabs/TextTools").then((m) => ({ default: m.TextTools })));
 
 /** Должно совпадать с шириной окна в tauri.conf.json. */
 const WINDOW_WIDTH = 760;
@@ -94,11 +95,18 @@ function hitRect(size: Size, margin: number): Rect {
 const contains = (r: Rect, c: Cursor) =>
   c.x >= r.x && c.x <= r.x + r.width && c.y >= r.y - 1 && c.y <= r.y + r.height;
 
+function cursorPull(c: Cursor, size: Size, liquid: boolean) {
+  return liquid && Math.abs(c.x - CENTER) < size.width / 2
+    ? Math.max(0, 9 - Math.abs(c.y - size.height) / 8)
+    : 0;
+}
+
 export function Island() {
   const [open, setOpen] = useState(false);
   const [command, setCommand] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
+  const [textVisited, setTextVisited] = useState(false);
   const [error, setError] = useState("");
   const [spoken, setSpoken] = useState("");
   const schedule = useStore(scheduleStore);
@@ -172,16 +180,23 @@ export function Island() {
   const waveRef = useRef<SVGPathElement>(null);
   const [waveColor, setWaveColor] = useState("");
   const waving = Boolean(track?.playing) && (settings.edgeSpectrum || settings.character === "liquid" || settings.liquidUnder);
-  const listening = waving && !hidden0(settings, front) && (settings.edgeSpectrum || settings.character === "liquid" || settings.liquidUnder);
-  useEffect(() => {
-    setWaveColor("");
-    if (track?.art) void coverColor(track.art).then(setWaveColor, () => {});
-  }, [track?.art]);
+
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth, height: closedHeight } : SIZES[view];
   // Прячется только свёрнутый остров: карточки, команды и запись выходят сами.
   const reason = view === "closed" ? hideReason(settings, front, Boolean(track?.playing)) : null;
   const revealable = canReveal(reason, settings);
   const hidden = reason !== null && !(revealed && revealable);
+  const listening = waving && !hidden && !hidden0(settings, front) && (view === "closed" || view === "open");
+  const waveArt = listening ? track?.art : null;
+  useEffect(() => {
+    setWaveColor("");
+    if (!waveArt) return;
+    let cancelled = false;
+    void coverColor(waveArt).then((color) => {
+      if (!cancelled) setWaveColor(color);
+    }, () => {});
+    return () => { cancelled = true; };
+  }, [waveArt]);
   const gap = settings.shape === "capsule" ? CAPSULE_GAP : 0;
   const festive = holidayNow(settings, new Date());
   useEffect(() => void call("snow_set", { on: festive && settings.screenSnow && !front.fullscreen }), [festive, settings.screenSnow, front.fullscreen]);
@@ -209,6 +224,7 @@ export function Island() {
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
+  const rippleTimer = useRef(0);
 
   const close = useCallback(() => setOpen(false), []);
   const closeCommand = useCallback((launched = false) => {
@@ -229,6 +245,7 @@ export function Island() {
   const openTab = useCallback((id: string) => {
     stopTyping();
     setCommand(false);
+    if (id === "text") setTextVisited(true);
     setTab(id as TabId);
     setOpen(true);
   }, []);
@@ -251,8 +268,7 @@ export function Island() {
       m.height += m.vh * dt;
       m.radius += (goal.radius - m.radius) * Math.min(dt * 12, 1);
 
-      const near = Math.abs(c.x - CENTER) < m.width / 2 && c.y - m.height < 70;
-      const pullGoal = near && state.current.liquid ? Math.max(0, 9 - Math.abs(c.y - m.height) / 8) : 0;
+      const pullGoal = cursorPull(c, m, state.current.liquid && !state.current.hidden);
       m.pull += (pullGoal - m.pull) * Math.min(dt * 10, 1);
 
       const { view: shownView } = state.current;
@@ -270,23 +286,30 @@ export function Island() {
             bottom: m.height + (state.current.capsule ? CAPSULE_GAP : 0),
           })
         : "");
-      if (bodyRef.current) {
-        bodyRef.current.style.width = `${m.width}px`;
-        bodyRef.current.style.height = `${m.height}px`;
+      const style = bodyRef.current?.style;
+      if (style) {
+        const width = `${Math.round(m.width * 100) / 100}px`;
+        const height = `${Math.round(m.height * 100) / 100}px`;
+        if (style.width !== width) style.width = width;
+        if (style.height !== height) style.height = height;
       }
 
       const settled =
         Math.abs(goal.width - m.width) < 0.2 &&
         Math.abs(goal.height - m.height) < 0.2 &&
+        Math.abs(goal.radius - m.radius) < 0.2 &&
         Math.abs(m.vw) + Math.abs(m.vh) < 1 &&
         Math.abs(pullGoal - m.pull) < 0.05;
       // Жидкий край не замирает; кадры берутся реже, когда больше ничего не движется.
-      frame.current = !settled
-        ? requestAnimationFrame(step)
-        : state.current.ripple
-          ? window.setTimeout(() => requestAnimationFrame(step), 66)
-          : 0;
+      frame.current = settled ? 0 : requestAnimationFrame(step);
+      if (settled && state.current.ripple && !spikes) {
+        rippleTimer.current = window.setTimeout(() => {
+          rippleTimer.current = 0;
+          frame.current = requestAnimationFrame(step);
+        }, 66);
+      }
     };
+    clearTimeout(rippleTimer.current);
     frame.current = requestAnimationFrame(step);
   }, []);
 
@@ -339,6 +362,7 @@ export function Island() {
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
+      clearTimeout(rippleTimer.current);
       frame.current = 0;
     },
     [],
@@ -346,15 +370,17 @@ export function Island() {
 
   // Таймер и напоминания проверяются всегда, даже когда остров свёрнут.
   useEffect(() => {
+    if (schedule.timer?.endsAt == null && schedule.reminders.length === 0) return;
     const clock = setInterval(() => {
       const current = scheduleStore.get();
-      if (tick(current, Date.now()) !== current) {
-        scheduleStore.set((s) => tick(s, Date.now()));
+      const now = Date.now();
+      if (tick(current, now) !== current) {
+        scheduleStore.set((value) => tick(value, now));
         void call("beep", { sound: latestSettings.current.settings.timerSound });
       }
     }, 500);
     return () => clearInterval(clock);
-  }, []);
+  }, [schedule.timer?.endsAt, schedule.reminders.length]);
 
   useEffect(() => {
     if (!error) return;
@@ -409,8 +435,10 @@ export function Island() {
         if (!focused && view === "open" && !pinned && !contains(area, cursor.current)) plan(false);
       }),
       onCursor((c) => {
+        const m = motion.current;
+        const pull = state.current.liquid && !state.current.hidden;
+        if (cursorPull(c, m, pull) || cursorPull(cursor.current, m, pull)) animate();
         cursor.current = c;
-        animate();
         const { view, pinned, area, hidden, revealable, size } = state.current;
         const inside = contains(area, c);
         setLook((old) => {
@@ -551,7 +579,7 @@ export function Island() {
           });
         }}
       >
-        <Pill settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature && !settings.hiddenBlocks.includes("weather") ? forecast : null}
+        <Pill active={view === "closed" && !hidden} settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature && !settings.hiddenBlocks.includes("weather") ? forecast : null}
           battery={battery}
           agent={live.agent}
           devices={live.devices}
@@ -601,6 +629,7 @@ export function Island() {
                   aria-pressed={id === tab}
                   onClick={() => {
                     stopTyping();
+                    if (id === "text") setTextVisited(true);
                     setTab(id);
                   }}
                 >
@@ -636,34 +665,36 @@ export function Island() {
           </header>
 
           <main className="content">
-            {tab === "home" ? (
-              <Home
-                active={isOpen}
-                close={close}
-                onCommand={toggleCommand}
-                onRecord={() => {
-                  setOpen(false);
-                  void recorders.toggleRecording();
-                }}
-                onError={setError}
-              />
-            ) : tab === "clipboard" ? (
-              <Clipboard active={isOpen} onError={setError} />
-            ) : tab === "shelf" ? (
-              <Shelf active={isOpen} onError={setError} />
-            ) : tab === "chat" ? (
-              <Chat active={isOpen} onError={setError} />
-            ) : tab === "note" ? (
-              <Note onError={setError} />
-            ) : tab === "weather" ? (
-              <Weather onError={setError} />
-            ) : tab === "controls" ? (
-              <Controls active={isOpen} onError={setError} />
-            ) : null}
-            {/* Вкладка не размонтируется, чтобы набранный текст не пропадал. */}
-            <div className="keep" hidden={tab !== "text"}>
-              <TextTools onError={setError} />
-            </div>
+            <Suspense fallback={null}>
+              {tab === "home" ? (
+                <Home
+                  active={isOpen}
+                  close={close}
+                  onCommand={toggleCommand}
+                  onRecord={() => {
+                    setOpen(false);
+                    void recorders.toggleRecording();
+                  }}
+                  onError={setError}
+                />
+              ) : tab === "clipboard" ? (
+                <Clipboard active={isOpen} onError={setError} />
+              ) : tab === "shelf" ? (
+                <Shelf active={isOpen} onError={setError} />
+              ) : tab === "chat" ? (
+                <Chat active={isOpen} onError={setError} />
+              ) : tab === "note" ? (
+                <Note active={isOpen} onError={setError} />
+              ) : tab === "weather" ? (
+                <Weather onError={setError} />
+              ) : tab === "controls" ? (
+                <Controls active={isOpen} onError={setError} />
+              ) : null}
+              {/* Вкладка не размонтируется, чтобы набранный текст не пропадал. */}
+              <div className="keep" hidden={tab !== "text"}>
+                {textVisited && <TextTools onError={setError} />}
+              </div>
+            </Suspense>
           </main>
         </div>
         {error && view !== "error" && <div className="toast" role="alert">{error}</div>}

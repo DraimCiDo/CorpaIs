@@ -1,6 +1,6 @@
 [package]
 name = "corpais"
-version = "0.9.3"
+version = "0.9.4"
 edition = "2021"
 
 [build-dependencies]
@@ -28,6 +28,7 @@ getrandom = "0.3"
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39.1"
 windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
 winreg = "0.56"
 windows-collections = "0.3"

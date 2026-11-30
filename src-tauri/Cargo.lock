@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "corpais"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -761,6 +761,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tiny_http",
+ "webview2-com",
  "windows 0.62.2",
  "windows-capture",
  "windows-collections",

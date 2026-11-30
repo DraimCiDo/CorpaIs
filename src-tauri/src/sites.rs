@@ -8,8 +8,12 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
+use webview2_com::{
+    Microsoft::Web::WebView2::Win32::ICoreWebView2_3, TrySuspendCompletedHandler,
+};
+use windows::core::Interface;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNOACTIVATE};
+use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
 
 const SITES: [(&str, &str, &str); 10] = [
     ("chatgpt", "ChatGPT", "https://chatgpt.com/"),
@@ -70,21 +74,37 @@ fn embedded(app: &AppHandle, site: &str) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
-/// Показ и скрытие напрямую: Tauri не знает, что окно показано без фокуса,
-/// и его hide() после этого ничего не делает.
-fn present(window: &WebviewWindow, how: SHOW_WINDOW_CMD) -> Result<(), String> {
-    let handle = window.hwnd().map_err(|e| e.to_string())?;
-    unsafe {
-        let _ = ShowWindow(HWND(handle.0), how);
-    }
-    Ok(())
+/// HWND показывается без активации. Отдельно меняется видимость контроллера,
+/// чтобы скрытая страница перестала работать в фоне и сохранила свой сеанс.
+fn present(window: &WebviewWindow, visible: bool) -> Result<(), String> {
+    let handle = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    window
+        .with_webview(move |webview| unsafe {
+            let controller = webview.controller();
+            if visible {
+                let _ = controller.SetIsVisible(true);
+                let _ = ShowWindow(HWND(handle as _), SW_SHOWNOACTIVATE);
+            } else {
+                let _ = ShowWindow(HWND(handle as _), SW_HIDE);
+                if controller.SetIsVisible(false).is_ok() {
+                    if let Ok(page) = controller
+                        .CoreWebView2()
+                        .and_then(|page| page.cast::<ICoreWebView2_3>())
+                    {
+                        let done = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
+                        let _ = page.TrySuspend(&done);
+                    }
+                }
+            }
+        })
+        .map_err(|e| e.to_string())
 }
 
 fn hide_views(app: &AppHandle, keep: &str) {
     for (id, ..) in SITES {
         if id != keep {
             if let Some(window) = app.get_webview_window(&format!("view-{id}")) {
-                let _ = present(&window, SW_HIDE);
+                let _ = present(&window, false);
             }
         }
     }
@@ -106,7 +126,6 @@ pub fn site_show(
     *wanted.0.lock().map_err(|e| e.to_string())? = Some(site.clone());
     let origin = window.inner_position().map_err(|e| e.to_string())?;
     let view = embedded(&app, &site)?;
-    hide_views(&app, &site);
     view.set_size(PhysicalSize::new(width.max(1), height.max(1)))
         .map_err(|e| e.to_string())?;
     view.set_position(PhysicalPosition::new(origin.x + x, origin.y + y))
@@ -119,7 +138,8 @@ pub fn site_show(
     if current.as_deref() != Some(site.as_str()) {
         return Ok(());
     }
-    present(&view, SW_SHOWNOACTIVATE)
+    hide_views(&app, &site);
+    present(&view, true)
 }
 
 

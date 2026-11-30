@@ -49,6 +49,7 @@ export function VolumeRow({ active, onError }: Props) {
       </button>
       {devices && devices.outputs.length > 0 ? (
         <Select
+          enabled={active}
           className="device"
           label="Куда идёт звук"
           title={volume.device}
