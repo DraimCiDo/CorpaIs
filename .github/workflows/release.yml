@@ -22,6 +22,14 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Only sign code that is already in main
+        run: |
+          git fetch -q --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::Коммит не входит в main: ключ подписи для него не используется"
+            exit 1
+          fi
       - name: Check versions and the signing key
         id: version
         env:
@@ -154,4 +162,9 @@ jobs:
           # Сначала черновик: пока не залиты все файлы, обновления его не видят.
           gh release create "$GITHUB_REF_NAME" dist-release/* \
             --verify-tag --draft --title "CorpaIs $VERSION" --notes-file release-notes.md
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          # «Latest» (по нему идут обновления) получает только самая новая версия:
+          # повтор старого запуска не должен откатить обновления назад.
+          newest=$({ gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName --jq '.[].tagName'; echo "$GITHUB_REF_NAME"; } | sort -V | tail -n 1)
+          if [ "$newest" = "$GITHUB_REF_NAME" ]; then latest=true; else latest=false; fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$latest"

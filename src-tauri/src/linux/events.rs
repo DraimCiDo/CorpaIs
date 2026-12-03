@@ -10,7 +10,7 @@ use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use zbus::zvariant::OwnedValue;
 
 use super::front::X11;
-use super::{desktop, output, property, session_bus, wayland, Desktop};
+use super::{desktop, output, output_within, property, session_bus, wayland, Desktop};
 
 /// Открыта ли камера какой-нибудь программой этого пользователя. Обход всех
 /// процессов не бесплатен, поэтому ответ держится несколько секунд.
@@ -55,7 +55,7 @@ pub fn camera_in_use() -> bool {
     // программы, пользующиеся порталом: тогда узел камеры работает.
     let found = direct
         || service
-            && output("pw-dump", &[])
+            && output_within("pw-dump", &[], Duration::from_secs(2))
                 .and_then(|text| serde_json::from_str(&text).ok())
                 .is_some_and(|dump| camera_node_running(&dump));
     *cache = Some((Instant::now(), found));

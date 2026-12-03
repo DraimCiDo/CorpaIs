@@ -107,11 +107,7 @@ pub fn watch(app: AppHandle) {
     let changes = crate::linux::clipboard::changes();
     thread::spawn(move || {
         for change in changes {
-            // Событие о более новой копии может идти чуть позже самих данных.
-            let unchanged = || {
-                thread::sleep(Duration::from_millis(100));
-                crate::linux::clipboard::latest() == change.number
-            };
+            let unchanged = || crate::linux::clipboard::unchanged(change.number);
             if !change.private && capture(&app, &unchanged) {
                 let _ = app.emit("clipboard-changed", ());
             }

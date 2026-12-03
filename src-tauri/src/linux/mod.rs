@@ -129,6 +129,33 @@ pub fn output(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Как [`output`], но не ждёт дольше `limit`: зависшая программа завершается.
+pub fn output_within(program: &str, args: &[&str], limit: Duration) -> Option<String> {
+    let mut child = command(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut pipe = child.stdout.take()?;
+    // Читает отдельный поток: переполненный канал остановил бы программу.
+    let (sender, text) = channel();
+    std::thread::spawn(move || {
+        let mut data = Vec::new();
+        if std::io::Read::read_to_end(&mut pipe, &mut data).is_ok() {
+            let _ = sender.send(data);
+        }
+    });
+    let data = text.recv_timeout(limit);
+    if data.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().ok()?;
+    data.ok()
+        .filter(|_| status.success())
+        .map(|d| String::from_utf8_lossy(&d).into_owned())
+}
+
 /// Выполняет и объясняет по-русски, если не вышло.
 pub fn run(program: &str, args: &[&str]) -> Result<(), String> {
     let out = command(program).args(args).output().map_err(|e| {
@@ -221,5 +248,19 @@ mod tests {
         assert_eq!(desktop_from("ubuntu:GNOME", false, false), Desktop::Gnome);
         assert_eq!(desktop_from("Hyprland", true, false), Desktop::Hyprland);
         assert_eq!(desktop_from("", false, false), Desktop::Other);
+    }
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    use super::*;
+
+    #[test]
+    fn stuck_program_is_not_waited_for() {
+        let limit = Duration::from_millis(300);
+        assert_eq!(output_within("echo", &["ok"], limit).as_deref(), Some("ok\n"));
+        let started = std::time::Instant::now();
+        assert!(output_within("sleep", &["20"], limit).is_none());
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

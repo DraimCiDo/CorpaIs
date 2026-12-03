@@ -100,12 +100,7 @@ fn tool(program: &str, args: &[&str], path: &PathBuf) -> Option<(u32, u32, Vec<u
 }
 
 fn grim(path: &PathBuf, monitor: &str) -> Option<(u32, u32, Vec<u8>)> {
-    let target = path.to_string_lossy();
-    if monitor.is_empty() {
-        tool("grim", &[&target], path)
-    } else {
-        tool("grim", &["-o", monitor, &target], path)
-    }
+    tool("grim", &["-o", monitor, &path.to_string_lossy()], path)
 }
 
 /// Выход (монитор) в Hyprland и Sway: имя и место на рабочем столе.
@@ -217,13 +212,15 @@ fn wayland_shot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
     let path = scratch.file();
     let encoded = |w: u32, h: u32, rgba: &[u8]| image::encode_png(w, h, rgba).ok_or("Не удалось снять экран");
     if matches!(desktop(), Desktop::Hyprland | Desktop::Sway | Desktop::Other) && has("grim") {
-        let focused = focused_output();
-        let name = focused.as_ref().map_or("", |o| o.name.as_str());
-        if let Some((w, h, rgba)) = grim(&path, name) {
-            let Some(focused) = focused else {
-                // Без имени выхода grim снимает весь рабочий стол.
-                return crop_to_island(app, w, h, rgba);
-            };
+        let Some(focused) = focused_output() else {
+            // Выход под курсором неизвестен: снимается монитор острова.
+            let area = island_monitor(app)?;
+            if let Some((w, h, rgba)) = tool("grim", &["-g", &area.1, &path.to_string_lossy()], &path) {
+                return Ok((Area { width: w, height: h, ..area.0 }, encoded(w, h, &rgba)?));
+            }
+            return portal_shot(app);
+        };
+        if let Some((w, h, rgba)) = grim(&path, &focused.name) {
             // Монитор известен по выходу: по одному размеру одинаковые не различить.
             let area = match monitor_for(app, &focused) {
                 Some(found) => Area { width: w, height: h, ..found },
@@ -239,6 +236,35 @@ fn wayland_shot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
             return Ok((monitor_of(app, w, h)?, encoded(w, h, &rgba)?));
         }
     }
+    portal_shot(app)
+}
+
+/// Монитор острова и его прямоугольник в записи, понятной `grim -g`.
+fn island_monitor(app: &AppHandle) -> Result<(Area, String), String> {
+    let monitor = app
+        .get_webview_window("island")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| app.available_monitors().ok()?.into_iter().next())
+        .ok_or("Монитор не найден")?;
+    let (position, size) = (*monitor.position(), *monitor.size());
+    let area = Area { x: position.x, y: position.y, width: size.width, height: size.height };
+    let region = grim_region(&area, monitor.scale_factor());
+    Ok((area, region))
+}
+
+/// grim считает в логических точках, окна — в физических.
+fn grim_region(area: &Area, scale: f64) -> String {
+    let logical = |v: f64| (v / scale).round() as i64;
+    format!(
+        "{},{} {}x{}",
+        logical(area.x.into()),
+        logical(area.y.into()),
+        logical(area.width.into()),
+        logical(area.height.into())
+    )
+}
+
+fn portal_shot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
     let file = portal()?;
     let shot = read_png(&file).ok_or("Не удалось прочитать снимок портала");
     // Портал оставляет файл в «Изображениях»: он не нужен.
