@@ -16,7 +16,7 @@ pub mod sites;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::channel;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
@@ -146,13 +146,21 @@ pub fn output_within(program: &str, args: &[&str], limit: Duration) -> Option<St
             let _ = sender.send(data);
         }
     });
-    let data = text.recv_timeout(limit);
-    if data.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait().ok()?;
-    data.ok()
-        .filter(|_| status.success())
+    let until = Instant::now() + limit;
+    let data = text.recv_timeout(limit).ok();
+    // Закрыть вывод и не завершиться тоже можно: срок общий.
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if data.is_some() && Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    data.filter(|_| status.is_some_and(|s| s.success()))
         .map(|d| String::from_utf8_lossy(&d).into_owned())
 }
 
@@ -261,6 +269,7 @@ mod waiting_tests {
         assert_eq!(output_within("echo", &["ok"], limit).as_deref(), Some("ok\n"));
         let started = std::time::Instant::now();
         assert!(output_within("sleep", &["20"], limit).is_none());
+        assert!(output_within("sh", &["-c", "exec 1>&-; exec sleep 20"], limit).is_none());
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

@@ -203,7 +203,16 @@ data_control!(
 );
 
 /// Предлагает ли владелец буфера пометку о секрете.
-fn x11_private(x: &X11, window: u32) -> Option<bool> {
+fn x11_private(x: &X11) -> Option<bool> {
+    // Своё окно на каждый вопрос: опоздавший ответ на прежний не примется за этот.
+    let window = input_window(x)?;
+    let answer = x11_targets(x, window);
+    let _ = x.connection.destroy_window(window);
+    let _ = x.connection.flush();
+    answer
+}
+
+fn x11_targets(x: &X11, window: u32) -> Option<bool> {
     let (clipboard, targets, slot) = (x.atom("CLIPBOARD")?, x.atom("TARGETS")?, x.atom("CORPAIS_TARGETS")?);
     let secret = x.atom(SECRET)?;
     x.connection
@@ -213,6 +222,9 @@ fn x11_private(x: &X11, window: u32) -> Option<bool> {
     for _ in 0..50 {
         while let Some(event) = x.connection.poll_for_event().ok()? {
             if let Event::SelectionNotify(done) = event {
+                if done.requestor != window {
+                    continue;
+                }
                 let reply = x
                     .connection
                     .get_property(true, window, done.property, AtomEnum::ANY, 0, 1024)
@@ -248,10 +260,9 @@ fn x11(sender: Sender<Change>) -> Option<()> {
     let (numbers, queue) = channel::<u64>();
     thread::spawn(move || {
         let Some(x) = X11::open() else { return };
-        let Some(window) = input_window(&x) else { return };
         for number in queue {
             // Не удалось спросить — считаем запись приватной.
-            let private = x11_private(&x, window).unwrap_or(true);
+            let private = x11_private(&x).unwrap_or(true);
             if sender.send(Change { private, number }).is_err() {
                 return;
             }
@@ -316,6 +327,7 @@ mod tests {
                 change = next;
             }
             assert_eq!(arboard::Clipboard::new().unwrap().get_text().unwrap(), text);
+            assert!(!change.private);
             change
         };
         let first = copy("first");
