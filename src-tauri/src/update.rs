@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 use tauri::{AppHandle, State};
-use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_updater::{Updater, UpdaterExt};
 
 use crate::record::Recorder;
 
@@ -19,6 +19,19 @@ pub struct Status {
     available: Option<Available>,
 }
 
+/// Ключ AppImage в latest.json. Он назван по нужной версии glibc: копии 0.10.0,
+/// собранные под более старую, ищут «linux-x86_64» и не заменят себя файлом,
+/// который у них может не запуститься. Тот же ключ — в scripts/release-files.mjs.
+#[cfg(target_os = "linux")]
+const APPIMAGE_TARGET: &str = "linux-x86_64-glibc239";
+
+fn updater(app: &AppHandle) -> Result<Updater, String> {
+    let builder = app.updater_builder();
+    #[cfg(target_os = "linux")]
+    let builder = builder.target(APPIMAGE_TARGET);
+    builder.build().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> Result<Status, String> {
     let current = app.package_info().version.to_string();
@@ -26,9 +39,7 @@ pub async fn update_check(app: AppHandle) -> Result<Status, String> {
     if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none() {
         return Ok(Status { current, available: None });
     }
-    let update = app
-        .updater()
-        .map_err(|e| e.to_string())?
+    let update = updater(&app)?
         .check()
         .await
         .map_err(|e| format!("Не удалось проверить обновления: {e}"))?;
@@ -48,9 +59,7 @@ pub async fn update_install(app: AppHandle, recorder: State<'_, Recorder>) -> Re
     if recorder.active() {
         return Err("Сначала остановите запись экрана".into());
     }
-    let update = app
-        .updater()
-        .map_err(|e| e.to_string())?
+    let update = updater(&app)?
         .check()
         .await
         .map_err(|e| e.to_string())?

@@ -221,7 +221,7 @@ function General({ settings, save, peek }: PageProps) {
     <>
       <Card title="Запуск и поведение">
         <Switch title={linux ? "Запускать при входе в систему" : "Запускать вместе с Windows"} on={settings.autostart} change={(autostart) => save({ autostart })} />
-        <Switch title="Показывать на скриншотах и в записи" note={linux ? "Linux не позволяет скрыть остров от захвата другими программами" : "Обычно остров на них не попадает"} disabled={linux} on={linux || settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
+        <Switch title="Показывать на скриншотах и в записи" note={linux ? "Недоступно в Linux: другие программы видят остров всегда, а из своих снимков CorpaIs его убирает" : "Обычно остров на них не попадает"} disabled={linux} on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
         <Switch title="Ускорение видеокартой" note="Выключите, если остров мигает или тормозит рядом с тяжёлыми программами. Действует после перезапуска" on={settings.gpu} change={(gpu) => save({ gpu })} />
       </Card>
 

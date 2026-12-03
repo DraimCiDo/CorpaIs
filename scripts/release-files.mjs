@@ -56,7 +56,8 @@ function assemble(from, to) {
     version,
     notes: text,
     pub_date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
-    platforms: { "windows-x86_64": platform("-setup.exe"), "linux-x86_64": platform(".AppImage") },
+    // Ключ Linux — как APPIMAGE_TARGET в src-tauri/src/update.rs.
+    platforms: { "windows-x86_64": platform("-setup.exe"), "linux-x86_64-glibc239": platform(".AppImage") },
   };
   one(".deb");
   one(".rpm");
