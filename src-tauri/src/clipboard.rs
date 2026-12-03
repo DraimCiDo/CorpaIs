@@ -95,7 +95,7 @@ pub fn watch(app: AppHandle) {
             seen = number;
             // Программа-источник может ещё держать буфер открытым.
             thread::sleep(Duration::from_millis(60));
-            if capture(&app) {
+            if capture(&app, &|| unsafe { GetClipboardSequenceNumber() } == number) {
                 let _ = app.emit("clipboard-changed", ());
             }
         }
@@ -107,7 +107,12 @@ pub fn watch(app: AppHandle) {
     let changes = crate::linux::clipboard::changes();
     thread::spawn(move || {
         for change in changes {
-            if !change.private && capture(&app) {
+            // Событие о более новой копии может идти чуть позже самих данных.
+            let unchanged = || {
+                thread::sleep(Duration::from_millis(100));
+                crate::linux::clipboard::latest() == change.number
+            };
+            if !change.private && capture(&app, &unchanged) {
                 let _ = app.emit("clipboard-changed", ());
             }
         }
@@ -119,7 +124,9 @@ fn source_name() -> String {
     crate::linux::front::active_process()
 }
 
-fn capture(app: &AppHandle) -> bool {
+/// `unchanged` отвечает, лежит ли в буфере всё та же проверенная копия: иначе
+/// прочитанным мог оказаться пароль, скопированный уже после проверки.
+fn capture(app: &AppHandle, unchanged: &dyn Fn() -> bool) -> bool {
     #[cfg(windows)]
     if is_private() {
         return false;
@@ -142,7 +149,7 @@ fn capture(app: &AppHandle) -> bool {
     let store = app.state::<Store>();
 
     if let Ok(text) = with_clipboard(|c| c.get_text()) {
-        if text.trim().is_empty() || text.len() > MAX_TEXT {
+        if text.trim().is_empty() || text.len() > MAX_TEXT || !unchanged() {
             return false;
         }
         return with(&store, |h| h.add(Content::Text(&text), &source, now, limit)).is_ok();
@@ -151,7 +158,7 @@ fn capture(app: &AppHandle) -> bool {
         return false;
     };
     let (width, height) = (picture.width as u32, picture.height as u32);
-    if picture.width * picture.height > MAX_PIXELS {
+    if picture.width * picture.height > MAX_PIXELS || !unchanged() {
         return false;
     }
     let (small_width, small_height, small) = image::shrink(width, height, &picture.bytes, 96);

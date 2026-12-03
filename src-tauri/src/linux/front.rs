@@ -222,28 +222,37 @@ fn hyprland() -> Report {
     }
 }
 
-/// Обходит дерево Sway: окна — это листья с именем программы.
-fn sway_tree(node: &Value, report: &mut Report) {
+/// Обходит дерево Sway: окна — это листья с именем программы. `covering` —
+/// прямоугольник развёрнутого на весь экран предка: развернуть можно и целую
+/// группу окон, а у самого окна внутри неё признака нет.
+fn sway_tree(node: &Value, covering: Option<(i32, i32, i32, i32)>, report: &mut Report) {
+    let rect = || {
+        let side = |key| node["rect"][key].as_i64().unwrap_or(0) as i32;
+        (side("x"), side("y"), side("width"), side("height"))
+    };
+    // Рабочие столы Sway тоже помечает fullscreen_mode, но это не окна.
+    let container = !matches!(node["type"].as_str(), Some("root" | "output" | "workspace"));
+    let full = container && node["fullscreen_mode"].as_u64().is_some_and(|f| f > 0);
+    let covering = covering.or_else(|| full.then(rect));
     let process = node["app_id"]
         .as_str()
         .or_else(|| node["window_properties"]["class"].as_str());
     if let Some(process) = process {
         let process = process.to_lowercase();
         if node["focused"].as_bool() == Some(true) {
-            let rect = |key| node["rect"][key].as_i64().unwrap_or(0) as i32;
             report.active = Some(Active {
                 process: process.clone(),
                 pid: node["pid"].as_u64().unwrap_or(0) as u32,
                 desktop: false,
-                fullscreen: node["fullscreen_mode"].as_u64().is_some_and(|f| f > 0),
-                area: (rect("x"), rect("y"), rect("width"), rect("height")),
+                fullscreen: covering.is_some(),
+                area: covering.unwrap_or_else(rect),
             });
         }
         report.programs.push(process);
     }
     for key in ["nodes", "floating_nodes"] {
         for child in node[key].as_array().into_iter().flatten() {
-            sway_tree(child, report);
+            sway_tree(child, covering, report);
         }
     }
 }
@@ -251,7 +260,7 @@ fn sway_tree(node: &Value, report: &mut Report) {
 fn sway() -> Report {
     let mut report = Report::default();
     if let Some(tree) = json("swaymsg", &["-t", "get_tree", "-r"]) {
-        sway_tree(&tree, &mut report);
+        sway_tree(&tree, None, &mut report);
         report.active.get_or_insert(Active { desktop: true, ..Default::default() });
     }
     report
@@ -447,8 +456,22 @@ mod tests {
         assert_eq!(report.active.unwrap().process, "kate");
         let tree = serde_json::json!({"nodes":[{"nodes":[{"app_id":"Foot","focused":true,"fullscreen_mode":1,"rect":{"x":1,"y":2,"width":3,"height":4}}]}]});
         let mut found = Report::default();
-        sway_tree(&tree, &mut found);
+        sway_tree(&tree, None, &mut found);
         assert_eq!(found.programs, ["foot"]);
         assert!(found.active.unwrap().fullscreen);
+
+        let group = serde_json::json!({"type":"workspace","fullscreen_mode":1,"nodes":[
+            {"type":"con","fullscreen_mode":1,"rect":{"x":0,"y":0,"width":1920,"height":1080},"nodes":[
+                {"type":"con","app_id":"kate","focused":true,"fullscreen_mode":0,"rect":{"x":0,"y":0,"width":960,"height":1080}}]}]});
+        let mut found = Report::default();
+        sway_tree(&group, None, &mut found);
+        let active = found.active.unwrap();
+        assert!(active.fullscreen);
+        assert_eq!(active.area, (0, 0, 1920, 1080));
+
+        let plain = serde_json::json!({"type":"workspace","fullscreen_mode":1,"nodes":[{"type":"con","app_id":"kate","focused":true,"fullscreen_mode":0}]});
+        let mut found = Report::default();
+        sway_tree(&plain, None, &mut found);
+        assert!(!found.active.unwrap().fullscreen);
     }
 }

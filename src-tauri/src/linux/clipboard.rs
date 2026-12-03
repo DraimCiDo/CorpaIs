@@ -2,6 +2,7 @@
 //! как у менеджеров буфера) или расширение XFixes в X11.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
 
@@ -23,6 +24,19 @@ const SECRET: &str = "x-kde-passwordManagerHint";
 /// Очередная копия: можно ли её запоминать.
 pub struct Change {
     pub private: bool,
+    /// Порядковый номер копии, см. [`latest`].
+    pub number: u64,
+}
+
+static LATEST: AtomicU64 = AtomicU64::new(0);
+
+fn advance() -> u64 {
+    LATEST.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Номер последней замеченной смены буфера.
+pub fn latest() -> u64 {
+    LATEST.load(Ordering::SeqCst)
 }
 
 #[derive(Default)]
@@ -37,12 +51,13 @@ struct Watch {
 
 impl Watch {
     fn selection(&mut self, offer: Option<ObjectId>) {
+        let number = advance();
         let mimes = offer.and_then(|id| self.offers.remove(&id));
         if !std::mem::replace(&mut self.started, true) {
             return;
         }
         if let (Some(mimes), Some(sender)) = (mimes, &self.sender) {
-            let _ = sender.send(Change { private: mimes.iter().any(|m| m == SECRET) });
+            let _ = sender.send(Change { private: mimes.iter().any(|m| m == SECRET), number });
         }
     }
 }
@@ -173,22 +188,39 @@ fn x11_private(x: &X11, window: u32) -> Option<bool> {
     None
 }
 
-fn x11(sender: Sender<Change>) -> Option<()> {
-    let x = X11::open()?;
-    x.connection.xfixes_query_version(5, 0).ok()?.reply().ok()?;
+fn input_window(x: &X11) -> Option<u32> {
     let window = x.connection.generate_id().ok()?;
     x.connection
         .create_window(0, window, x.root, 0, 0, 1, 1, 0, WindowClass::INPUT_ONLY, 0, &CreateWindowAux::new())
         .ok()?;
+    Some(window)
+}
+
+fn x11(sender: Sender<Change>) -> Option<()> {
+    let x = X11::open()?;
+    x.connection.xfixes_query_version(5, 0).ok()?.reply().ok()?;
+    let window = input_window(&x)?;
     x.connection
         .xfixes_select_selection_input(window, x.atom("CLIPBOARD")?, SelectionEventMask::SET_SELECTION_OWNER)
         .ok()?;
     x.connection.flush().ok()?;
-    loop {
-        if let Event::XfixesSelectionNotify(_) = x.connection.wait_for_event().ok()? {
+    // Спрашивает о пометке отдельное соединение: ожидая ответа, нельзя
+    // пропустить известие о следующей копии.
+    let (numbers, queue) = channel::<u64>();
+    thread::spawn(move || {
+        let Some(x) = X11::open() else { return };
+        let Some(window) = input_window(&x) else { return };
+        for number in queue {
             // Не удалось спросить — считаем запись приватной.
             let private = x11_private(&x, window).unwrap_or(true);
-            sender.send(Change { private }).ok()?;
+            if sender.send(Change { private, number }).is_err() {
+                return;
+            }
+        }
+    });
+    loop {
+        if let Event::XfixesSelectionNotify(_) = x.connection.wait_for_event().ok()? {
+            numbers.send(advance()).ok()?;
         }
     }
 }

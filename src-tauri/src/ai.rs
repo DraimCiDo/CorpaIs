@@ -369,8 +369,8 @@ mod tests {
     }
 
     #[test]
-    // В Linux нужна настоящая связка ключей: `cargo test secret -- --ignored`.
-    #[cfg_attr(target_os = "linux", ignore)]
+    // Linux-вариант с настоящей связкой ключей — в linux/ai.rs.
+    #[cfg(windows)]
     fn secret_is_protected_and_returned() {
         let sealed = protect(b"secret").unwrap();
         assert_ne!(sealed, b"secret");

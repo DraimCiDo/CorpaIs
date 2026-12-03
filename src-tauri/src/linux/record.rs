@@ -3,7 +3,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,8 +15,21 @@ use crate::linux::{self, capture, desktop, has, output, wayland, Desktop};
 use crate::settings::Current;
 
 struct Active {
+    program: &'static str,
     child: Child,
     path: PathBuf,
+}
+
+impl Active {
+    /// Программа ещё работает: она могла упасть уже после запуска.
+    fn running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
+/// Удачно ли дописан файл. ffmpeg, остановленный сигналом, выходит с кодом 255.
+fn finished_well(program: &str, status: ExitStatus) -> bool {
+    status.success() || program == "ffmpeg" && status.code() == Some(255)
 }
 
 #[derive(Default)]
@@ -25,7 +38,7 @@ pub struct Recorder(Mutex<Option<Active>>);
 impl Recorder {
     /// Идёт ли запись прямо сейчас.
     pub fn active(&self) -> bool {
-        self.0.lock().is_ok_and(|a| a.is_some())
+        self.0.lock().is_ok_and(|mut a| a.as_mut().is_some_and(Active::running))
     }
 
     /// При выходе запись надо закончить, иначе файл останется испорченным.
@@ -116,7 +129,7 @@ fn plan(app: &AppHandle, wishes: &Wishes, path: &Path) -> Result<(&'static str, 
 #[tauri::command(async)]
 pub fn record_start(app: AppHandle, recorder: State<'_, Recorder>) -> Result<(), String> {
     let mut active = recorder.0.lock().map_err(|e| e.to_string())?;
-    if active.is_some() {
+    if active.as_mut().is_some_and(Active::running) {
         return Ok(());
     }
     let wishes = wishes(&app);
@@ -153,25 +166,37 @@ pub fn record_start(app: AppHandle, recorder: State<'_, Recorder>) -> Result<(),
         let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("причина неизвестна");
         return Err(format!("{program} не начал запись: {last}"));
     }
-    *active = Some(Active { child, path });
+    *active = Some(Active { program, child, path });
     Ok(())
 }
 
 /// Просит программу закончить файл и ждёт этого.
 fn stop(mut active: Active) -> Result<PathBuf, String> {
-    // SIGINT, а не SIGKILL: все три программы по нему дописывают файл.
-    linux::run("kill", &["-INT", &active.child.id().to_string()])?;
+    if active.running() {
+        // SIGINT, а не SIGKILL: все три программы по нему дописывают файл.
+        linux::run("kill", &["-INT", &active.child.id().to_string()])?;
+    }
     let until = Instant::now() + Duration::from_secs(20);
-    while active.child.try_wait().map_err(|e| e.to_string())?.is_none() {
+    let status = loop {
+        if let Some(status) = active.child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
         if Instant::now() > until {
             let _ = active.child.kill();
             let _ = active.child.wait();
             return Err("Запись не завершилась вовремя".into());
         }
         thread::sleep(Duration::from_millis(100));
-    }
+    };
     if std::fs::metadata(&active.path).map_or(0, |m| m.len()) == 0 {
         return Err("Файл записи не появился".into());
+    }
+    if !finished_well(active.program, status) {
+        return Err(format!(
+            "{} завершился с ошибкой, запись может быть повреждена: {}",
+            active.program,
+            active.path.display()
+        ));
     }
     Ok(active.path)
 }
@@ -182,4 +207,20 @@ pub fn record_stop(recorder: State<'_, Recorder>) -> Result<String, String> {
     let active = recorder.0.lock().map_err(|e| e.to_string())?.take();
     let path = stop(active.ok_or("Запись не идёт")?)?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::process::ExitStatusExt;
+
+    use super::*;
+
+    #[test]
+    fn failed_recorder_is_not_a_finished_file() {
+        let exit = |code: i32| ExitStatus::from_raw(code << 8);
+        assert!(finished_well("gpu-screen-recorder", exit(0)));
+        assert!(finished_well("ffmpeg", exit(255)));
+        assert!(!finished_well("wf-recorder", exit(255)));
+        assert!(!finished_well("ffmpeg", exit(1)));
+    }
 }
