@@ -62,14 +62,14 @@ function Row({ title, note, children, wide }: { title: string; note?: string; ch
   );
 }
 
-const Toggle = ({ on, change, label }: { on: boolean; change: (on: boolean) => void; label: string }) => (
-  <input type="checkbox" role="switch" aria-label={label} checked={on} onChange={(e) => change(e.target.checked)} />
+const Toggle = ({ on, change, label, disabled }: { on: boolean; change: (on: boolean) => void; label: string; disabled?: boolean }) => (
+  <input type="checkbox" role="switch" aria-label={label} checked={on} disabled={disabled} onChange={(e) => change(e.target.checked)} />
 );
 
 /** Строка с переключателем: подпись строки служит и названием переключателя. */
-const Switch = ({ title, note, on, change }: { title: string; note?: string; on: boolean; change: (on: boolean) => void }) => (
+const Switch = ({ title, note, on, change, disabled }: { title: string; note?: string; on: boolean; change: (on: boolean) => void; disabled?: boolean }) => (
   <Row title={title} note={note}>
-    <Toggle label={title} on={on} change={change} />
+    <Toggle label={title} on={on} change={change} disabled={disabled} />
   </Row>
 );
 
@@ -221,7 +221,7 @@ function General({ settings, save, peek }: PageProps) {
     <>
       <Card title="Запуск и поведение">
         <Switch title={linux ? "Запускать при входе в систему" : "Запускать вместе с Windows"} on={settings.autostart} change={(autostart) => save({ autostart })} />
-        <Switch title="Показывать на скриншотах и в записи" note="Обычно остров на них не попадает" on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
+        <Switch title="Показывать на скриншотах и в записи" note={linux ? "Недоступно в Linux: другие программы видят остров всегда, а из своих снимков CorpaIs его убирает" : "Обычно остров на них не попадает"} disabled={linux} on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
         <Switch title="Ускорение видеокартой" note="Выключите, если остров мигает или тормозит рядом с тяжёлыми программами. Действует после перезапуска" on={settings.gpu} change={(gpu) => save({ gpu })} />
       </Card>
 

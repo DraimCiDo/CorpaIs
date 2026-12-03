@@ -143,7 +143,7 @@ CorpaIs живёт у верхнего края экрана и не мешае�
 
 Основная цель — KDE Plasma в Wayland; поддерживаются также Hyprland, Sway и X11. В GNOME остров работает через XWayland.
 
-Скачайте со [страницы релизов](https://github.com/DraimCiDo/CorpaIs/releases/latest) пакет `.deb`, `.rpm` или AppImage (или соберите сами, см. «Для разработчиков»). Сам себя обновляет только AppImage; новые `.deb` и `.rpm` ставятся вручную.
+Скачайте со [страницы релизов](https://github.com/DraimCiDo/CorpaIs/releases/latest) пакет `.deb`, `.rpm` или AppImage (или соберите сами, см. «Для разработчиков»). Сам себя обновляет только AppImage; новые `.deb` и `.rpm` ставятся вручную. AppImage требует glibc 2.39 или новее (Ubuntu 24.04, Fedora 40, Arch).
 
 Что нужно в системе:
 
