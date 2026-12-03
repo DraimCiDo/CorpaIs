@@ -99,7 +99,7 @@ export default function Select({ label, value, options, onChange, className, tit
         disabled={!enabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={title}
+        title={open ? undefined : title}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={keys}
       >
@@ -123,9 +123,13 @@ export default function Select({ label, value, options, onChange, className, tit
               role="option"
               aria-selected={id === value}
               className={i === active ? "is-active" : undefined}
-              onPointerEnter={() => setActive(i)}
+              onPointerEnter={(e) => {
+                setActive(i);
+                // Подсказка нужна только обрезанному названию: иначе она закрывает список.
+                const text = e.currentTarget.firstElementChild!;
+                e.currentTarget.title = text.scrollWidth > text.clientWidth ? name : "";
+              }}
               onClick={() => pick(id)}
-              title={name}
             >
               <span>{name}</span>
               {id === value && <Check size={13} />}

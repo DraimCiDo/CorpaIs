@@ -6,6 +6,7 @@
 //! Клики мимо острова пропускаются областью ввода: курсор опрашивать не нужно,
 //! окно получает события мыши только над самим островом.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -152,11 +153,11 @@ pub fn place(
             *spot = Spot { monitor: area, x: logical(work.position.x + left), y: logical(top), zoom };
         }
     }
-    REGION_DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
+    REGION_DIRTY.store(true, Ordering::SeqCst);
     Ok(())
 }
 
-static REGION_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static REGION_DIRTY: AtomicBool = AtomicBool::new(true);
 
 fn region_of(area: crate::island::Rect, zoom: f64) -> Region {
     if area.width <= 0.0 || area.height <= 0.0 {
@@ -169,21 +170,55 @@ fn region_of(area: crate::island::Rect, zoom: f64) -> Region {
     Region::create_rectangle(&RectangleInt::new(left, top, right - left, bottom - top))
 }
 
+/// Окно острова для сообщений о курсоре извне.
+static TARGET: OnceLock<WebviewWindow> = OnceLock::new();
+static GLOBAL: AtomicBool = AtomicBool::new(false);
+
+/// Сообщает ли композитор курсор по всему экрану. Тогда события самого окна
+/// не нужны: «курсор ушёл» от них спорил бы с настоящим положением.
+pub fn global_pointer() -> bool {
+    GLOBAL.load(Ordering::Relaxed)
+}
+
+/// Курсор в логических пикселях рабочего стола; `own` — угол окна острова.
+pub fn pointer_at(x: f64, y: f64, own: Option<(f64, f64)>) {
+    let Some(window) = TARGET.get() else { return };
+    GLOBAL.store(true, Ordering::Relaxed);
+    let spot = spot();
+    let (left, top) = own.unwrap_or((spot.x.into(), spot.y.into()));
+    let zoom = window.state::<Shell>().zoom();
+    let _ = window.emit("cursor", Cursor { x: (x - left) / zoom, y: (y - top) / zoom });
+}
+
+fn moved_over(window: &WebviewWindow, (x, y): (f64, f64)) {
+    if !global_pointer() {
+        let zoom = window.state::<Shell>().zoom();
+        let _ = window.emit("cursor", Cursor { x: x / zoom, y: y / zoom });
+    }
+}
+
 /// Сообщает интерфейсу о курсоре и держит область ввода равной присланной им.
 pub fn watch_cursor(window: WebviewWindow) {
+    let _ = TARGET.set(window.clone());
     let moved = window.clone();
     let _ = window.with_webview(move |webview| {
         let view = webview.inner();
         let target = moved.clone();
         view.connect_motion_notify_event(move |_, event| {
-            let (x, y) = event.position();
-            let zoom = target.state::<Shell>().zoom();
-            let _ = target.emit("cursor", Cursor { x: x / zoom, y: y / zoom });
+            moved_over(&target, event.position());
+            gtk::glib::Propagation::Proceed
+        });
+        // Прижатый к краю курсор входит в окно и дальше не движется.
+        let target = moved.clone();
+        view.connect_enter_notify_event(move |_, event| {
+            moved_over(&target, event.position());
             gtk::glib::Propagation::Proceed
         });
         let target = moved.clone();
         view.connect_leave_notify_event(move |_, _| {
-            let _ = target.emit("cursor", Cursor { x: -999.0, y: -999.0 });
+            if !global_pointer() {
+                let _ = target.emit("cursor", Cursor { x: -999.0, y: -999.0 });
+            }
             gtk::glib::Propagation::Proceed
         });
     });
@@ -196,7 +231,7 @@ pub fn watch_cursor(window: WebviewWindow) {
             };
             let zoom = window.state::<Shell>().zoom();
             let next = (area, zoom);
-            let dirty = REGION_DIRTY.swap(false, std::sync::atomic::Ordering::SeqCst);
+            let dirty = REGION_DIRTY.swap(false, Ordering::SeqCst);
             if !dirty && last == Some(next) {
                 continue;
             }
@@ -222,7 +257,7 @@ pub fn set_visible(window: &WebviewWindow, on: bool) -> Result<(), String> {
         if gtk.is_visible() != on {
             if on {
                 gtk.show();
-                REGION_DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
+                REGION_DIRTY.store(true, Ordering::SeqCst);
             } else {
                 gtk.hide();
             }

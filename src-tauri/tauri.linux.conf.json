@@ -1,17 +1,46 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "targets": ["deb", "rpm", "appimage"],
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage"
+    ],
     "category": "Utility",
     "shortDescription": "Динамический остров вверху экрана",
     "linux": {
       "deb": {
-        "depends": ["libgtk-layer-shell0", "libasound2", "pulseaudio-utils", "xdg-utils"],
-        "recommends": ["tesseract-ocr", "tesseract-ocr-rus", "tesseract-ocr-eng", "ffmpeg"]
+        "depends": [
+          "libgtk-layer-shell0",
+          "libasound2",
+          "pulseaudio-utils",
+          "xdg-utils"
+        ],
+        "recommends": [
+          "tesseract-ocr",
+          "tesseract-ocr-rus",
+          "tesseract-ocr-eng",
+          "ffmpeg"
+        ],
+        "files": {
+          "/usr/lib/udev/rules.d/70-corpais-mouse.rules": "udev/70-corpais-mouse.rules"
+        }
       },
       "rpm": {
-        "depends": ["gtk-layer-shell", "alsa-lib", "pulseaudio-utils", "xdg-utils"],
-        "recommends": ["tesseract", "tesseract-langpack-rus", "tesseract-langpack-eng"]
+        "depends": [
+          "gtk-layer-shell",
+          "alsa-lib",
+          "pulseaudio-utils",
+          "xdg-utils"
+        ],
+        "recommends": [
+          "tesseract",
+          "tesseract-langpack-rus",
+          "tesseract-langpack-eng"
+        ],
+        "files": {
+          "/usr/lib/udev/rules.d/70-corpais-mouse.rules": "udev/70-corpais-mouse.rules"
+        }
       }
     }
   }

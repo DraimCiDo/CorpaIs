@@ -23,6 +23,9 @@ pub fn forward_cursor(view: &WebviewWindow) {
         let page = webview.inner();
         let target = source.clone();
         page.connect_motion_notify_event(move |_, event| {
+            if island::global_pointer() {
+                return gtk::glib::Propagation::Proceed;
+            }
             let app = target.app_handle();
             if let Some(island) = app.get_webview_window("island") {
                 let (x, y) = event.position();
@@ -35,7 +38,9 @@ pub fn forward_cursor(view: &WebviewWindow) {
         });
         let target = source.clone();
         page.connect_leave_notify_event(move |_, _| {
-            let _ = target.app_handle().emit_to("island", "cursor", Cursor { x: -999.0, y: -999.0 });
+            if !island::global_pointer() {
+                let _ = target.app_handle().emit_to("island", "cursor", Cursor { x: -999.0, y: -999.0 });
+            }
             gtk::glib::Propagation::Proceed
         });
     });

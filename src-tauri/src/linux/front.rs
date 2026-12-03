@@ -40,11 +40,28 @@ struct Receiver;
 
 #[zbus::interface(name = "dev.corpais.Front")]
 impl Receiver {
+    // Без явного имени zbus назвал бы метод «Report», а сценарий зовёт «report».
+    #[zbus(name = "report")]
     fn report(&self, data: &str) {
         if let (Ok(report), Ok(mut slot)) = (serde_json::from_str::<Report>(data), KWIN.lock()) {
             *slot = Some(report);
         }
     }
+
+    #[zbus(name = "pointer")]
+    fn pointer(&self, data: &str) {
+        if let Ok(pointer) = serde_json::from_str::<Pointer>(data) {
+            super::island::pointer_at(pointer.x, pointer.y, pointer.own);
+        }
+    }
+}
+
+/// Курсор где угодно на экране и угол окна острова, если KWin его нашёл.
+#[derive(Deserialize)]
+struct Pointer {
+    x: f64,
+    y: f64,
+    own: Option<(f64, f64)>,
 }
 
 const SERVICE: &str = "dev.corpais.island.Front";
@@ -86,6 +103,33 @@ workspace.windowActivated.connect(function (w) { watch(w); report(); });
 workspace.windowRemoved.connect(report);
 watch(workspace.activeWindow);
 report();
+
+// Курсор: над чужими окнами сам остров его не видит.
+function island() {
+    for (const w of workspace.windowList()) {
+        const g = w.frameGeometry;
+        // Окно острова отличается от остальных наших пропорциями 760 × 460.
+        if (w.pid === OWN && !w.normalWindow && Math.abs(g.width * 460 - g.height * 760) < g.width * 8)
+            return [g.x, g.y];
+    }
+    return null;
+}
+let sent = 0;
+function pointer() {
+    sent = Date.now();
+    const p = workspace.cursorPos;
+    callDBus("dev.corpais.island.Front", "/front", "dev.corpais.Front", "pointer",
+             JSON.stringify({ x: p.x, y: p.y, own: island() }));
+}
+// Мышь шлёт сотни движений в секунду: передаётся не больше 25, и всегда последнее.
+const later = new QTimer();
+later.singleShot = true;
+later.interval = 40;
+later.timeout.connect(pointer);
+workspace.cursorPosChanged.connect(function () {
+    if (Date.now() - sent >= 40) pointer();
+    else if (!later.active) later.start();
+});
 "#;
 
 /// Принимает сообщения сценария и загружает его в KWin.
@@ -98,7 +142,7 @@ fn start_kwin() -> Result<(), Box<dyn std::error::Error>> {
     let connection = SERVER.get_or_init(|| connection);
     let folder = dirs::runtime_dir().unwrap_or_else(std::env::temp_dir);
     let path = folder.join("corpais-front.js");
-    std::fs::write(&path, SCRIPT)?;
+    std::fs::write(&path, format!("const OWN = {};\n{SCRIPT}", std::process::id()))?;
     let scripting = zbus::blocking::Proxy::new(
         connection,
         "org.kde.KWin",
@@ -371,6 +415,17 @@ mod tests {
 
     fn window(x: i32, y: i32, w: i32, h: i32) -> Active {
         Active { area: (x, y, w, h), ..Default::default() }
+    }
+
+    #[test]
+    fn script_calls_the_names_the_service_offers() {
+        use zbus::object_server::Interface;
+        let mut xml = String::new();
+        Receiver.introspect_to_writer(&mut xml, 0);
+        for name in ["report", "pointer"] {
+            assert!(xml.contains(&format!("<method name=\"{name}\"")), "{xml}");
+            assert!(SCRIPT.contains(&format!("\"dev.corpais.Front\", \"{name}\"")));
+        }
     }
 
     #[test]
