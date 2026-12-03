@@ -1,0 +1,4 @@
+# CorpaIs: заряд мыши на приёмнике ASUS ROG Omni.
+# Открывается только служебный интерфейс производителя (номер 02): нажатия
+# клавиш и движения мыши через него не проходят.
+ACTION!="remove", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="1ace", ENV{ID_USB_INTERFACE_NUM}=="02", TAG+="uaccess"

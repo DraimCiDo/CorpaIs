@@ -1,0 +1,210 @@
+//! Буфер обмена на Linux: о новых копиях сообщает Wayland (data-control,
+//! как у менеджеров буфера) или расширение XFixes в X11.
+
+use std::collections::HashMap;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::thread;
+
+use wayland_client::backend::ObjectId;
+use wayland_client::globals::{registry_queue_init, GlobalListContents};
+use wayland_client::protocol::{wl_registry, wl_seat::WlSeat};
+use wayland_client::{event_created_child, Connection, Dispatch, Proxy, QueueHandle};
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xfixes::{ConnectionExt as _, SelectionEventMask};
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, WindowClass};
+use x11rb::protocol::Event;
+
+use super::front::X11;
+use super::wayland;
+
+/// Менеджеры паролей помечают копии, которые нельзя сохранять в историю.
+const SECRET: &str = "x-kde-passwordManagerHint";
+
+/// Очередная копия: можно ли её запоминать.
+pub struct Change {
+    pub private: bool,
+}
+
+#[derive(Default)]
+struct Watch {
+    /// Типы содержимого каждого предложения.
+    offers: HashMap<ObjectId, Vec<String>>,
+    /// Первое событие описывает то, что лежало в буфере до запуска.
+    started: bool,
+    sender: Option<Sender<Change>>,
+    finished: bool,
+}
+
+impl Watch {
+    fn selection(&mut self, offer: Option<ObjectId>) {
+        let mimes = offer.and_then(|id| self.offers.remove(&id));
+        if !std::mem::replace(&mut self.started, true) {
+            return;
+        }
+        if let (Some(mimes), Some(sender)) = (mimes, &self.sender) {
+            let _ = sender.send(Change { private: mimes.iter().any(|m| m == SECRET) });
+        }
+    }
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Watch {
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlSeat, ()> for Watch {
+    fn event(
+        _: &mut Self,
+        _: &WlSeat,
+        _: <WlSeat as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+/// Два протокола с одинаковым устройством: общий `ext` и прежний от wlroots.
+macro_rules! data_control {
+    ($module:ident, $($base:ident)::+, $manager_mod:ident, $manager:ident, $device_mod:ident, $device:ident, $offer_mod:ident, $offer:ident) => {
+        mod $module {
+            use super::*;
+            use $($base)::+::{
+                $device_mod::{self, $device},
+                $manager_mod::{self, $manager},
+                $offer_mod::{self, $offer},
+            };
+
+            impl Dispatch<$manager, ()> for Watch {
+                fn event(_: &mut Self, _: &$manager, _: $manager_mod::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+            }
+
+            impl Dispatch<$device, ()> for Watch {
+                fn event(state: &mut Self, _: &$device, event: $device_mod::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+                    match event {
+                        $device_mod::Event::Selection { id } => {
+                            state.selection(id.as_ref().map(Proxy::id));
+                            if let Some(offer) = id {
+                                offer.destroy();
+                            }
+                        }
+                        // Выделение мышью в историю не идёт.
+                        $device_mod::Event::PrimarySelection { id: Some(offer) } => {
+                            state.offers.remove(&offer.id());
+                            offer.destroy();
+                        }
+                        $device_mod::Event::Finished => state.finished = true,
+                        _ => {}
+                    }
+                }
+
+                event_created_child!(Watch, $device, [
+                    $device_mod::EVT_DATA_OFFER_OPCODE => ($offer, ()),
+                ]);
+            }
+
+            impl Dispatch<$offer, ()> for Watch {
+                fn event(state: &mut Self, offer: &$offer, event: $offer_mod::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+                    if let $offer_mod::Event::Offer { mime_type } = event {
+                        state.offers.entry(offer.id()).or_default().push(mime_type);
+                    }
+                }
+            }
+
+            pub fn run(sender: Sender<Change>) -> Result<(), Box<dyn std::error::Error>> {
+                let connection = Connection::connect_to_env()?;
+                let (globals, mut queue) = registry_queue_init::<Watch>(&connection)?;
+                let handle = queue.handle();
+                let manager: $manager = globals.bind(&handle, 1..=1, ())?;
+                let seat: WlSeat = globals.bind(&handle, 1..=1, ())?;
+                let _device = manager.get_data_device(&seat, &handle, ());
+                let mut state = Watch { sender: Some(sender), ..Default::default() };
+                while !state.finished {
+                    queue.blocking_dispatch(&mut state)?;
+                }
+                Ok(())
+            }
+        }
+    };
+}
+
+data_control!(
+    ext, wayland_protocols::ext::data_control::v1::client,
+    ext_data_control_manager_v1, ExtDataControlManagerV1,
+    ext_data_control_device_v1, ExtDataControlDeviceV1,
+    ext_data_control_offer_v1, ExtDataControlOfferV1
+);
+data_control!(
+    wlr, wayland_protocols_wlr::data_control::v1::client,
+    zwlr_data_control_manager_v1, ZwlrDataControlManagerV1,
+    zwlr_data_control_device_v1, ZwlrDataControlDeviceV1,
+    zwlr_data_control_offer_v1, ZwlrDataControlOfferV1
+);
+
+/// Предлагает ли владелец буфера пометку о секрете.
+fn x11_private(x: &X11, window: u32) -> Option<bool> {
+    let (clipboard, targets, slot) = (x.atom("CLIPBOARD")?, x.atom("TARGETS")?, x.atom("CORPAIS_TARGETS")?);
+    let secret = x.atom(SECRET)?;
+    x.connection
+        .convert_selection(window, clipboard, targets, slot, x11rb::CURRENT_TIME)
+        .ok()?;
+    x.connection.flush().ok()?;
+    for _ in 0..50 {
+        while let Some(event) = x.connection.poll_for_event().ok()? {
+            if let Event::SelectionNotify(done) = event {
+                let reply = x
+                    .connection
+                    .get_property(true, window, done.property, AtomEnum::ANY, 0, 1024)
+                    .ok()?
+                    .reply()
+                    .ok()?;
+                return Some(reply.value32()?.any(|atom| atom == secret));
+            }
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    None
+}
+
+fn x11(sender: Sender<Change>) -> Option<()> {
+    let x = X11::open()?;
+    x.connection.xfixes_query_version(5, 0).ok()?.reply().ok()?;
+    let window = x.connection.generate_id().ok()?;
+    x.connection
+        .create_window(0, window, x.root, 0, 0, 1, 1, 0, WindowClass::INPUT_ONLY, 0, &CreateWindowAux::new())
+        .ok()?;
+    x.connection
+        .xfixes_select_selection_input(window, x.atom("CLIPBOARD")?, SelectionEventMask::SET_SELECTION_OWNER)
+        .ok()?;
+    x.connection.flush().ok()?;
+    loop {
+        if let Event::XfixesSelectionNotify(_) = x.connection.wait_for_event().ok()? {
+            // Не удалось спросить — считаем запись приватной.
+            let private = x11_private(&x, window).unwrap_or(true);
+            sender.send(Change { private }).ok()?;
+        }
+    }
+}
+
+pub fn changes() -> Receiver<Change> {
+    let (sender, receiver) = channel();
+    thread::spawn(move || {
+        if wayland() {
+            let Err(first) = ext::run(sender.clone()) else { return };
+            let Err(second) = wlr::run(sender.clone()) else { return };
+            // GNOME не даёт этих протоколов: остаётся буфер XWayland.
+            eprintln!("буфер Wayland недоступен ({first}; {second}), слежу через X11");
+        }
+        if x11(sender).is_none() {
+            eprintln!("следить за буфером обмена не удалось");
+        }
+    });
+    receiver
+}

@@ -7,13 +7,20 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+#[cfg(windows)]
 use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+#[cfg(windows)]
 use winreg::RegKey;
+
+#[cfg(target_os = "linux")]
+use crate::linux::{hotkeys, settings as os};
 
 use crate::data::DataDir;
 use crate::island;
 
+#[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
 const RUN_NAME: &str = "CorpaIs";
 
 /// Действия, которым можно назначить клавиши, и клавиши по умолчанию.
@@ -320,6 +327,10 @@ pub fn load(dir: &DataDir) -> Settings {
         .sanitize()
 }
 
+#[cfg(target_os = "linux")]
+use os::set_autostart;
+
+#[cfg(windows)]
 fn set_autostart(on: bool) -> Result<(), String> {
     let key = RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
@@ -342,6 +353,11 @@ fn register_hotkeys(
     hotkeys: &BTreeMap<String, String>,
     run: fn(&AppHandle, String),
 ) -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    if crate::linux::wayland() {
+        hotkeys::register(app, hotkeys, run);
+        return Vec::new();
+    }
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
     let mut failed = Vec::new();
@@ -396,21 +412,40 @@ pub fn yields_hotkeys(app: &AppHandle) -> bool {
     current(app).is_some_and(|s| s.yield_hotkeys)
 }
 
+fn release_hotkeys(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if crate::linux::wayland() {
+        hotkeys::unregister();
+        return Ok(());
+    }
+    app.global_shortcut().unregister_all().map_err(|e| e.to_string())
+}
+
 /// Отдаёт клавиши программе на весь экран и забирает их обратно.
 pub fn set_hotkeys_active(app: &AppHandle, active: bool) {
     if !active {
-        let _ = app.global_shortcut().unregister_all();
+        let _ = release_hotkeys(app);
     } else if let Some(settings) = current(app) {
         register_hotkeys(app, &settings.hotkeys, crate::run_hotkey);
     }
+}
+
+/// Где лежат данные, когда приложение ещё не запущено.
+#[cfg(windows)]
+pub fn default_data_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(|d| std::path::PathBuf::from(d).join("dev.corpais.island"))
+}
+
+#[cfg(target_os = "linux")]
+pub fn default_data_dir() -> Option<std::path::PathBuf> {
+    dirs::data_dir().map(|d| d.join(crate::linux::APP_ID))
 }
 
 /// Читается до запуска окон: от этого зависит, как их создавать.
 pub fn gpu_wanted() -> bool {
     let dir = match std::env::var_os("CORPAIS_DATA_DIR") {
         Some(dir) => Some(std::path::PathBuf::from(dir)),
-        None => std::env::var_os("APPDATA")
-            .map(|d| std::path::PathBuf::from(d).join("dev.corpais.island")),
+        None => default_data_dir(),
     };
     dir.is_none_or(|dir| load(&DataDir(dir)).gpu)
 }
@@ -447,10 +482,22 @@ fn sync_snow(app: &AppHandle, on: bool) {
                 .content_protected(true)
                 .visible(false)
                 .build()?;
+            #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
             window.set_position(*monitor.position())?;
             window.set_size(*monitor.size())?;
-            window.show()
+            #[cfg(windows)]
+            window.show()?;
+            #[cfg(target_os = "linux")]
+            {
+                let target = window.clone();
+                window.run_on_main_thread(move || {
+                    if let Err(error) = os::make_overlay(&target) {
+                        eprintln!("снег: {error}");
+                    }
+                })?;
+            }
+            Ok(())
         };
         if let Err(error) = build() {
             eprintln!("снег: {error}");
@@ -503,7 +550,7 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
 #[tauri::command(async)]
 pub fn hotkeys_pause(paused: bool, app: AppHandle) -> Result<(), String> {
     if paused {
-        return app.global_shortcut().unregister_all().map_err(|e| e.to_string());
+        return release_hotkeys(&app);
     }
     let hotkeys = app
         .state::<Current>()
@@ -547,7 +594,14 @@ pub fn settings_open(app: AppHandle) -> Result<(), String> {
     open_window(&app)
 }
 
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn system_24h() -> bool {
+    os::system_24h()
+}
+
 /// Какие часы показывает сама Windows: в её формате «H» означает 24 часа.
+#[cfg(windows)]
 #[tauri::command]
 pub fn system_24h() -> bool {
     RegKey::predef(HKEY_CURRENT_USER)

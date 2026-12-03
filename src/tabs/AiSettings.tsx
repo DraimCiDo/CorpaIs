@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { AiConfig, call } from "../bridge";
 import { PROVIDERS } from "../providers";
 import { typingProps } from "../typing";
+import { linux } from "../platform";
 
 const EMPTY: AiConfig = {
   baseUrl: PROVIDERS[0].baseUrl,
@@ -96,7 +97,7 @@ export function AiSettings({ onDone, onError }: { onDone?: () => void; onError: 
         Прокси
         <input {...typingProps} value={config.proxy} placeholder="socks5://127.0.0.1:1080" onChange={(e) => change({ proxy: e.target.value })} />
       </label>
-      <p className="dim">Ключ шифруется средствами Windows и отправляется только на указанный адрес.</p>
+      <p className="dim">{linux ? "Ключ хранится в связке ключей системы" : "Ключ шифруется средствами Windows"} и отправляется только на указанный адрес.</p>
       <footer>
         <button className="primary" type="submit">Сохранить и проверить</button>
         {config.hasKey && (

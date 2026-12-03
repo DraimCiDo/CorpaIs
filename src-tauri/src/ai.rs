@@ -12,12 +12,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::State;
+#[cfg(windows)]
 use windows::Win32::Foundation::{LocalFree, HLOCAL};
+#[cfg(windows)]
 use windows::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
 };
 
 use crate::data::DataDir;
+#[cfg(target_os = "linux")]
+use crate::linux::ai::{protect, unprotect};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -59,6 +63,7 @@ pub fn read_config(dir: &DataDir) -> Config {
         .unwrap_or_default()
 }
 
+#[cfg(windows)]
 fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
     CRYPT_INTEGER_BLOB {
         cbData: data.len() as u32,
@@ -66,12 +71,14 @@ fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
     }
 }
 
+#[cfg(windows)]
 unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
     let data = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
     LocalFree(Some(HLOCAL(out.pbData.cast())));
     data
 }
 
+#[cfg(windows)]
 fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = CRYPT_INTEGER_BLOB::default();
     unsafe {
@@ -81,6 +88,7 @@ fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
+#[cfg(windows)]
 fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = CRYPT_INTEGER_BLOB::default();
     unsafe {
@@ -203,6 +211,10 @@ pub fn ai_save(config: Config, key: Option<String>, dir: State<'_, DataDir>) -> 
     base(&config.base_url)?;
     let before = read_config(&dir);
     if !same_server(&before.base_url, &config.base_url) {
+        #[cfg(target_os = "linux")]
+        if key_file(&dir).exists() {
+            crate::linux::ai::forget();
+        }
         let _ = fs::remove_file(key_file(&dir));
     }
     let data = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
@@ -215,6 +227,8 @@ pub fn ai_save(config: Config, key: Option<String>, dir: State<'_, DataDir>) -> 
 
 #[tauri::command(async)]
 pub fn ai_remove_key(dir: State<'_, DataDir>) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    crate::linux::ai::forget();
     match fs::remove_file(key_file(&dir)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
@@ -355,7 +369,9 @@ mod tests {
     }
 
     #[test]
-    fn windows_protects_and_returns_the_secret() {
+    // В Linux нужна настоящая связка ключей: `cargo test secret -- --ignored`.
+    #[cfg_attr(target_os = "linux", ignore)]
+    fn secret_is_protected_and_returned() {
         let sealed = protect(b"secret").unwrap();
         assert_ne!(sealed, b"secret");
         assert_eq!(unprotect(&sealed).unwrap(), b"secret");

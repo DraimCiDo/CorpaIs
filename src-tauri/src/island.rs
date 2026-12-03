@@ -10,36 +10,51 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri::{Emitter, Manager, State, WebviewWindow};
+#[cfg(windows)]
+use tauri::{LogicalSize, PhysicalPosition};
+#[cfg(windows)]
 use windows::core::PWSTR;
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+#[cfg(windows)]
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{
     SHAppBarMessage, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
 };
 
-/// Размер окна при масштабе 100 %. Совпадает с tauri.conf.json.
-const WIDTH: f64 = 760.0;
-const HEIGHT: f64 = 460.0;
+#[cfg(target_os = "linux")]
+use crate::linux::{front, island as os};
+#[cfg(target_os = "linux")]
+pub use crate::linux::island::{place, reserve, watch_cursor};
 
-#[derive(Clone, Copy, Default, Deserialize)]
+/// Размер окна при масштабе 100 %. Совпадает с tauri.conf.json.
+pub const WIDTH: f64 = 760.0;
+pub const HEIGHT: f64 = 460.0;
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
 pub struct Rect {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
+#[cfg(windows)]
 impl Rect {
     fn contains(&self, x: f64, y: f64) -> bool {
         self.width > 0.0
@@ -53,6 +68,13 @@ impl Rect {
 #[derive(Default)]
 pub struct HitArea(Mutex<Rect>);
 
+#[cfg(target_os = "linux")]
+impl HitArea {
+    pub fn get(&self) -> Option<Rect> {
+        self.0.lock().ok().map(|area| *area)
+    }
+}
+
 /// Общее состояние окна, которое меняют настройки и интерфейс.
 #[derive(Default)]
 pub struct Shell {
@@ -61,7 +83,11 @@ pub struct Shell {
 }
 
 impl Shell {
-    fn zoom(&self) -> f64 {
+    pub fn store_zoom(&self, zoom: f64) {
+        self.zoom.store((zoom as f32).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn zoom(&self) -> f64 {
         match self.zoom.load(Ordering::Relaxed) {
             0 => 1.0,
             bits => f64::from(f32::from_bits(bits)),
@@ -70,9 +96,9 @@ impl Shell {
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
-struct Cursor {
-    x: f64,
-    y: f64,
+pub struct Cursor {
+    pub x: f64,
+    pub y: f64,
 }
 
 #[tauri::command]
@@ -84,6 +110,7 @@ pub fn set_hit_area(area: Rect, state: State<'_, HitArea>) {
 
 /// Ставит окно у верхнего края выбранного монитора (под панель задач, если она сверху).
 /// `offset` — сдвиг от центра в процентах свободного места: от -50 до 50.
+#[cfg(windows)]
 pub fn place(
     window: &WebviewWindow,
     monitor: usize,
@@ -102,10 +129,7 @@ pub fn place(
     };
     let work = chosen.work_area();
     let top = if at_edge { chosen.position().y } else { work.position.y };
-    window
-        .state::<Shell>()
-        .zoom
-        .store((zoom as f32).to_bits(), Ordering::Relaxed);
+    window.state::<Shell>().store_zoom(zoom);
     // Перенос на монитор до расчёта ширины: у него может быть свой масштаб.
     window.set_position(work.position)?;
     window.set_size(LogicalSize::new(WIDTH * zoom, HEIGHT * zoom))?;
@@ -128,6 +152,7 @@ pub struct Front {
     covering: bool,
 }
 
+#[cfg(windows)]
 /// Имя exe-файла процесса, которому принадлежит окно.
 pub fn process_of(window: HWND) -> String {
     let mut process = 0;
@@ -135,6 +160,7 @@ pub fn process_of(window: HWND) -> String {
     process_name(process)
 }
 
+#[cfg(windows)]
 pub fn process_name(process: u32) -> String {
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else {
@@ -158,6 +184,7 @@ pub fn process_name(process: u32) -> String {
     }
 }
 
+#[cfg(windows)]
 /// `None`, когда впереди сам CorpaIs: прежнее состояние остаётся в силе.
 fn front(own: HWND, zoom: f64) -> Option<Front> {
     unsafe {
@@ -217,9 +244,7 @@ pub fn watch_front(window: WebviewWindow) {
         let mut ticks = 0u32;
         loop {
             thread::sleep(Duration::from_millis(400));
-            let Ok(handle) = window.hwnd() else { continue };
-            let zoom = window.state::<Shell>().zoom();
-            if let Some(next) = front(HWND(handle.0), zoom) {
+            if let Some(next) = current_front(&window) {
                 let give_way = next.fullscreen && crate::settings::yields_hotkeys(window.app_handle());
                 if give_way != yielded {
                     yielded = give_way;
@@ -243,16 +268,30 @@ pub fn watch_front(window: WebviewWindow) {
     });
 }
 
+#[cfg(windows)]
+fn current_front(window: &WebviewWindow) -> Option<Front> {
+    let handle = window.hwnd().ok()?;
+    front(HWND(handle.0), window.state::<Shell>().zoom())
+}
+
+/// `None`, когда впереди сам CorpaIs или об окне впереди ничего не известно.
+#[cfg(target_os = "linux")]
+fn current_front(_: &WebviewWindow) -> Option<Front> {
+    let active = front::report().active?;
+    if active.pid == std::process::id() {
+        return None;
+    }
+    let (fullscreen, covering) = front::judge(&active, os::spot());
+    Some(Front { process: active.process, desktop: active.desktop, fullscreen, covering })
+}
+
 #[tauri::command(async)]
 pub fn front_window(window: WebviewWindow) -> Front {
-    window
-        .hwnd()
-        .ok()
-        .and_then(|h| front(HWND(h.0), window.state::<Shell>().zoom()))
-        .unwrap_or_default()
+    current_front(&window).unwrap_or_default()
 }
 
 /// Прячет или показывает окно без передачи ему фокуса.
+#[cfg(windows)]
 #[tauri::command]
 pub fn set_window_visible(on: bool, window: WebviewWindow) -> Result<(), String> {
     let handle = window.hwnd().map_err(|e| e.to_string())?;
@@ -262,6 +301,34 @@ pub fn set_window_visible(on: bool, window: WebviewWindow) -> Result<(), String>
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn set_window_visible(on: bool, window: WebviewWindow) -> Result<(), String> {
+    // Остальные окна (сайты ИИ) этой командой не пользуются.
+    os::set_visible(&window, on)
+}
+
+/// Программы с видимыми окнами: для списков «прятать» и «оставлять».
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn open_programs() -> Vec<String> {
+    let mut names = front::report().programs;
+    names.retain(|name| !name.contains("corpais"));
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Разрешает острову выйти над полноэкранной программой.
+#[tauri::command]
+pub fn set_above_fullscreen(on: bool, window: WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    os::set_above_fullscreen(&window, on);
+    #[cfg(windows)]
+    let _ = (on, window);
+}
+
+#[cfg(windows)]
 /// Программы с видимыми окнами: для списков «прятать» и «оставлять».
 #[tauri::command(async)]
 pub fn open_programs() -> Vec<String> {
@@ -284,6 +351,7 @@ pub fn open_programs() -> Vec<String> {
     names
 }
 
+#[cfg(windows)]
 /// Полоса вверху экрана, под которую не заезжают развёрнутые окна (как у панели задач).
 pub fn reserve(window: &WebviewWindow, height: Option<i32>) {
     let Ok(handle) = window.hwnd() else { return };
@@ -312,6 +380,7 @@ pub fn reserve(window: &WebviewWindow, height: Option<i32>) {
         SHAppBarMessage(ABM_SETPOS, &mut data);
     }
 }
+#[cfg(windows)]
 /// Опрашивает курсор: окно без фокуса и с пропуском кликов само событий мыши не получает.
 pub fn watch_cursor(window: WebviewWindow) {
     thread::spawn(move || {
@@ -345,6 +414,7 @@ pub fn watch_cursor(window: WebviewWindow) {
     });
 }
 
+#[cfg(windows)]
 fn hit(window: &WebviewWindow, cursor: Cursor) -> bool {
     window
         .state::<HitArea>()

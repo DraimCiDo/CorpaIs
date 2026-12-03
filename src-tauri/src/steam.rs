@@ -5,7 +5,9 @@ use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
+#[cfg(windows)]
 use winreg::enums::HKEY_CURRENT_USER;
+#[cfg(windows)]
 use winreg::RegKey;
 
 #[derive(Debug, PartialEq)]
@@ -46,6 +48,7 @@ fn parse(manifest: &str) -> Option<Update> {
     })
 }
 
+#[cfg(windows)]
 fn root() -> Option<PathBuf> {
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Software\Valve\Steam")
@@ -54,12 +57,37 @@ fn root() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+#[cfg(windows)]
 /// Номер процесса Steam; ноль — Steam закрыт.
 fn started() -> bool {
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Software\Valve\Steam\ActiveProcess")
         .and_then(|key| key.get_value::<u32, _>("pid"))
         .is_ok_and(|pid| pid != 0)
+}
+
+#[cfg(target_os = "linux")]
+fn root() -> Option<PathBuf> {
+    let home = dirs::home_dir()?;
+    [
+        ".steam/steam",
+        ".local/share/Steam",
+        ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+        "snap/steam/common/.local/share/Steam",
+    ]
+    .iter()
+    .map(|path| home.join(path))
+    .find(|path| path.join("steamapps").is_dir())
+}
+
+/// Идёт ли процесс с именем «steam».
+#[cfg(target_os = "linux")]
+fn started() -> bool {
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|p| fs::read_to_string(p.path().join("comm")).is_ok_and(|name| name.trim() == "steam"))
 }
 
 /// Приложения, которые по журналу обновляются сейчас. Пауза, отмена и

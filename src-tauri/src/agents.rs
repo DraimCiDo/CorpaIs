@@ -33,7 +33,7 @@ pub struct AgentEvent {
 fn data_dir() -> Option<PathBuf> {
     match std::env::var_os("CORPAIS_DATA_DIR") {
         Some(dir) => Some(dir.into()),
-        None => std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("dev.corpais.island")),
+        None => crate::settings::default_data_dir(),
     }
 }
 
@@ -48,8 +48,9 @@ fn read_event(state: &str, input: &str) -> Option<AgentEvent> {
     let input: Value = serde_json::from_str(input).unwrap_or_default();
     let project = input["cwd"]
         .as_str()
-        .and_then(|cwd| Path::new(cwd).file_name())
-        .map(|name| name.to_string_lossy().into_owned())
+        // Разделители обеих систем: путь приходит от самого агента.
+        .and_then(|cwd| cwd.split(['/', '\\']).rfind(|part| !part.is_empty()))
+        .map(str::to_string)
         .unwrap_or_default();
     Some(AgentEvent {
         state: state.into(),
@@ -102,7 +103,7 @@ pub fn watch(app: AppHandle, dir: PathBuf) {
 
 fn claude_settings() -> Result<PathBuf, String> {
     let home = std::env::var_os("CORPAIS_AGENT_HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
+        .or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }))
         .ok_or("Не найдена домашняя папка")?;
     Ok(PathBuf::from(home).join(".claude").join("settings.json"))
 }
@@ -164,10 +165,11 @@ pub fn agent_connect(on: bool) -> Result<(), String> {
     let path = claude_settings()?;
     let before = read_settings(&path)?;
     // Хуки запускает bash, поэтому в пути прямые косые черты.
-    let exe = std::env::current_exe()
-        .map_err(|e| e.to_string())?
-        .to_string_lossy()
-        .replace('\\', "/");
+    #[cfg(windows)]
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    let exe = crate::linux::settings::executable()?;
+    let exe = exe.to_string_lossy().replace('\\', "/");
     let after = edit(before, on.then_some(exe.as_str()))?;
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;

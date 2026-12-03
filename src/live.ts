@@ -4,6 +4,7 @@ import { Indicators, Volume, call, subscribe } from "./bridge";
 import { bytes, rgb } from "./format";
 import { addToShelf } from "./stores";
 import type { Settings } from "./settings";
+import { fileName } from "./platform";
 
 export type Notice = {
   id: number;
@@ -180,7 +181,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       }),
       subscribe<string>("phone-file", (path) => {
         addToShelf([path]);
-        show({ kind: "phone", title: "Файл с телефона", note: path.split("\\").pop()!, value: path });
+        show({ kind: "phone", title: "Файл с телефона", note: fileName(path), value: path });
       }),
       subscribe<string>("phone-text", (text) =>
         show({ kind: "phone", title: text, note: "С телефона · в буфере" }),

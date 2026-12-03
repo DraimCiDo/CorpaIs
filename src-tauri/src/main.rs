@@ -6,24 +6,32 @@ mod audio;
 mod capture;
 mod clipboard;
 mod data;
+#[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
 mod events;
 mod files;
 mod history;
 mod image;
+#[cfg_attr(target_os = "linux", path = "linux/input.rs")]
 mod input;
 mod island;
 mod launcher;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg_attr(target_os = "linux", path = "linux/media.rs")]
 mod media;
+#[cfg_attr(target_os = "linux", path = "linux/ocr.rs")]
 mod ocr;
 mod periph;
 mod phone;
 mod power;
+#[cfg_attr(target_os = "linux", path = "linux/record.rs")]
 mod record;
 mod settings;
 mod sites;
 mod sound;
 mod steam;
+#[cfg_attr(target_os = "linux", path = "linux/system.rs")]
 mod system;
 mod update;
 mod voice;
@@ -53,18 +61,28 @@ pub(crate) fn run_hotkey(app: &tauri::AppHandle, action: String) {
         }
     });
 }
+/// `corpais --action toggle`: действие горячей клавиши из командной строки.
+/// Так клавиши назначаются там, где система не даёт занять их самому.
+fn action_of(args: &[String]) -> Option<&str> {
+    let at = args.iter().position(|a| a == "--action")?;
+    args.get(at + 1).map(String::as_str)
+}
+
 fn main() {
     // Вызов из хука Claude Code: записать статус и выйти, не открывая окон.
     if agents::handle_hook_call() {
         return;
     }
+    #[cfg(windows)]
     if !settings::gpu_wanted() {
         std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
     }
+    #[cfg(target_os = "linux")]
+    linux::prepare_environment();
     tauri::Builder::default()
         // Второй запуск не создаёт второй остров.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            let _ = app.emit("toggle", ());
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            run_hotkey(app, action_of(&args).unwrap_or("toggle").to_string());
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -153,6 +171,7 @@ fn main() {
             island::front_window,
             island::set_window_visible,
             island::open_programs,
+            island::set_above_fullscreen,
             settings::settings_get,
             settings::settings_save,
             settings::hotkeys_pause,
@@ -197,7 +216,23 @@ fn main() {
                 .ok_or("окно острова не создано")?;
             let saved = settings::load(&app.state::<data::DataDir>());
             app.manage(settings::Current(Mutex::new(saved.clone())));
+            #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
+            #[cfg(target_os = "linux")]
+            {
+                linux::island::init(&window)?;
+                linux::front::start();
+                // Первый запуск с `--action`: интерфейсу нужно время загрузиться.
+                let args: Vec<String> = std::env::args().collect();
+                if let Some(action) = action_of(&args).map(str::to_string) {
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        run_hotkey(&handle, action);
+                    });
+                }
+                linux::settings::ensure_desktop_entry();
+            }
             // Клавиша может быть занята другой программой: это не повод падать.
             for keys in settings::apply(app.handle(), &saved)? {
                 eprintln!("не удалось занять {keys}");
@@ -237,6 +272,11 @@ fn main() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(window) = app.get_webview_window("island") {
                     island::reserve(&window, None);
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    app.state::<record::Recorder>().finish();
+                    linux::front::stop();
                 }
             }
         });

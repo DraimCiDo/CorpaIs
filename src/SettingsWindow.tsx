@@ -28,6 +28,7 @@ import { AiSettings } from "./tabs/AiSettings";
 import { Search } from "./tabs/Weather";
 import { placesStore } from "./weather";
 import Select from "./Select";
+import { linux } from "./platform";
 
 type Save = (change: Partial<Settings>) => void;
 type PageProps = {
@@ -146,7 +147,7 @@ function Programs({ apps, change }: { apps: string[]; change: (apps: string[]) =
     <div className="form-box programs">
       <textarea
         aria-label="Список программ"
-        placeholder={"code.exe\nchrome.exe"}
+        placeholder={linux ? "code\nfirefox" : "code.exe\nchrome.exe"}
         value={text}
         spellCheck={false}
         onChange={(e) => setText(e.target.value)}
@@ -186,7 +187,7 @@ function Sound({ settings, save }: PageProps) {
   return (
     <Card>
       <Row title="Чью громкость регулирует остров" note="Звук никуда не переключается: меняется только то, чью громкость показывают ползунок и колесо" wide>
-        {select("Устройство громкости", settings.volumeDevice, devices?.outputs ?? [], "То, что выбрано в Windows", (volumeDevice) => save({ volumeDevice }))}
+        {select("Устройство громкости", settings.volumeDevice, devices?.outputs ?? [], linux ? "То, что выбрано в системе" : "То, что выбрано в Windows", (volumeDevice) => save({ volumeDevice }))}
       </Row>
       <Row title="Какой микрофон выключает остров" note="Пока не выбран, выключаются все подключённые микрофоны сразу" wide>
         {select("Микрофон", settings.micDevice, devices?.inputs ?? [], "Все микрофоны", (micDevice) => save({ micDevice }))}
@@ -219,7 +220,7 @@ function General({ settings, save, peek }: PageProps) {
   return (
     <>
       <Card title="Запуск и поведение">
-        <Switch title="Запускать вместе с Windows" on={settings.autostart} change={(autostart) => save({ autostart })} />
+        <Switch title={linux ? "Запускать при входе в систему" : "Запускать вместе с Windows"} on={settings.autostart} change={(autostart) => save({ autostart })} />
         <Switch title="Показывать на скриншотах и в записи" note="Обычно остров на них не попадает" on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
         <Switch title="Ускорение видеокартой" note="Выключите, если остров мигает или тормозит рядом с тяжёлыми программами. Действует после перезапуска" on={settings.gpu} change={(gpu) => save({ gpu })} />
       </Card>
@@ -254,8 +255,8 @@ function General({ settings, save, peek }: PageProps) {
         <Row title="Форма острова">
           <Choice value={settings.shape} options={[["notch", "Вырез"], ["capsule", "Капсула"]]} change={(shape) => save({ shape })} />
         </Row>
-        <Row title="Тема острова" note="Цвета самого острова. Тема Windows переключается на вкладке «Управление»">
-          <Choice value={settings.theme} options={[["dark", "Тёмная"], ["light", "Светлая"], ["system", "Как в Windows"]]} change={(theme) => save({ theme })} />
+        <Row title="Тема острова" note={`Цвета самого острова. Тема ${linux ? "системы" : "Windows"} переключается на вкладке «Управление»`}>
+          <Choice value={settings.theme} options={[["dark", "Тёмная"], ["light", "Светлая"], ["system", linux ? "Как в системе" : "Как в Windows"]]} change={(theme) => save({ theme })} />
         </Row>
         <Row title="Цвет острова" note="Свой цвет вместо цвета темы; текст сам станет светлым или тёмным" wide>
           <Colors value={settings.islandColor} change={(islandColor) => save({ islandColor })} />
@@ -602,7 +603,7 @@ function ClipboardPage({ settings, save }: PageProps) {
           <Choice value={String(settings.historySize)} options={[["50", "50"], ["200", "200"], ["500", "500"], ["1000", "1000"]]} change={(size) => save({ historySize: Number(size) })} />
         </Row>
         <Row title="Не запоминать из программ" note="Имя процесса по одному на строку. Копии, помеченные приватными, пропускаются всегда" />
-        <Lines label="Программы-исключения" value={settings.clipboardIgnore} placeholder="keepass.exe" change={(clipboardIgnore) => save({ clipboardIgnore })} />
+        <Lines label="Программы-исключения" value={settings.clipboardIgnore} placeholder={linux ? "keepassxc" : "keepass.exe"} change={(clipboardIgnore) => save({ clipboardIgnore })} />
       </Card>
       <Card title="Запись экрана">
         <Row title="Кадров в секунду">
@@ -697,7 +698,7 @@ function Events({ settings, save }: PageProps) {
           <Choice value={settings.cardTime} options={[["short", "Короче"], ["normal", "Обычно"], ["long", "Дольше"]]} change={(cardTime) => save({ cardTime })} />
         </Row>
         {toggle("Громкость", "evVolume", "Полоска при изменении громкости")}
-        {toggle("Только на острове", "volumeOnlyIsland", "Остров сам обрабатывает клавиши громкости, и полоска Windows не появляется")}
+        {!linux && toggle("Только на острове", "volumeOnlyIsland", "Остров сам обрабатывает клавиши громкости, и полоска Windows не появляется")}
         {toggle("Микрофон и камера", "evPrivacy", "Точки в острове, пока приложение слушает или снимает")}
         {toggle("Смена раскладки", "evLayout")}
         {toggle("Caps Lock", "evCaps")}
@@ -716,7 +717,7 @@ function Events({ settings, save }: PageProps) {
           <Choice value={settings.downloadStyle} options={[["pill", "Пилюлей"], ["icon", "Значком"]]} change={(downloadStyle) => save({ downloadStyle })} />
         </Row>
         <Row title="Не показывать эти файлы" note="Маски имён по одной на строку: *.torrent, setup-*.exe" />
-        <Lines label="Маски файлов" value={settings.downloadIgnore} placeholder="setup-*.exe" change={(downloadIgnore) => save({ downloadIgnore })} />
+        <Lines label="Маски файлов" value={settings.downloadIgnore} placeholder={linux ? "*.part" : "setup-*.exe"} change={(downloadIgnore) => save({ downloadIgnore })} />
         <Row title="Папка загрузок" note="Пусто — системная папка «Загрузки»" wide>
           <input className="path" aria-label="Папка загрузок" value={folder} onChange={(e) => setFolder(e.target.value)} onBlur={() => save({ downloadFolder: folder.trim() })} />
         </Row>

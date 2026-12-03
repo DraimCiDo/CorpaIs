@@ -27,8 +27,25 @@ pub fn battery() -> Option<Battery> {
             charging: status.ACLineStatus == 1,
         })
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        None
+        std::fs::read_dir("/sys/class/power_supply")
+            .ok()?
+            .flatten()
+            .find_map(|entry| {
+                let read = |name: &str| {
+                    std::fs::read_to_string(entry.path().join(name))
+                        .map(|v| v.trim().to_string())
+                        .unwrap_or_default()
+                };
+                // «Device» — батарея мыши или геймпада, а не компьютера.
+                if read("type") != "Battery" || read("scope") == "Device" {
+                    return None;
+                }
+                Some(Battery {
+                    percent: read("capacity").parse::<u8>().ok()?.min(100),
+                    charging: read("status") != "Discharging",
+                })
+            })
     }
 }

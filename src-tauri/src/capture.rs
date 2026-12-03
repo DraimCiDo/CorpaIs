@@ -8,14 +8,18 @@ use arboard::ImageData;
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, DIB_RGB_COLORS, SRCCOPY,
 };
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::clipboard::with_clipboard;
 use crate::data::DataDir;
+#[cfg(target_os = "linux")]
+use crate::linux::capture as os;
 use crate::image;
 use crate::settings::Current;
 
@@ -57,6 +61,7 @@ fn shots_folder(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|| app.state::<Shots>().0.clone())
 }
 
+#[cfg(windows)]
 /// Кадр прямоугольника экрана в физических пикселях.
 fn grab(x: i32, y: i32, width: i32, height: i32) -> Option<Vec<u8>> {
     unsafe {
@@ -100,15 +105,15 @@ fn grab(x: i32, y: i32, width: i32, height: i32) -> Option<Vec<u8>> {
     }
 }
 
-struct Area {
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Монитор, на котором сейчас курсор.
-fn monitor_under_cursor(app: &AppHandle) -> Result<Area, String> {
+pub fn monitor_under_cursor(app: &AppHandle) -> Result<Area, String> {
     let text = |e: tauri::Error| e.to_string();
     let cursor = app.cursor_position().map_err(text)?;
     let monitor = match app.monitor_from_point(cursor.x, cursor.y).map_err(text)? {
@@ -123,6 +128,7 @@ fn monitor_under_cursor(app: &AppHandle) -> Result<Area, String> {
     })
 }
 
+#[cfg(windows)]
 fn frame_of(area: &Area) -> Result<Vec<u8>, String> {
     grab(area.x, area.y, area.width as i32, area.height as i32)
         .ok_or_else(|| "Не удалось снять экран".into())
@@ -146,6 +152,8 @@ fn open_editor(app: &AppHandle, area: Area, frame: Frame) -> Result<(), String> 
         window.set_position(tauri::PhysicalPosition::new(area.x, area.y))?;
         window.set_size(tauri::PhysicalSize::new(area.width, area.height))?;
         window.show()?;
+        #[cfg(target_os = "linux")]
+        os::cover(app, &window, &area);
         window.set_focus()
     };
     run().map_err(|e| e.to_string())
@@ -153,12 +161,12 @@ fn open_editor(app: &AppHandle, area: Area, frame: Frame) -> Result<(), String> 
 
 /// `mode`: «shot», «color», «qr» или «ocr».
 pub fn start(app: &AppHandle, mode: &str) -> Result<(), String> {
-    let area = monitor_under_cursor(app)?;
-    let png = frame_of(&area)?;
+    let (area, png) = snapshot(app)?;
     let mode = mode.to_string();
     open_editor(app, area, Frame { mode, png })
 }
 
+#[cfg(windows)]
 fn file_name() -> String {
     let t = unsafe { GetLocalTime() };
     format!(
@@ -207,8 +215,23 @@ fn keep(app: &AppHandle, png: &[u8]) -> Result<(), String> {
 }
 
 pub fn full_screen(app: &AppHandle) -> Result<(), String> {
+    keep(app, &snapshot(app)?.1)
+}
+
+/// Монитор под курсором и его кадр.
+#[cfg(windows)]
+fn snapshot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
     let area = monitor_under_cursor(app)?;
-    keep(app, &frame_of(&area)?)
+    let png = frame_of(&area)?;
+    Ok((area, png))
+}
+
+#[cfg(target_os = "linux")]
+use os::snapshot;
+
+#[cfg(target_os = "linux")]
+fn file_name() -> String {
+    format!("Снимок {}.png", os::stamp(true))
 }
 
 // Окно нельзя создавать из синхронной команды: Windows зависает.

@@ -7,20 +7,31 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
+#[cfg(windows)]
 use windows::core::{w, HSTRING, PCWSTR};
+#[cfg(windows)]
 use windows::Win32::Foundation::SIZE;
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
     DIB_RGB_COLORS, HBITMAP,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW, SIIGBF,
     SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+#[cfg(windows)]
 use crate::image;
+#[cfg(target_os = "linux")]
+use crate::linux::launcher::icon;
+#[cfg(target_os = "linux")]
+pub use crate::linux::launcher::{open as open_as, preview};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Shortcut {
@@ -61,6 +72,7 @@ impl Launcher {
     }
 }
 
+#[cfg(windows)]
 fn defaults() -> Vec<Shortcut> {
     let windows = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
     [
@@ -87,16 +99,19 @@ fn is_link(target: &str) -> bool {
     })
 }
 
+#[cfg(windows)]
 /// Значок файла так, как его показывает Проводник.
 fn icon(path: &str) -> Option<String> {
     shell_image(path, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
 }
 
+#[cfg(windows)]
 /// Миниатюра содержимого, а если её нет — значок.
 pub fn preview(path: &str) -> Option<String> {
     shell_image(path, SIIGBF_BIGGERSIZEOK)
 }
 
+#[cfg(windows)]
 fn shell_image(path: &str, flags: SIIGBF) -> Option<String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -111,6 +126,7 @@ fn shell_image(path: &str, flags: SIIGBF) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 unsafe fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
     let mut info = BITMAP::default();
     let size = size_of::<BITMAP>() as i32;
@@ -156,10 +172,19 @@ unsafe fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
     image::encode_png(width as u32, height as u32, &pixels)
 }
 
+#[cfg(target_os = "linux")]
+fn defaults() -> Vec<Shortcut> {
+    crate::linux::launcher::defaults()
+        .into_iter()
+        .map(|(name, target)| Shortcut { name, target })
+        .collect()
+}
+
 pub fn open(target: &str) -> Result<(), String> {
     open_as(target, false)
 }
 
+#[cfg(windows)]
 pub fn open_as(target: &str, admin: bool) -> Result<(), String> {
     let result = unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

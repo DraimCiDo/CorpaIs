@@ -111,6 +111,7 @@ type Commands = {
   front_window: [undefined, Front];
   set_window_visible: [{ on: boolean }, void];
   open_programs: [undefined, string[]];
+  set_above_fullscreen: [{ on: boolean }, void];
   agent_connected: [undefined, boolean];
   agent_connect: [{ on: boolean }, void];
   phone_start: [undefined, string];

@@ -22,6 +22,7 @@ import { parseDuration, parseReminder, parseTimer } from "./phrase";
 import { addReminder, countdown, startTimer } from "./schedule";
 import { current } from "./settings";
 import { scheduleStore } from "./stores";
+import { linux } from "./platform";
 
 export type Result = {
   id: string;
@@ -76,7 +77,7 @@ function ownCommands({ openTab }: Actions): [keywords: string, Result][] {
       const { bluetooth } = await call("switches");
       await call("set_radio", { kind: "bluetooth", on: !bluetooth });
     }),
-    make("theme", "theme тема dark тёмная светлая", "Тема Windows: тёмная / светлая", Zap, async () => {
+    make("theme", "theme тема dark тёмная светлая", linux ? "Тема системы: тёмная / светлая" : "Тема Windows: тёмная / светлая", Zap, async () => {
       const { dark } = await call("switches");
       await call("set_dark", { on: !dark });
     }),
@@ -110,7 +111,7 @@ export function instantResults(query: string, actions: Actions): Result[] {
   if (text.startsWith(">")) {
     const line = text.slice(1).trim();
     return line
-      ? [{ id: "cmd", icon: SquareTerminal, title: line, hint: "Выполнить в cmd", launches: true, run: () => call("run_console", { line }) }]
+      ? [{ id: "cmd", icon: SquareTerminal, title: line, hint: linux ? "Выполнить в терминале" : "Выполнить в cmd", launches: true, run: () => call("run_console", { line }) }]
       : [];
   }
   const qr = /^qr\s+(.+)$/i.exec(text);

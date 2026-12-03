@@ -8,17 +8,27 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(windows)]
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+#[cfg(windows)]
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+#[cfg(windows)]
 use windows::Win32::Globalization::LCIDToLocaleName;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+#[cfg(windows)]
 use winreg::enums::HKEY_CURRENT_USER;
+#[cfg(windows)]
 use winreg::RegKey;
 
+#[cfg(target_os = "linux")]
+use crate::linux::events::{camera_in_use, caps, desktop_name as desktop, downloads_folder, layout, vpn};
 use crate::settings::Current;
 use crate::{audio, periph, steam, system};
 
+#[cfg(windows)]
 const CONSENT: &str =
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
 
@@ -43,6 +53,7 @@ pub struct Download {
     speed: u64,
 }
 
+#[cfg(windows)]
 /// Windows отмечает идущее использование нулевым временем окончания.
 fn in_use(device: &str) -> bool {
     let Ok(root) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(format!(r"{CONSENT}\{device}"))
@@ -62,6 +73,7 @@ fn in_use(device: &str) -> bool {
     any(&root) || root.open_subkey("NonPackaged").is_ok_and(|key| any(&key))
 }
 
+#[cfg(windows)]
 /// «RU», «EN» — раскладка окна, в котором печатают.
 fn layout() -> String {
     unsafe {
@@ -78,6 +90,7 @@ fn layout() -> String {
     }
 }
 
+#[cfg(windows)]
 fn caps() -> bool {
     unsafe {
         // Первый вызов обновляет состояние клавиатуры потока.
@@ -86,6 +99,7 @@ fn caps() -> bool {
     }
 }
 
+#[cfg(windows)]
 fn desktop() -> String {
     const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
     let read = || -> Option<String> {
@@ -114,6 +128,7 @@ fn desktop() -> String {
     read().unwrap_or_default()
 }
 
+#[cfg(windows)]
 /// Включённый VPN узнаётся по виду сетевого адаптера.
 fn vpn() -> String {
     unsafe {
@@ -137,6 +152,7 @@ fn vpn() -> String {
     }
 }
 
+#[cfg(windows)]
 fn is_vpn(kind: u32, description: &str) -> bool {
     let name = description.to_lowercase();
     // Служебные фильтры повторяют адаптеры и не считаются.
@@ -210,8 +226,14 @@ fn watch_steam(
 
 fn current(app: &AppHandle) -> Indicators {
     Indicators {
+        #[cfg(windows)]
         mic: in_use("microphone"),
+        #[cfg(windows)]
         camera: in_use("webcam"),
+        #[cfg(target_os = "linux")]
+        mic: crate::linux::audio::microphone_in_use(),
+        #[cfg(target_os = "linux")]
+        camera: camera_in_use(),
         muted: audio::microphone_muted(app),
         layout: layout(),
         caps: caps(),
@@ -282,6 +304,7 @@ impl Downloads {
     }
 }
 
+#[cfg(windows)]
 fn downloads_folder() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("Downloads"))
 }
@@ -318,7 +341,8 @@ pub fn watch(app: AppHandle) {
     thread::spawn(move || {
         let mut last = current(&fast);
         loop {
-            thread::sleep(Duration::from_millis(500));
+            // На Linux каждый опрос запускает pactl и ходит в D-Bus: реже.
+            thread::sleep(Duration::from_millis(if cfg!(windows) { 500 } else { 1200 }));
             let next = current(&fast);
             if next != last {
                 last = next.clone();
@@ -417,10 +441,15 @@ mod tests {
     }
 
     #[test]
-    fn masks_and_vpn_adapters() {
+    fn masks() {
         assert!(matches_mask("Setup-1.2.EXE", "setup-*.exe"));
         assert!(matches_mask("a.crdownload", "*.crdownload"));
         assert!(!matches_mask("a.crdownload.zip", "*.crdownload"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn vpn_adapters() {
         assert!(is_vpn(53, "WireGuard Tunnel"));
         assert!(is_vpn(23, "My connection"));
         assert!(!is_vpn(6, "Realtek Gaming GbE Family Controller"));
