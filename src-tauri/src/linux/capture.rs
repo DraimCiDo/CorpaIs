@@ -3,7 +3,9 @@
 //! кадр читается напрямую.
 
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -45,10 +47,33 @@ fn x11_grab(area: &Area) -> Option<Vec<u8>> {
     image::encode_png(area.width, area.height, &pixels)
 }
 
-fn temporary() -> PathBuf {
-    dirs::runtime_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join(format!("corpais-shot-{}.png", std::process::id()))
+/// Своя закрытая папка на каждый снимок; удаляется вместе с содержимым.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Self, String> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let mut random = [0u8; 8];
+        getrandom::fill(&mut random).map_err(|e| e.to_string())?;
+        let path = dirs::runtime_dir().unwrap_or_else(std::env::temp_dir).join(format!(
+            "corpais-shot-{}-{}-{:016x}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            u64::from_ne_bytes(random)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&path).map_err(|e| e.to_string())?;
+        Ok(Self(path))
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("screen.png")
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Читает снимок, сделанный другой программой, и приводит его к своему виду PNG.
@@ -75,30 +100,45 @@ fn tool(program: &str, args: &[&str], path: &PathBuf) -> Option<(u32, u32, Vec<u
 }
 
 fn grim(path: &PathBuf, monitor: &str) -> Option<(u32, u32, Vec<u8>)> {
-    let target = path.to_string_lossy();
-    if monitor.is_empty() {
-        tool("grim", &[&target], path)
-    } else {
-        tool("grim", &["-o", monitor, &target], path)
-    }
+    tool("grim", &["-o", monitor, &path.to_string_lossy()], path)
 }
 
-/// Имя выхода под курсором в Hyprland и Sway.
-fn focused_output() -> String {
-    let read = |program: &str, args: &[&str]| -> Option<String> {
-        let list: serde_json::Value = serde_json::from_str(&output(program, args)?).ok()?;
-        list.as_array()?
-            .iter()
-            .find(|o| o["focused"].as_bool() == Some(true))?["name"]
-            .as_str()
-            .map(str::to_string)
-    };
+/// Выход (монитор) в Hyprland и Sway: имя и место на рабочем столе.
+struct Output {
+    name: String,
+    x: i32,
+    y: i32,
+}
+
+/// Выход под курсором из ответа `hyprctl monitors` или `swaymsg -t get_outputs`.
+fn pick_focused(list: &serde_json::Value) -> Option<Output> {
+    let output = list.as_array()?.iter().find(|o| o["focused"].as_bool() == Some(true))?;
+    // Sway кладёт место в «rect», Hyprland — прямо в запись.
+    let place = if output["rect"].is_object() { &output["rect"] } else { output };
+    Some(Output {
+        name: output["name"].as_str()?.to_string(),
+        x: i32::try_from(place["x"].as_i64()?).ok()?,
+        y: i32::try_from(place["y"].as_i64()?).ok()?,
+    })
+}
+
+fn focused_output() -> Option<Output> {
+    let read = |program: &str, args: &[&str]| pick_focused(&serde_json::from_str(&output(program, args)?).ok()?);
     match desktop() {
         Desktop::Hyprland => read("hyprctl", &["-j", "monitors"]),
         Desktop::Sway => read("swaymsg", &["-t", "get_outputs", "-r"]),
         _ => None,
     }
-    .unwrap_or_default()
+}
+
+/// Монитор, на котором находится названный выход.
+fn monitor_for(app: &AppHandle, output: &Output) -> Option<Area> {
+    app.available_monitors().ok()?.into_iter().find_map(|m| {
+        let logical = |v: i32| (f64::from(v) / m.scale_factor()).round() as i32;
+        let (position, size) = (m.position(), m.size());
+        ((logical(position.x), logical(position.y)) == (output.x, output.y))
+            .then(|| Area { x: position.x, y: position.y, width: size.width, height: size.height })
+    })
 }
 
 fn portal() -> Result<PathBuf, String> {
@@ -168,24 +208,63 @@ fn crop(stride: u32, rgba: &[u8], x: u32, y: u32, width: u32, height: u32) -> Ve
 }
 
 fn wayland_shot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
-    let path = temporary();
-    let encoded = |(w, h, rgba): (u32, u32, Vec<u8>)| -> Result<(Area, Vec<u8>), String> {
-        let _ = fs::remove_file(&path);
-        let png = image::encode_png(w, h, &rgba).ok_or("Не удалось снять экран")?;
-        Ok((monitor_of(app, w, h)?, png))
-    };
+    let scratch = Scratch::new()?;
+    let path = scratch.file();
+    let encoded = |w: u32, h: u32, rgba: &[u8]| image::encode_png(w, h, rgba).ok_or("Не удалось снять экран");
     if matches!(desktop(), Desktop::Hyprland | Desktop::Sway | Desktop::Other) && has("grim") {
-        if let Some(shot) = grim(&path, &focused_output()) {
-            return encoded(shot);
+        let Some(focused) = focused_output() else {
+            // Выход под курсором неизвестен: снимается монитор острова.
+            let area = island_monitor(app)?;
+            if let Some((w, h, rgba)) = tool("grim", &["-g", &area.1, &path.to_string_lossy()], &path) {
+                return Ok((Area { width: w, height: h, ..area.0 }, encoded(w, h, &rgba)?));
+            }
+            return portal_shot(app);
+        };
+        if let Some((w, h, rgba)) = grim(&path, &focused.name) {
+            // Монитор известен по выходу: по одному размеру одинаковые не различить.
+            let area = match monitor_for(app, &focused) {
+                Some(found) => Area { width: w, height: h, ..found },
+                None => monitor_of(app, w, h)?,
+            };
+            return Ok((area, encoded(w, h, &rgba)?));
         }
     }
     if desktop() == Desktop::Kde && has("spectacle") {
         // -m: монитор под курсором, без окна и уведомления.
         let target = path.to_string_lossy().into_owned();
-        if let Some(shot) = tool("spectacle", &["-b", "-n", "-m", "-o", &target], &path) {
-            return encoded(shot);
+        if let Some((w, h, rgba)) = tool("spectacle", &["-b", "-n", "-m", "-o", &target], &path) {
+            return Ok((monitor_of(app, w, h)?, encoded(w, h, &rgba)?));
         }
     }
+    portal_shot(app)
+}
+
+/// Монитор острова и его прямоугольник в записи, понятной `grim -g`.
+fn island_monitor(app: &AppHandle) -> Result<(Area, String), String> {
+    let monitor = app
+        .get_webview_window("island")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| app.available_monitors().ok()?.into_iter().next())
+        .ok_or("Монитор не найден")?;
+    let (position, size) = (*monitor.position(), *monitor.size());
+    let area = Area { x: position.x, y: position.y, width: size.width, height: size.height };
+    let region = grim_region(&area, monitor.scale_factor());
+    Ok((area, region))
+}
+
+/// grim считает в логических точках, окна — в физических.
+fn grim_region(area: &Area, scale: f64) -> String {
+    let logical = |v: f64| (v / scale).round() as i64;
+    format!(
+        "{},{} {}x{}",
+        logical(area.x.into()),
+        logical(area.y.into()),
+        logical(area.width.into()),
+        logical(area.height.into())
+    )
+}
+
+fn portal_shot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
     let file = portal()?;
     let shot = read_png(&file).ok_or("Не удалось прочитать снимок портала");
     // Портал оставляет файл в «Изображениях»: он не нужен.

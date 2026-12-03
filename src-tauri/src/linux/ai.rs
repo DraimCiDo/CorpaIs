@@ -76,3 +76,20 @@ pub fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, String> {
 pub fn forget() {
     let _ = find(&id(), |item| item.delete());
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "нужна настоящая связка ключей: cargo test secret -- --ignored"]
+    fn secret_is_stored_and_returned() {
+        // Своя запись: настоящий ключ пользователя тест не трогает.
+        let id = format!("test-{}", std::process::id());
+        let sealed = store(&id, b"secret").unwrap();
+        let read = unprotect(&sealed);
+        let removed = find(&id, |item| item.delete());
+        assert_eq!(read.unwrap(), b"secret");
+        removed.unwrap();
+    }
+}

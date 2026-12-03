@@ -154,10 +154,17 @@ const TERMINALS: [(&str, &str); 9] = [
     ("xterm", "-e"),
 ];
 
+/// Ключ перед командой для терминала, заданного именем или путём.
+fn separator(program: &str) -> &'static str {
+    let name = program.rsplit('/').next().unwrap_or(program);
+    TERMINALS.iter().find(|(known, _)| *known == name).map_or("-e", |(_, key)| key)
+}
+
 pub fn terminal() -> Option<(String, &'static str)> {
     if let Ok(own) = std::env::var("TERMINAL") {
         if has(&own) {
-            return Some((own, "-e"));
+            let key = separator(&own);
+            return Some((own, key));
         }
     }
     let mut list = TERMINALS.to_vec();
@@ -237,6 +244,13 @@ pub fn beep(sound: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chosen_terminal_keeps_its_own_separator() {
+        assert_eq!(separator("/usr/bin/gnome-terminal"), "--");
+        assert_eq!(separator("wezterm"), "start");
+        assert_eq!(separator("unknown-term"), "-e");
+    }
 
     #[test]
     fn reads_desktop_files() {

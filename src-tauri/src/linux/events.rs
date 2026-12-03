@@ -10,7 +10,7 @@ use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use zbus::zvariant::OwnedValue;
 
 use super::front::X11;
-use super::{desktop, output, property, session_bus, wayland, Desktop};
+use super::{desktop, output, output_within, property, session_bus, wayland, Desktop};
 
 /// Открыта ли камера какой-нибудь программой этого пользователя. Обход всех
 /// процессов не бесплатен, поэтому ответ держится несколько секунд.
@@ -24,27 +24,52 @@ pub fn camera_in_use() -> bool {
             return value;
         }
     }
-    let found = fs::read_dir("/proc")
+    let (mut direct, mut service) = (false, false);
+    for process in fs::read_dir("/proc")
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
-        .any(|process| {
-            let holds = fs::read_dir(process.path().join("fd"))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .any(|fd| {
-                    fs::read_link(fd.path())
-                        .is_ok_and(|target| target.to_string_lossy().starts_with("/dev/video"))
-                });
-            // Службы PipeWire держат устройство открытым и без съёмки.
-            holds
-                && !fs::read_to_string(process.path().join("comm"))
-                    .is_ok_and(|name| matches!(name.trim(), "wireplumber" | "pipewire"))
-        });
+    {
+        let holds = fs::read_dir(process.path().join("fd"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|fd| {
+                fs::read_link(fd.path())
+                    .is_ok_and(|target| target.to_string_lossy().starts_with("/dev/video"))
+            });
+        if !holds {
+            continue;
+        }
+        if fs::read_to_string(process.path().join("comm"))
+            .is_ok_and(|name| matches!(name.trim(), "wireplumber" | "pipewire"))
+        {
+            service = true;
+        } else {
+            direct = true;
+            break;
+        }
+    }
+    // Службы PipeWire держат устройство и без съёмки, но через них же снимают
+    // программы, пользующиеся порталом: тогда узел камеры работает.
+    let found = direct
+        || service
+            && output_within("pw-dump", &[], Duration::from_secs(2))
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .is_some_and(|dump| camera_node_running(&dump));
     *cache = Some((Instant::now(), found));
     found
+}
+
+/// Есть ли в выводе `pw-dump` камера, которая сейчас передаёт кадры.
+fn camera_node_running(dump: &Value) -> bool {
+    dump.as_array().into_iter().flatten().any(|object| {
+        let info = &object["info"];
+        info["state"] == "running"
+            && info["props"]["media.class"] == "Video/Source"
+            && matches!(info["props"]["device.api"].as_str(), Some("v4l2" | "libcamera"))
+    })
 }
 
 pub fn caps() -> bool {
@@ -210,6 +235,14 @@ pub fn downloads_folder() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_counts_only_while_streaming() {
+        let node = |state: &str, api: &str| serde_json::json!([{"info":{"state":state,"props":{"media.class":"Video/Source","device.api":api}}}]);
+        assert!(camera_node_running(&node("running", "v4l2")));
+        assert!(!camera_node_running(&node("suspended", "v4l2")));
+        assert!(!camera_node_running(&node("running", "other")));
+    }
 
     #[test]
     fn tells_vpn_interfaces() {

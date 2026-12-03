@@ -16,6 +16,20 @@ pub struct Place {
     pub height: u32,
 }
 
+/// Сообщает острову место мыши над окном сайта.
+fn point(view: &WebviewWindow, (x, y): (f64, f64)) {
+    if island::global_pointer() {
+        return;
+    }
+    let app = view.app_handle();
+    if let Some(island) = app.get_webview_window("island") {
+        let zoom = island.state::<Shell>().zoom();
+        if let Some(offset) = offset_of(view.label()) {
+            let _ = island.emit("cursor", Cursor { x: (offset.0 + x) / zoom, y: (offset.1 + y) / zoom });
+        }
+    }
+}
+
 /// Над сайтом остров не получает событий мыши и закрылся бы: их передаёт окно сайта.
 pub fn forward_cursor(view: &WebviewWindow) {
     let source = view.clone();
@@ -23,17 +37,13 @@ pub fn forward_cursor(view: &WebviewWindow) {
         let page = webview.inner();
         let target = source.clone();
         page.connect_motion_notify_event(move |_, event| {
-            if island::global_pointer() {
-                return gtk::glib::Propagation::Proceed;
-            }
-            let app = target.app_handle();
-            if let Some(island) = app.get_webview_window("island") {
-                let (x, y) = event.position();
-                let zoom = island.state::<Shell>().zoom();
-                if let Some(offset) = offset_of(target.label()) {
-                    let _ = island.emit("cursor", Cursor { x: (offset.0 + x) / zoom, y: (offset.1 + y) / zoom });
-                }
-            }
+            point(&target, event.position());
+            gtk::glib::Propagation::Proceed
+        });
+        // Окно могло появиться под неподвижной мышью: движения тогда не будет.
+        let target = source.clone();
+        page.connect_enter_notify_event(move |_, event| {
+            point(&target, event.position());
             gtk::glib::Propagation::Proceed
         });
         let target = source.clone();
