@@ -7,16 +7,22 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arboard::{Clipboard, ImageData};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+#[cfg(windows)]
 use windows::core::{w, PWSTR};
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HGLOBAL, HWND};
+#[cfg(windows)]
 use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, GetClipboardOwner, GetClipboardSequenceNumber,
     IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
 };
+#[cfg(windows)]
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 use crate::history::{Content, Entry, History};
@@ -30,19 +36,31 @@ const MAX_PIXELS: usize = 40_000_000;
 
 pub struct Store(pub Mutex<History>);
 
-/// Windows даёт открыть буфер только одному: свои потоки встают в очередь.
-static CLIPBOARD: Mutex<()> = Mutex::new(());
+/// Буфер открывается по одному: свои потоки встают в очередь. В Linux буфер
+/// держит тот, кто скопировал, поэтому подключение живёт всё время.
+static CLIPBOARD: Mutex<Option<Clipboard>> = Mutex::new(None);
 
 pub fn with_clipboard<T>(
     mut action: impl FnMut(&mut Clipboard) -> Result<T, arboard::Error>,
 ) -> Result<T, String> {
-    let _turn = CLIPBOARD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut kept = CLIPBOARD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut last = None;
     for attempt in 0..6 {
         if attempt > 0 {
             thread::sleep(Duration::from_millis(40 * attempt));
         }
-        match Clipboard::new().and_then(|mut clipboard| action(&mut clipboard)) {
+        let result = match kept.take() {
+            Some(clipboard) => Ok(clipboard),
+            None => Clipboard::new(),
+        }
+        .and_then(|mut clipboard| {
+            let result = action(&mut clipboard);
+            if cfg!(target_os = "linux") {
+                *kept = Some(clipboard);
+            }
+            result
+        });
+        match result {
             Ok(value) => return Ok(value),
             // Нужного содержимого нет — повторять незачем.
             Err(arboard::Error::ContentNotAvailable) => {
@@ -63,6 +81,7 @@ fn with<T>(
     action(&history).map_err(|e| e.to_string())
 }
 
+#[cfg(windows)]
 pub fn watch(app: AppHandle) {
     thread::spawn(move || {
         // То, что лежало в буфере до запуска, не записывается.
@@ -83,7 +102,25 @@ pub fn watch(app: AppHandle) {
     });
 }
 
+#[cfg(target_os = "linux")]
+pub fn watch(app: AppHandle) {
+    let changes = crate::linux::clipboard::changes();
+    thread::spawn(move || {
+        for change in changes {
+            if !change.private && capture(&app) {
+                let _ = app.emit("clipboard-changed", ());
+            }
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn source_name() -> String {
+    crate::linux::front::active_process()
+}
+
 fn capture(app: &AppHandle) -> bool {
+    #[cfg(windows)]
     if is_private() {
         return false;
     }
@@ -128,6 +165,7 @@ fn capture(app: &AppHandle) -> bool {
     with(&store, |h| h.add(content, &source, now, limit)).is_ok()
 }
 
+#[cfg(windows)]
 /// Менеджеры паролей помечают копии, которые нельзя сохранять в историю.
 fn is_private() -> bool {
     unsafe {
@@ -158,6 +196,7 @@ fn is_private() -> bool {
     }
 }
 
+#[cfg(windows)]
 /// Имя программы, из которой скопировали.
 fn source_name() -> String {
     unsafe {

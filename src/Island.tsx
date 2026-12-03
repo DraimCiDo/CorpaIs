@@ -43,6 +43,7 @@ import { Home } from "./tabs/Home";
 import { Shelf } from "./tabs/Shelf";
 import { isTyping, stopTyping } from "./typing";
 import { setSource } from "./sites";
+import { fileName, linux } from "./platform";
 
 const Chat = lazy(() => import("./tabs/Chat").then((m) => ({ default: m.Chat })));
 const Note = lazy(() => import("./tabs/Note").then((m) => ({ default: m.Note })));
@@ -132,7 +133,7 @@ export function Island() {
       setCommand(true);
     },
     onText: (text) => live.show({ kind: "voice", title: text, note: "Надиктовано · в буфере", value: text, time: 10_000 }),
-    onVideo: (path) => live.show({ kind: "video", title: "Запись готова", note: path.split("\\").pop()!, value: path, time: 10_000 }),
+    onVideo: (path) => live.show({ kind: "video", title: "Запись готова", note: fileName(path), value: path, time: 10_000 }),
   });
   const { forecast } = useForecast();
   const recording = recorders.voice !== null || recorders.recording !== null;
@@ -211,16 +212,19 @@ export function Island() {
   }, [lastNotice]);
   // Нулевая область: клики проходят сквозь остров, и он не раскрывается.
   const passing = view === "closed" && (settings.through || hidden);
+  // В Linux курсор вне области ввода не виден вовсе: чтобы вызвать спрятанный
+  // остров, у края остаётся тонкая полоска.
+  const strip = linux && hidden && revealable;
   const area = passing
-    ? { x: 0, y: 0, width: 0, height: 0 }
+    ? { x: CENTER - closedWidth / 2, y: 0, width: strip ? closedWidth : 0, height: strip ? 2 : 0 }
     : hitRect({ ...size, height: size.height + gap }, view === "closed" || view === "strip" ? 4 : 16);
 
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
   const ripple = liquid && view === "closed" && !hidden && !gap;
-  const state = useRef({ view, pinned, size, area, hidden, revealable, byClick, capsule: gap > 0, liquid, ripple });
-  state.current = { view, pinned, size, area, hidden, revealable, byClick, capsule: gap > 0, liquid, ripple };
+  const state = useRef({ view, pinned, size, area, passing, hidden, revealable, byClick, capsule: gap > 0, liquid, ripple });
+  state.current = { view, pinned, size, area, passing, hidden, revealable, byClick, capsule: gap > 0, liquid, ripple };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -317,7 +321,7 @@ export function Island() {
     void call("set_hit_area", { area: state.current.area });
     if (view !== "open" && view !== "command") stopTyping();
     animate();
-  }, [view, size.width, size.height, passing, gap, ripple, settings.scale, animate]);
+  }, [view, size.width, size.height, passing, strip, gap, ripple, settings.scale, animate]);
 
   // Край-эквалайзер: Rust присылает спектр, только пока его просят.
   useEffect(() => {
@@ -345,12 +349,17 @@ export function Island() {
   }, []);
 
   // Над полноэкранной программой окно убирается совсем, чтобы не мешать ей рисовать.
-  const gone = hidden && reason === "fullscreen";
+  const gone = hidden && reason === "fullscreen" && !(linux && revealable);
   useEffect(() => {
     if (!gone) return void call("set_window_visible", { on: true });
     const timer = setTimeout(() => void call("set_window_visible", { on: false }), 250);
     return () => clearTimeout(timer);
   }, [gone]);
+
+  // В Wayland обычный слой лежит под программой на весь экран: пока остров там
+  // нужен, он поднимается выше неё.
+  const above = linux && front.fullscreen && !gone;
+  useEffect(() => void call("set_above_fullscreen", { on: above }), [above]);
 
   // Персонаж засыпает, если курсор долго не двигался.
   useEffect(() => {
@@ -439,7 +448,7 @@ export function Island() {
         const pull = state.current.liquid && !state.current.hidden;
         if (cursorPull(c, m, pull) || cursorPull(cursor.current, m, pull)) animate();
         cursor.current = c;
-        const { view, pinned, area, hidden, revealable, size } = state.current;
+        const { view, pinned, area, passing, hidden, revealable, size } = state.current;
         const inside = contains(area, c);
         setLook((old) => {
           const next = {
@@ -463,7 +472,7 @@ export function Island() {
             hide = 0;
           }
         }
-        if (view === "closed") plan(inside && !state.current.byClick ? true : null);
+        if (view === "closed") plan(inside && !passing && !state.current.byClick ? true : null);
         // Пока человек печатает, уход курсора остров не закрывает.
         else if (view === "open") plan(!inside && !pinned && !isTyping() && !onSite ? false : null);
         else plan(null);

@@ -236,7 +236,18 @@ pub fn read_all() -> Vec<Peripheral> {
         radio = vendors();
     }
     let paired = system::paired().unwrap_or_default();
-    for found in connected_only(system::batteries(), &paired) {
+    #[allow(unused_mut)]
+    let mut known = connected_only(system::batteries(), &paired);
+    // UPower знает вид устройства точнее, чем догадка по названию.
+    #[cfg(target_os = "linux")]
+    for device in system::powered() {
+        if let Some(entry) = known.iter_mut().find(|k| k.name == tidy(&device.name)) {
+            if device.kind != "other" {
+                entry.kind = device.kind.into();
+            }
+        }
+    }
+    for found in known {
         if !radio.iter().any(|p| p.name == found.name) {
             radio.push(found);
         }

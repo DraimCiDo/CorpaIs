@@ -2,57 +2,75 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+#[cfg(windows)]
 use std::thread;
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, State};
+#[cfg(windows)]
+use tauri::{Emitter, Manager};
+#[cfg(windows)]
 use windows::core::{Interface, HSTRING, PCWSTR, PWSTR};
+#[cfg(windows)]
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{
     eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, ERole,
     IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
     ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
+#[cfg(windows)]
 use windows_core::{interface, IUnknown, IUnknown_Vtbl, GUID, HRESULT};
 
+#[cfg(windows)]
 use crate::island;
+#[cfg(windows)]
 use crate::settings::Current;
+#[cfg(target_os = "linux")]
+use crate::linux::audio as os;
+#[cfg(target_os = "linux")]
+pub use crate::linux::audio::{microphone_muted, toggle_microphones};
 
 #[derive(Clone, Serialize)]
 pub struct Volume {
     /// 0..100.
-    level: u8,
-    muted: bool,
-    device: String,
+    pub level: u8,
+    pub muted: bool,
+    pub device: String,
 }
 
 #[derive(Serialize)]
 pub struct Device {
-    id: String,
-    name: String,
-    default: bool,
+    pub id: String,
+    pub name: String,
+    pub default: bool,
 }
 
 #[derive(Serialize)]
 pub struct Devices {
-    outputs: Vec<Device>,
-    inputs: Vec<Device>,
+    pub outputs: Vec<Device>,
+    pub inputs: Vec<Device>,
 }
 
 #[derive(Serialize)]
 pub struct AppVolume {
-    pid: u32,
-    name: String,
-    level: u8,
-    muted: bool,
+    pub pid: u32,
+    pub name: String,
+    pub level: u8,
+    pub muted: bool,
 }
 
+#[cfg(windows)]
 fn enumerator() -> windows::core::Result<IMMDeviceEnumerator> {
     unsafe {
         // Повторная инициализация потока безвредна.
@@ -61,12 +79,14 @@ fn enumerator() -> windows::core::Result<IMMDeviceEnumerator> {
     }
 }
 
+#[cfg(windows)]
 unsafe fn take_string(raw: PWSTR) -> String {
     let text = raw.to_string().unwrap_or_default();
     CoTaskMemFree(Some(raw.0 as *const _));
     text
 }
 
+#[cfg(windows)]
 fn name_of(device: &IMMDevice) -> String {
     unsafe {
         device
@@ -77,6 +97,7 @@ fn name_of(device: &IMMDevice) -> String {
     }
 }
 
+#[cfg(windows)]
 /// Выбранное в настройках устройство, а если его нет — устройство Windows.
 fn chosen(app: &AppHandle, flow: EDataFlow, role: ERole) -> windows::core::Result<IMMDevice> {
     let enumerator = enumerator()?;
@@ -96,10 +117,12 @@ fn chosen(app: &AppHandle, flow: EDataFlow, role: ERole) -> windows::core::Resul
     }
 }
 
+#[cfg(windows)]
 fn endpoint(device: &IMMDevice) -> windows::core::Result<IAudioEndpointVolume> {
     unsafe { device.Activate(CLSCTX_ALL, None) }
 }
 
+#[cfg(windows)]
 fn active(flow: EDataFlow) -> windows::core::Result<Vec<IMMDevice>> {
     let enumerator = enumerator()?;
     unsafe {
@@ -108,6 +131,7 @@ fn active(flow: EDataFlow) -> windows::core::Result<Vec<IMMDevice>> {
     }
 }
 
+#[cfg(windows)]
 fn describe(flow: EDataFlow) -> Vec<Device> {
     let id_of = |device: &IMMDevice| unsafe { device.GetId().map(|raw| take_string(raw)) };
     let default = enumerator()
@@ -128,6 +152,7 @@ fn describe(flow: EDataFlow) -> Vec<Device> {
         .collect()
 }
 
+#[cfg(windows)]
 #[tauri::command(async)]
 pub fn audio_devices() -> Devices {
     Devices {
@@ -136,6 +161,7 @@ pub fn audio_devices() -> Devices {
     }
 }
 
+#[cfg(windows)]
 /// `None`, если в системе нет устройства вывода.
 #[tauri::command(async)]
 pub fn volume(app: AppHandle) -> Option<Volume> {
@@ -153,6 +179,7 @@ pub fn volume(app: AppHandle) -> Option<Volume> {
     read().ok()
 }
 
+#[cfg(windows)]
 #[tauri::command(async)]
 pub fn set_volume(level: Option<u8>, muted: Option<bool>, app: AppHandle) -> Result<(), String> {
     let run = || -> windows::core::Result<()> {
@@ -171,6 +198,7 @@ pub fn set_volume(level: Option<u8>, muted: Option<bool>, app: AppHandle) -> Res
     run().map_err(|e| e.message())
 }
 
+#[cfg(windows)]
 /// Нажатие клавиши громкости: как и Windows, меняет устройство по умолчанию.
 pub fn press(key: crate::volkeys::Key) -> windows::core::Result<Volume> {
     unsafe {
@@ -190,6 +218,7 @@ pub fn press(key: crate::volkeys::Key) -> windows::core::Result<Volume> {
     }
 }
 
+#[cfg(windows)]
 // Смена устройства вывода: официального API нет, так делают все переключатели.
 // Используется один метод, остальные описаны только ради его места в таблице.
 #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
@@ -207,8 +236,10 @@ unsafe trait IPolicyConfig: IUnknown {
     fn set_default_endpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
 }
 
+#[cfg(windows)]
 const POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 
+#[cfg(windows)]
 #[tauri::command(async)]
 pub fn set_default_output(id: String) -> Result<(), String> {
     // Переключать можно только на то, что есть в списке.
@@ -229,6 +260,7 @@ pub fn set_default_output(id: String) -> Result<(), String> {
     run().map_err(|e| e.message())
 }
 
+#[cfg(windows)]
 /// Громкости программ на выбранном устройстве; `change` применяется к одной из них.
 fn sessions(
     app: &AppHandle,
@@ -271,11 +303,13 @@ fn sessions(
     Ok(found)
 }
 
+#[cfg(windows)]
 #[tauri::command(async)]
 pub fn app_volumes(app: AppHandle) -> Vec<AppVolume> {
     sessions(&app, None).unwrap_or_default()
 }
 
+#[cfg(windows)]
 #[tauri::command(async)]
 pub fn set_app_volume(
     pid: u32,
@@ -288,6 +322,7 @@ pub fn set_app_volume(
         .map_err(|e| e.message())
 }
 
+#[cfg(windows)]
 /// Микрофоны, которыми управляет остров: выбранный или все сразу.
 fn microphones(app: &AppHandle) -> windows::core::Result<Vec<IAudioEndpointVolume>> {
     let picked = app
@@ -303,6 +338,7 @@ fn microphones(app: &AppHandle) -> windows::core::Result<Vec<IAudioEndpointVolum
     devices.iter().map(endpoint).collect()
 }
 
+#[cfg(windows)]
 pub fn microphone_muted(app: &AppHandle) -> bool {
     microphones(app).is_ok_and(|list| {
         !list.is_empty()
@@ -312,6 +348,7 @@ pub fn microphone_muted(app: &AppHandle) -> bool {
     })
 }
 
+#[cfg(windows)]
 /// Выключает или включает; возвращает новое состояние «выключен».
 pub fn toggle_microphones(app: &AppHandle) -> Result<bool, String> {
     let next = !microphone_muted(app);
@@ -340,7 +377,7 @@ fn strength(samples: &[f32], rate: f32, frequency: f32) -> f32 {
 }
 
 /// Полосы от низких к высоким, каждая от 0 до 1.
-fn spectrum(samples: &[f32], rate: f32) -> Vec<f32> {
+pub fn spectrum(samples: &[f32], rate: f32) -> Vec<f32> {
     (0..BANDS)
         .map(|i| {
             // От 60 Гц до 12 кГц с равным шагом на слух.
@@ -355,6 +392,7 @@ fn spectrum(samples: &[f32], rate: f32) -> Vec<f32> {
 pub struct Spectrum(Arc<AtomicBool>);
 
 /// Слушает то, что играет компьютер, пока интерфейс этого просит.
+#[cfg(windows)]
 #[tauri::command(async)]
 pub fn spectrum_set(on: bool, app: AppHandle, state: State<'_, Spectrum>) {
     let running = state.0.clone();
@@ -390,6 +428,56 @@ pub fn spectrum_set(on: bool, app: AppHandle, state: State<'_, Spectrum>) {
             let _ = app.emit("spectrum", spectrum(&chunk, rate));
         }
     });
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn spectrum_set(on: bool, app: AppHandle, state: State<'_, Spectrum>) {
+    let running = state.0.clone();
+    if running.swap(on, Ordering::SeqCst) || !on {
+        return;
+    }
+    os::listen(app, running);
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn audio_devices() -> Devices {
+    os::devices()
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn volume(app: AppHandle) -> Option<Volume> {
+    os::volume(&app)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn set_volume(level: Option<u8>, muted: Option<bool>, app: AppHandle) -> Result<(), String> {
+    os::set_volume(&app, level, muted)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn set_default_output(id: String) -> Result<(), String> {
+    // Переключать можно только на то, что есть в списке.
+    if !os::devices().outputs.iter().any(|d| d.id == id) {
+        return Err("Такого устройства нет".into());
+    }
+    os::set_default_output(&id)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn app_volumes(app: AppHandle) -> Vec<AppVolume> {
+    os::app_volumes(&app)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn set_app_volume(pid: u32, level: Option<u8>, muted: Option<bool>) -> Result<(), String> {
+    os::set_app_volume(pid, level, muted)
 }
 
 #[cfg(test)]

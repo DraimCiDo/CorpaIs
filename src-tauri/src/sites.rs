@@ -4,15 +4,20 @@
 
 use std::sync::Mutex;
 
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
-};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+#[cfg(windows)]
+use tauri::{PhysicalPosition, PhysicalSize};
+#[cfg(target_os = "linux")]
+use crate::linux::sites::{self as os, present};
+#[cfg(windows)]
 use webview2_com::{
     Microsoft::Web::WebView2::Win32::ICoreWebView2_3, TrySuspendCompletedHandler,
 };
+#[cfg(windows)]
 use windows::core::Interface;
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
 
 const SITES: [(&str, &str, &str); 10] = [
@@ -49,10 +54,12 @@ fn embedded(app: &AppHandle, site: &str) -> Result<WebviewWindow, String> {
         return Ok(window);
     }
     let island = app.get_webview_window("island").ok_or("Нет окна острова")?;
-    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
-        .title(title)
-        .owner(&island)
-        .map_err(|e| e.to_string())?
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url)).title(title);
+    #[cfg(windows)]
+    let builder = builder.owner(&island).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    let _ = &island;
+    let window = builder
         .decorations(false)
         .resizable(false)
         .maximizable(false)
@@ -64,6 +71,8 @@ fn embedded(app: &AppHandle, site: &str) -> Result<WebviewWindow, String> {
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    os::forward_cursor(&window);
     // Пока человек печатает на сайте, остров не должен закрываться.
     let app = app.clone();
     window.on_window_event(move |event| {
@@ -74,6 +83,7 @@ fn embedded(app: &AppHandle, site: &str) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
+#[cfg(windows)]
 /// HWND показывается без активации. Отдельно меняется видимость контроллера,
 /// чтобы скрытая страница перестала работать в фоне и сохранила свой сеанс.
 fn present(window: &WebviewWindow, visible: bool) -> Result<(), String> {
@@ -124,12 +134,17 @@ pub fn site_show(
     wanted: State<'_, Wanted>,
 ) -> Result<(), String> {
     *wanted.0.lock().map_err(|e| e.to_string())? = Some(site.clone());
-    let origin = window.inner_position().map_err(|e| e.to_string())?;
     let view = embedded(&app, &site)?;
-    view.set_size(PhysicalSize::new(width.max(1), height.max(1)))
-        .map_err(|e| e.to_string())?;
-    view.set_position(PhysicalPosition::new(origin.x + x, origin.y + y))
-        .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    {
+        let origin = window.inner_position().map_err(|e| e.to_string())?;
+        view.set_size(PhysicalSize::new(width.max(1), height.max(1)))
+            .map_err(|e| e.to_string())?;
+        view.set_position(PhysicalPosition::new(origin.x + x, origin.y + y))
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    os::put(&view, &window, os::Place { x, y, width, height })?;
     // Место на вкладке небольшое: страница показывается чуть мельче.
     let _ = view.set_zoom(0.85);
     // Без захвата фокуса: человек мог только навести курсор на остров.

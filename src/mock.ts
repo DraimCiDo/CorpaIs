@@ -1,3 +1,4 @@
+import { fileName } from "./platform";
 // Примеры данных для просмотра интерфейса в браузере.
 const minutes = (n: number) => Date.now() - n * 60_000;
 
@@ -55,7 +56,7 @@ export function mock(command: string, payload?: unknown): Promise<unknown> {
       return Promise.resolve();
     case "file_info":
       return Promise.resolve(
-        args.paths!.map((path) => ({ path, name: path.split("\\").pop(), exists: true, size: 1, icon: null })),
+        args.paths!.map((path) => ({ path, name: fileName(path), exists: true, size: 1, icon: null })),
       );
     case "find_apps":
     case "find_files":

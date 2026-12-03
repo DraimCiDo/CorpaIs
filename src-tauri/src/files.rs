@@ -1,26 +1,34 @@
 //! Файлы и программы для полки и командной строки.
 
 use std::fs;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::State;
+#[cfg(windows)]
 use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, SHGetKnownFolderItem,
     KF_FLAG_DEFAULT, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
 };
 
+#[cfg(target_os = "linux")]
+use crate::linux::files as os;
 use crate::launcher;
 use crate::settings::Current;
 
+#[cfg(windows)]
 const CREATE_NEW_CONSOLE: u32 = 0x10;
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Serialize)]
@@ -83,6 +91,7 @@ fn cached(
     slot.as_ref().map(|(_, items)| filter(items)).unwrap_or_default()
 }
 
+#[cfg(windows)]
 unsafe fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
     let raw = item.GetDisplayName(kind).ok()?;
     let name = raw.to_string().ok();
@@ -90,6 +99,7 @@ unsafe fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
     name
 }
 
+#[cfg(windows)]
 /// Всё из папки «Приложения»: и обычные программы, и приложения из Магазина.
 fn installed_apps() -> Vec<Found> {
     let list = || -> windows::core::Result<Vec<Found>> {
@@ -156,14 +166,27 @@ fn user_files(folders: &[String]) -> Vec<Found> {
         }
         return found;
     }
+    let mut found = Vec::new();
+    for folder in default_folders() {
+        walk(&folder, 4, &mut found);
+    }
+    found
+}
+
+#[cfg(windows)]
+fn default_folders() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
         return Vec::new();
     };
-    let mut found = Vec::new();
-    for folder in ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"] {
-        walk(&home.join(folder), 4, &mut found);
-    }
-    found
+    ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"]
+        .iter()
+        .map(|folder| home.join(folder))
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn default_folders() -> Vec<PathBuf> {
+    os::user_folders()
 }
 
 /// Совпадения по всем словам запроса; начинающиеся с запроса идут первыми.
@@ -221,6 +244,7 @@ pub fn open_target(target: String, admin: bool) -> Result<(), String> {
     launcher::open_as(&target, admin)
 }
 
+#[cfg(windows)]
 /// Показывает файл в Проводнике.
 #[tauri::command(async)]
 pub fn reveal(path: String) -> Result<(), String> {
@@ -235,6 +259,7 @@ pub fn reveal(path: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[cfg(windows)]
 /// Строка после «>» в командной строке: человек набрал её сам.
 #[tauri::command(async)]
 pub fn run_console(line: String) -> Result<(), String> {
@@ -246,6 +271,7 @@ pub fn run_console(line: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[cfg(windows)]
 #[tauri::command(async)]
 pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
     let delay = seconds.min(7 * 86400).to_string();
@@ -267,6 +293,7 @@ pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
 #[tauri::command]
 pub fn beep(sound: String) {
     use windows::Win32::System::Diagnostics::Debug::MessageBeep;
@@ -280,6 +307,38 @@ pub fn beep(sound: String) {
     unsafe {
         let _ = MessageBeep(kind);
     }
+}
+
+#[cfg(target_os = "linux")]
+fn installed_apps() -> Vec<Found> {
+    os::installed_apps()
+        .into_iter()
+        .map(|(name, target)| Found { name, target })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn reveal(path: String) -> Result<(), String> {
+    os::reveal(&path)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn run_console(line: String) -> Result<(), String> {
+    os::run_console(&line)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
+    os::power_action(&action, seconds)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub fn beep(sound: String) {
+    os::beep(&sound);
 }
 
 #[cfg(test)]
