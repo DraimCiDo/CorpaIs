@@ -405,7 +405,9 @@ pub fn judge(active: &Active, own: super::island::Spot) -> (bool, bool) {
     if active.desktop || mw == 0 || cx < mx || cx >= mx + mw || cy < my || cy >= my + mh {
         return (false, false);
     }
-    let fullscreen = active.fullscreen || (x <= mx && y <= my && x + w >= mx + mw && y + h >= my + mh);
+    // Только признак от самой среды: на мониторе без панели окно, просто
+    // развёрнутое на всю ширину, занимает столько же места.
+    let fullscreen = active.fullscreen;
     // Свёрнутый остров: полоса около 150 точек в обе стороны от середины окна.
     let middle = own.x + (crate::island::WIDTH * own.zoom / 2.0) as i32;
     let half = (150.0 * own.zoom) as i32;
@@ -439,12 +441,15 @@ mod tests {
 
     #[test]
     fn judges_fullscreen_and_covering() {
-        assert_eq!(judge(&window(0, 0, 1920, 1080), own()), (true, true));
+        let full = |x| Active { fullscreen: true, ..window(x, 0, 1920, 1080) };
+        assert_eq!(judge(&full(0), own()), (true, true));
+        // Развёрнутое окно на мониторе без панели — не полноэкранное.
+        assert_eq!(judge(&window(0, 0, 1920, 1080), own()), (false, true));
         assert_eq!(judge(&window(0, 40, 1920, 1000), own()), (false, false));
         assert_eq!(judge(&window(800, 10, 300, 300), own()), (false, true));
         assert_eq!(judge(&window(0, 0, 400, 400), own()), (false, false));
         // Соседний монитор острову не мешает.
-        assert_eq!(judge(&window(1920, 0, 1920, 1080), own()), (false, false));
+        assert_eq!(judge(&full(1920), own()), (false, false));
     }
 
     #[test]

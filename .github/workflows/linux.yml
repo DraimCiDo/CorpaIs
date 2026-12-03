@@ -8,8 +8,16 @@ permissions:
   contents: read
 jobs:
   linux:
-    # Самая старая из поддерживаемых сборочных систем: пакеты пойдут и на новых.
-    runs-on: ubuntu-22.04
+    # Пакеты deb и rpm берут WebKitGTK из системы, поэтому собираются на самой
+    # старой: пойдут и на новых. AppImage несёт WebKitGTK с собой, а 2.50 из
+    # Ubuntu 22.04 не очищает прозрачное окно и оставляет следы: для него 24.04.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, bundles: "deb,rpm", kind: packages }
+          - { os: ubuntu-24.04, bundles: appimage, kind: appimage }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -29,10 +37,10 @@ jobs:
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build packages
-        run: npm run tauri -- build --bundles deb,rpm,appimage
+        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
       - uses: actions/upload-artifact@v4
         with:
-          name: CorpaIs-linux
+          name: CorpaIs-linux-${{ matrix.kind }}
           path: |
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
