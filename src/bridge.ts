@@ -34,6 +34,7 @@ export type Track = {
 export type Volume = { level: number; muted: boolean; device: string };
 export type Shortcut = { name: string; target: string; icon: string | null };
 export type FileInfo = { path: string; name: string; exists: boolean; size: number; icon: string | null };
+export type Reel = { duration: number; strip: string | null };
 export type Found = { name: string; target: string };
 export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
 export type Device = { name: string; connected: boolean; battery: number | null };
@@ -99,6 +100,8 @@ type Commands = {
   voice_cancel: [undefined, void];
   record_start: [undefined, void];
   record_stop: [undefined, string];
+  replay_open: [{ path: string }, Reel];
+  replay_cut: [{ path: string; from: number; to: number; gif: boolean }, string];
   settings_get: [undefined, Settings];
   settings_save: [{ settings: Settings }, string[]];
   settings_open: [undefined, void];

@@ -8,7 +8,7 @@ import { fileName } from "./platform";
 
 export type Notice = {
   id: number;
-  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "rain" | "agent" | "phone" | "volume" | "update" | "downloaded" | "battery" | "layout" | "lang" | "mic";
+  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "replay" | "rain" | "agent" | "phone" | "volume" | "update" | "downloaded" | "battery" | "layout" | "lang" | "mic";
   title: string;
   note: string;
   /** Путь к файлу, цвет или картинка — по виду карточки. */
@@ -146,6 +146,9 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       subscribe<{ name: string; size: number; path: string }>("downloaded", (file) => {
         if (wants().evDownloads) show({ kind: "downloaded", title: "Загружено", note: `${file.name} · ${bytes(file.size)}`, value: file.path });
       }),
+      subscribe<{ path: string; preview: string | null }>("replay", ({ path, preview }) =>
+        show({ kind: "replay", title: "Повтор сохранён", note: fileName(path), value: path, preview: preview ?? undefined }, 12_000),
+      ),
       subscribe<{ path: string; preview: string; width: number; height: number }>("screenshot", (shot) =>
         show(
           { kind: "screenshot", title: "Скриншот готов", note: `${shot.width}×${shot.height} · в буфере`, value: shot.path, preview: shot.preview },

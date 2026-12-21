@@ -27,6 +27,7 @@ mod phone;
 mod power;
 #[cfg_attr(target_os = "linux", path = "linux/record.rs")]
 mod record;
+mod replay;
 mod settings;
 mod sites;
 mod sound;
@@ -167,6 +168,8 @@ fn main() {
             voice::voice_cancel,
             record::record_start,
             record::record_stop,
+            replay::replay_open,
+            replay::replay_cut,
             ocr::ocr,
             island::front_window,
             island::set_window_visible,
@@ -216,6 +219,7 @@ fn main() {
                 .ok_or("окно острова не создано")?;
             let saved = settings::load(&app.state::<data::DataDir>());
             app.manage(settings::Current(Mutex::new(saved.clone())));
+            replay::watch(app.handle().clone());
             #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
             #[cfg(target_os = "linux")]
