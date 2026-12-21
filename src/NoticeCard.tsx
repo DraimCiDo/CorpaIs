@@ -18,10 +18,12 @@ import {
   PencilLine,
   Pipette,
   QrCode,
+  Scissors,
   X,
 } from "lucide-react";
 import { useState } from "react";
 import { call } from "./bridge";
+import { useDragOut } from "./drag";
 import { Notice, colorHistory } from "./live";
 
 const ICONS: Record<Notice["kind"], LucideIcon> = {
@@ -37,6 +39,7 @@ const ICONS: Record<Notice["kind"], LucideIcon> = {
   ocr: ScanText,
   voice: Mic,
   video: Video,
+  replay: Scissors,
   rain: CloudRain,
   agent: Bot,
   phone: Smartphone,
@@ -49,12 +52,14 @@ type Props = {
   dismiss: () => void;
   onError: (message: string) => void;
   onTranslate: (text: string) => void;
+  onTrim: (path: string) => void;
 };
 
-export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
+export function NoticeCard({ notice, dismiss, onError, onTranslate, onTrim }: Props) {
   const { kind, title, note, value, preview } = notice;
   const Icon = ICONS[kind];
   const [installing, setInstalling] = useState(false);
+  const drag = useDragOut(onError);
   const run = (task: Promise<void>) => {
     dismiss();
     task.catch((e) => onError(String(e)));
@@ -75,7 +80,11 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
 
   return (
     <div className="alert" role="status">
-      {preview ? (
+      {kind === "replay" ? (
+        <span className="replay-grip" title="Перетащите в любое окно" {...drag([value!], null)}>
+          {preview ? <img className="alert-preview" src={preview} alt="" draggable={false} /> : <span className="alert-icon"><Video size={20} /></span>}
+        </span>
+      ) : preview ? (
         <img className="alert-preview" src={preview} alt="" />
       ) : kind === "color" ? (
         <span className="alert-icon" style={{ background: value }} />
@@ -97,6 +106,17 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
             onClick={() => run(call("copy_text", { text: color }))}
           />
         ))}
+      {kind === "replay" && !/\.gif$/i.test(value!) && (
+        <button
+          className="alert-again"
+          onClick={() => {
+            dismiss();
+            onTrim(value!);
+          }}
+        >
+          Обрезать
+        </button>
+      )}
       {kind === "screenshot" && (
         <button className="alert-again" onClick={() => run(call("capture_edit", { path: value! }))}>
           Разметить
@@ -129,7 +149,7 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate }: Props) {
           Перевести
         </button>
       )}
-      {(kind === "screenshot" || (kind === "downloaded" && value) || kind === "video" || (kind === "phone" && value)) && (
+      {(kind === "screenshot" || (kind === "downloaded" && value) || kind === "video" || kind === "replay" || (kind === "phone" && value)) && (
         <button className="alert-round" aria-label="Показать в папке" onClick={() => run(call("reveal", { path: value! }))}>
           <FolderOpen size={16} />
         </button>

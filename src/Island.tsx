@@ -28,6 +28,8 @@ import { useTrack } from "./useTrack";
 import { useObs } from "./obs";
 import { MUSIC_WIDTH } from "./MusicPill";
 import { RecordStrip } from "./RecordStrip";
+import { ReplayEditor } from "./ReplayEditor";
+import { isDraggingOut } from "./drag";
 import { Weather } from "./tabs/Weather";
 import { useRecorders } from "./useRecorders";
 import { precipitationSoon, temperature, useForecast } from "./weather";
@@ -53,7 +55,7 @@ const TextTools = lazy(() => import("./tabs/TextTools").then((m) => ({ default: 
 const WINDOW_WIDTH = 760;
 const CENTER = WINDOW_WIDTH / 2;
 
-type View = "closed" | "open" | "card" | "command" | "strip" | "chip" | "level" | "error";
+type View = "closed" | "open" | "card" | "command" | "strip" | "chip" | "level" | "error" | "replay";
 type Size = { width: number; height: number; radius: number };
 
 const SIZES: Record<View, Size> = {
@@ -65,6 +67,7 @@ const SIZES: Record<View, Size> = {
   chip: { width: 108, height: 38, radius: 18 },
   level: { width: 280, height: 44, radius: 22 },
   error: { width: 440, height: 66, radius: 26 },
+  replay: { width: 560, height: 170, radius: 28 },
 };
 
 const TABS = [
@@ -110,6 +113,7 @@ export function Island() {
   const [textVisited, setTextVisited] = useState(false);
   const [error, setError] = useState("");
   const [spoken, setSpoken] = useState("");
+  const [trimming, setTrimming] = useState("");
   const schedule = useStore(scheduleStore);
   const shelved = useStore(shelfStore).length;
 
@@ -140,7 +144,7 @@ export function Island() {
   const chip = live.notice?.kind === "lang";
   const level = live.notice?.kind === "volume";
   // Ошибка у свёрнутого острова показывается своей карточкой: в пилюле её не прочесть.
-  const view: View = command ? "command" : open ? "open" : error ? "error" : alert || (live.notice && !chip && !level) ? "card"
+  const view: View = command ? "command" : trimming ? "replay" : open ? "open" : error ? "error" : alert || (live.notice && !chip && !level) ? "card"
     : level ? "level"
     : recording ? "strip" : chip ? "chip" : "closed";
   const [battery, setBattery] = useState<Battery | null>(null);
@@ -205,7 +209,7 @@ export function Island() {
   // Короткая радость после удачного действия.
   const lastNotice = live.notice?.id;
   useEffect(() => {
-    if (!live.notice || !["screenshot", "downloaded", "video", "voice", "ocr", "color"].includes(live.notice.kind)) return;
+    if (!live.notice || !["screenshot", "downloaded", "video", "replay", "voice", "ocr", "color"].includes(live.notice.kind)) return;
     setDone(true);
     const timer = setTimeout(() => setDone(false), 2500);
     return () => clearTimeout(timer);
@@ -528,6 +532,7 @@ export function Island() {
       }),
       subscribe("record", () => void recorders.toggleRecording()),
       onFileDrag((event) => {
+        if (isDraggingOut()) return;
         plan(null);
         setCarrying(event.type !== "drop");
         setCommand(false);
@@ -611,7 +616,7 @@ export function Island() {
           }
         />
 
-        {view === "level" && <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} />}
+        {view === "level" && <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} onTrim={setTrimming} />}
         {view === "chip" && (
           <div className="chip-card" role="status" aria-label={live.notice!.note}>{live.notice!.title}</div>
         )}
@@ -622,7 +627,18 @@ export function Island() {
           </div>
         )}
         {view === "card" &&
-          (alert ? <Card alert={alert} /> : <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} />)}
+          (alert ? <Card alert={alert} /> : <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} onTrim={setTrimming} />)}
+        {view === "replay" && (
+          <ReplayEditor
+            path={trimming}
+            close={() => setTrimming("")}
+            onDone={(path) => {
+              setTrimming("");
+              live.show({ kind: "replay", title: "Фрагмент готов", note: fileName(path), value: path, time: 20_000 });
+            }}
+            onError={setError}
+          />
+        )}
         {view === "strip" && <RecordStrip recorders={recorders} />}
         {view === "command" && <CommandBar initial={spoken} close={closeCommand} openTab={openTab} onError={setError} />}
 

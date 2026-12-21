@@ -50,6 +50,8 @@ export type Settings = {
   layoutPill: boolean;
   desktopPill: boolean;
   evSteam: boolean;
+  evReplays: boolean;
+  replayApp: string;
   evVpn: boolean;
   vpnGeo: boolean;
   evAgents: boolean;
@@ -150,6 +152,8 @@ export const DEFAULTS: Settings = {
   layoutPill: false,
   desktopPill: false,
   evSteam: true,
+  evReplays: true,
+  replayApp: "",
   evVpn: true,
   vpnGeo: false,
   evAgents: true,

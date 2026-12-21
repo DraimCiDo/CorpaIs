@@ -1,35 +1,15 @@
-import { PointerEvent, useEffect, useRef, useState } from "react";
-import { startDrag } from "@crabnebula/tauri-plugin-drag";
+import { useEffect, useState } from "react";
 import { File as FileIcon, GripVertical, Trash2, X } from "lucide-react";
-import { FileInfo, call, inTauri } from "../bridge";
+import { FileInfo, call } from "../bridge";
+import { useDragOut } from "../drag";
 import { useStore } from "../store";
 import { shelfStore } from "../stores";
 import { PhonePanel } from "../PhonePanel";
-
-/** Значок под курсором, если у файла своего нет: один прозрачный пиксель. */
-const BLANK =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 const clock = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
 const when = (time: number) =>
   new Date(time).toDateString() === new Date().toDateString() ? clock.format(time) : day.format(time);
-
-/** Начинает перетаскивание, когда мышь с нажатой кнопкой сдвинулась. */
-function useDragOut(onError: (message: string) => void) {
-  const from = useRef<{ x: number; y: number } | null>(null);
-  return (paths: string[], icon: string | null) => ({
-    onPointerDown: (e: PointerEvent) => {
-      if (e.button === 0) from.current = { x: e.clientX, y: e.clientY };
-    },
-    onPointerMove: (e: PointerEvent) => {
-      const start = from.current;
-      if (!start || e.buttons !== 1 || Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
-      from.current = null;
-      if (inTauri) startDrag({ item: paths, icon: icon ?? BLANK }).catch((error) => onError(String(error)));
-    },
-  });
-}
 
 export function Shelf({ active, onError }: { active: boolean; onError: (message: string) => void }) {
   const items = useStore(shelfStore);
