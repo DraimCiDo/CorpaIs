@@ -19,7 +19,7 @@ import { Battery, Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle,
 import { Card } from "./Card";
 import { CommandBar } from "./CommandBar";
 import { send, useBusy } from "./ai";
-import { Character, Mood, hasBody } from "./Character";
+import { Character, Mood, characterSize, characterSpace, hasBody } from "./Character";
 import { Holiday } from "./Holiday";
 import { holidayNow, useSettings } from "./settings";
 import { useLive } from "./live";
@@ -169,7 +169,7 @@ export function Island() {
     SIZES.open.width,
     SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? (settings.downloadStyle === "icon" ? 30 : 230) : 0) + settings.loadPill.length * 56 +
       (obs.recording ? 44 : 0) + (obs.streaming ? 44 : 0) + (settings.layoutPill ? 30 : 0) + (settings.desktopPill && live.indicators?.desktop ? 40 : 0) + (settings.evVpn && live.indicators?.vpn ? 46 : 0) +
-      Math.min(3, settings.batteryMode === "off" ? 0 : live.devices.filter((d) => settings.batteryMode === "always" || d.level <= settings.btThreshold).length) * 54 + (forecast && settings.pillTemperature ? 60 : 0) + (body ? (settings.characterLarge ? 56 : 40) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
+      Math.min(3, settings.batteryMode === "off" ? 0 : live.devices.filter((d) => settings.batteryMode === "always" || d.level <= settings.btThreshold).length) * 54 + (forecast && settings.pillTemperature ? 60 : 0) + (body ? characterSpace(settings.characterLarge) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
       (settings.showClock ? 0 : 50) - (settings.showBattery && battery ? 0 : 62) + musicWidth,
   );
   // Мини-плеер открывается щелчком: иначе до его кнопок не добраться.
@@ -596,7 +596,7 @@ export function Island() {
           character={
             <Character
               kind={character}
-              size={settings.characterLarge ? 40 : 28}
+              size={characterSize(settings.characterLarge)}
               look={look}
               mood={
                 (carrying ? "file"

@@ -1877,46 +1877,6 @@ kbd {
   overflow: visible;
 }
 
-.character-eyes {
-  transform-origin: 16px 16px;
-  animation: blink 4.5s infinite;
-}
-
-.character.is-sleep .character-eyes {
-  animation: none;
-}
-
-.character.is-alert {
-  animation: shake 0.5s ease-in-out infinite;
-}
-
-.pill:has(.bars) .character,
-.preview .character.is-music {
-  animation: hop 0.5s ease-in-out infinite alternate;
-}
-
-.character-tail {
-  animation: sway 1.6s ease-in-out infinite alternate;
-}
-
-@keyframes blink {
-  0%, 94%, 100% { scale: 1 1; }
-  96% { scale: 1 0.15; }
-}
-
-@keyframes hop {
-  to { translate: 0 -3px; }
-}
-
-@keyframes shake {
-  25% { rotate: -7deg; }
-  75% { rotate: 7deg; }
-}
-
-@keyframes sway {
-  to { translate: 1.5px 0; }
-}
-
 .holiday {
   position: fixed;
   top: 0;
@@ -2667,117 +2627,160 @@ kbd {
   border-bottom: 2px solid #8ea2ff;
 }
 
-.character-wag {
-  transform-origin: 16px 6px;
-  animation: wag 1.2s ease-in-out infinite alternate;
+.character {
+  --beat: 1.2s;
 }
 
-.character-sway {
-  transform-origin: 16px 2px;
-  animation: wag 2.2s ease-in-out infinite alternate;
+.character.is-music {
+  --beat: 0.5s;
 }
 
-.is-music .character-wag,
-.is-done .character-wag {
-  animation-duration: 0.4s;
-}
-
-.character-blink {
-  animation: glow 1s ease-in-out infinite alternate;
-}
-
-.character-flicker {
-  transform-origin: 16px 24px;
-  animation: flicker 0.7s ease-in-out infinite alternate;
-}
-
-.character-float {
-  animation: float 2.4s ease-in-out infinite alternate;
-}
-
-.character-swim {
-  animation: swim 2.8s ease-in-out infinite alternate;
-}
-
-.character-spin {
-  transform-origin: 16px 16px;
-  animation: spin 6s linear infinite;
-}
-
-.character-spin.is-fast,
-.is-thinking .character-spin {
-  animation-duration: 1.4s;
-}
-
-.character-bubbles circle {
-  animation: bubble 3s ease-in-out infinite alternate;
-}
-
-.character-bubbles circle:nth-child(2) {
-  animation-delay: -1s;
-}
-
-.character-bubbles circle:nth-child(3) {
-  animation-delay: -2s;
-}
-
-.character-ball {
-  transform-origin: 9px 4px;
-  animation: ball 0.9s ease-in-out infinite alternate;
-}
-
-.character-ball.is-right {
-  transform-origin: 23px 4px;
-  animation-name: ball-right;
-}
-
-.character-pulse {
-  stroke-dasharray: 90 10;
-  animation: dash 1.4s linear infinite;
+.character.is-thinking {
+  --beat: 0.9s;
 }
 
 .character.is-done {
-  animation: hop 0.35s ease-in-out infinite alternate;
+  --beat: 0.6s;
 }
 
-.character.is-file {
-  animation: shake 0.8s ease-in-out infinite;
+.character.is-alert {
+  --beat: 0.3s;
 }
 
-@keyframes wag {
-  from { rotate: -7deg; }
-  to { rotate: 7deg; }
+.character.is-sleep {
+  --beat: 2.4s;
 }
 
-@keyframes flicker {
-  to { scale: 0.92 1.07; }
+.px-a {
+  animation: px-off var(--beat) steps(1) infinite;
 }
 
-@keyframes float {
-  to { translate: 0 -2.5px; }
+.px-b {
+  opacity: 0;
+  animation: px-on var(--beat) steps(1) infinite;
 }
 
-@keyframes swim {
-  from { translate: -3px 1px; }
-  to { translate: 3px -1px; }
+.px-1,
+.px-2,
+.px-3 {
+  animation: px-off 1.2s steps(1) infinite;
 }
 
-@keyframes bubble {
-  to { translate: 0 -6px; }
+.px-2 {
+  animation-name: px-second;
 }
 
-@keyframes ball {
-  0% { rotate: 24deg; }
-  50%, 100% { rotate: 0deg; }
+.px-3 {
+  animation-name: px-third;
 }
 
-@keyframes ball-right {
-  0%, 50% { rotate: 0deg; }
-  100% { rotate: -24deg; }
+.is-sleep .px-a,
+.is-sleep .px-b {
+  animation: none;
 }
 
-@keyframes dash {
-  to { stroke-dashoffset: -100; }
+.px-blink {
+  animation: px-off 0.8s steps(1) infinite;
+}
+
+.px-bob {
+  animation: px-bob var(--beat) steps(1) infinite;
+}
+
+.px-hop {
+  animation: px-hop 0.8s steps(1) infinite;
+}
+
+.px-float,
+.px-breathe {
+  animation: px-bob 2.8s steps(1) infinite;
+}
+
+.px-sway {
+  animation: px-sway calc(var(--beat) * 2) steps(1) infinite;
+}
+
+.px-shake {
+  animation: px-shake 0.3s steps(1) infinite;
+}
+
+.px-rise {
+  animation: px-rise 2s steps(1) infinite;
+}
+
+.px-fade {
+  animation: px-fade 1.6s steps(4) infinite alternate;
+}
+
+.px-dim {
+  opacity: 0.6;
+  animation: px-bob 2.8s steps(1) infinite;
+}
+
+.px-flip {
+  transform-origin: 8px 10px;
+  rotate: 180deg;
+  animation: px-shake 0.4s steps(1) infinite;
+}
+
+.px-eyes {
+  animation: px-wink 4.5s steps(1) infinite;
+}
+
+@keyframes px-off {
+  50% { opacity: 0; }
+}
+
+@keyframes px-on {
+  50% { opacity: 1; }
+}
+
+@keyframes px-second {
+  0% { opacity: 0; }
+  25%, 75% { opacity: 1; }
+  80% { opacity: 0; }
+}
+
+@keyframes px-third {
+  0% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+@keyframes px-bob {
+  50% { translate: 0 1px; }
+}
+
+@keyframes px-hop {
+  25% { translate: 0 -1px; }
+  50% { translate: 0 -2px; }
+  75% { translate: 0 -1px; }
+}
+
+@keyframes px-sway {
+  25% { translate: 1px 0; }
+  50% { translate: 0 0; }
+  75% { translate: -1px 0; }
+}
+
+@keyframes px-shake {
+  50% { translate: 1px 0; }
+}
+
+@keyframes px-rise {
+  0% { translate: 0 1px; opacity: 0; }
+  20% { translate: 0 1px; opacity: 1; }
+  45% { translate: 0 0; opacity: 1; }
+  70% { translate: 0 -1px; opacity: 0.6; }
+  90% { translate: 0 -1px; opacity: 0; }
+}
+
+@keyframes px-fade {
+  to { opacity: 0.35; }
+}
+
+@keyframes px-wink {
+  95% { opacity: 0; }
+  98% { opacity: 1; }
 }
 
 .garland-wave .lamp {

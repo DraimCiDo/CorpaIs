@@ -327,7 +327,7 @@ function Characters({ settings, save, mood, setMood }: PageProps) {
               {list.map(([id, name]) => (
                 <button key={id} aria-pressed={settings.character === id} onClick={() => save({ character: id })}>
                   <span className="preview">
-                    {hasBody(id) ? <Character kind={id} mood={mood} size={56} /> : <span className={`island-sample is-${id}`} />}
+                    {hasBody(id) ? <Character kind={id} mood={mood} size={64} /> : <span className={`island-sample is-${id}`} />}
                   </span>
                   {name}
                 </button>

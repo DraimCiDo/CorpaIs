@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { BatteryMedium } from "lucide-react";
 import { Battery, call } from "./bridge";
-import { Character, Mood, hasBody } from "./Character";
+import { Character, Mood, characterSize, characterSpace, hasBody } from "./Character";
 import { Holiday } from "./Holiday";
 import { Settings, holidayNow } from "./settings";
 import { CAPSULE_GAP, islandPath } from "./shape";
@@ -15,7 +15,7 @@ const HEIGHT = 38;
 /** Ширина пилюли при данных настройках: те же прибавки, что у настоящей. */
 export function previewWidth(s: Settings, weather: boolean, music: boolean, battery = true): number {
   return (
-    250 + (hasBody(s.character) ? (s.characterLarge ? 56 : 40) : 0) + (s.seconds ? 22 : 0) + (weather ? 60 : 0) + (music ? 20 : 0) -
+    250 + (hasBody(s.character) ? characterSpace(s.characterLarge) : 0) + (s.seconds ? 22 : 0) + (weather ? 60 : 0) + (music ? 20 : 0) -
     (s.showClock ? 0 : 50) - (s.showBattery && battery ? 0 : 62)
   );
 }
@@ -79,7 +79,7 @@ export function Preview({ settings, mood = "idle" }: { settings: Settings; mood?
           </svg>
         </div>
         <div className="island-preview-pill" style={{ width, height, top: capsule ? CAPSULE_GAP : 0 }}>
-          <Character kind={kind} size={settings.characterLarge ? 40 : 28} mood={playing && mood === "idle" ? "music" : mood} />
+          <Character kind={kind} size={characterSize(settings.characterLarge)} mood={playing && mood === "idle" ? "music" : mood} />
           {playing && <span className="island-preview-art" />}
           {settings.showClock && <span>{time}</span>}
           {weather && (
