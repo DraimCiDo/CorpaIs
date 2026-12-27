@@ -57,4 +57,10 @@ describe("напоминание", () => {
     expect(read("купить хлеб")).toBeNull();
     expect(read("сделать в 25")).toBeNull();
   });
+  it("понимает подсказки из пустого списка напоминаний", () => {
+    const now = new Date(2026, 11, 27, 12, 0);
+    expect(parseReminder("позвонить маме завтра в 9", now)).toMatchObject({ text: "позвонить маме", days: [] });
+    expect(parseReminder("таблетки каждый день в 23:00", now)).toMatchObject({ text: "таблетки", days: [0, 1, 2, 3, 4, 5, 6] });
+    expect(parseReminder("через 20 минут выключить плиту", now)).toMatchObject({ text: "выключить плиту", at: now.getTime() + 20 * 60_000 });
+  });
 });

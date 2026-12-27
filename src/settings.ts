@@ -35,7 +35,8 @@ export type Settings = {
   volumeOnlyIsland: boolean;
   evPrivacy: boolean;
   evDownloads: boolean;
-  downloadStyle: "pill" | "icon";
+  /** Вместе с остальной пилюлей или вместо неё. */
+  downloadStyle: "together" | "separate";
   downloadIgnore: string[];
   downloadFolder: string;
   evLayout: boolean;
@@ -47,7 +48,9 @@ export type Settings = {
   obsPassword: string;
   btThreshold: number;
   loadPill: string[];
-  layoutPill: boolean;
+  /** Кнопка раскладки и значок Caps Lock в пилюле. */
+  pillLayout: boolean;
+  pillCaps: boolean;
   desktopPill: boolean;
   evSteam: boolean;
   evReplays: boolean;
@@ -55,6 +58,11 @@ export type Settings = {
   evVpn: boolean;
   vpnGeo: boolean;
   evAgents: boolean;
+  /** Отвечать агентам с острова, а не только видеть их состояние. */
+  agentAsk: boolean;
+  evCopy: boolean;
+  /** Уведомления телефона из «Связи с Windows». */
+  phoneNotices: boolean;
   timerSound: "asterisk" | "exclamation" | "hand" | "none";
   hiddenBlocks: string[];
   searchFolders: string[];
@@ -87,12 +95,12 @@ export type Settings = {
   apps: string[];
   revealOverFullscreen: boolean;
   yieldHotkeys: boolean;
-  reserveSpace: boolean;
+  /** ИИ, которые видны на вкладке «Чат». */
+  chats: string[];
   underTaskbar: boolean;
   gpu: boolean;
   pillMusic: "normal" | "titled" | "mini" | "lyrics";
   homePlayer: "mirror" | "fill" | "compact";
-  lyrics: boolean;
   hiddenPlayers: string[];
   player: string;
   volumeDevice: string;
@@ -137,19 +145,20 @@ export const DEFAULTS: Settings = {
   volumeOnlyIsland: true,
   evPrivacy: true,
   evDownloads: true,
-  downloadStyle: "pill",
+  downloadStyle: "together",
   downloadIgnore: [],
   downloadFolder: "",
   evLayout: true,
   evCaps: true,
-  batteryMode: "always",
+  batteryMode: "low",
   hiddenDevices: [],
   obs: false,
   obsPort: 4455,
   obsPassword: "",
   btThreshold: 20,
   loadPill: [],
-  layoutPill: false,
+  pillLayout: true,
+  pillCaps: true,
   desktopPill: false,
   evSteam: true,
   evReplays: true,
@@ -157,6 +166,9 @@ export const DEFAULTS: Settings = {
   evVpn: true,
   vpnGeo: false,
   evAgents: true,
+  agentAsk: true,
+  evCopy: true,
+  phoneNotices: false,
   timerSound: "asterisk",
   hiddenBlocks: [],
   searchFolders: [],
@@ -189,12 +201,11 @@ export const DEFAULTS: Settings = {
   apps: [],
   revealOverFullscreen: false,
   yieldHotkeys: false,
-  reserveSpace: false,
+  chats: ["island", "chatgpt", "deepseek"],
   underTaskbar: true,
   gpu: true,
   pillMusic: "normal",
   homePlayer: "mirror",
-  lyrics: false,
   hiddenPlayers: [],
   player: "",
   volumeDevice: "",

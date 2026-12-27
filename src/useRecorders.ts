@@ -1,10 +1,11 @@
 // Диктовка и запись экрана: что сейчас идёт и как это остановить.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, subscribe } from "./bridge";
+import { cancelSpeechDownload, prepareSpeech } from "./speech";
 
-export type Voice = { phase: "listening" | "recognizing"; since: number; levels: number[] };
+export type Voice = { phase: "loading" | "listening" | "recognizing"; since: number; levels: number[] };
 
-type Options = { onCommandText: (text: string) => void; onText: (text: string) => void; onVideo: (path: string) => void; onError: (message: string) => void };
+type Options = { onCommandText: (text: string) => void; onText: (text: string) => void; onVideo: (path: string) => void; onSpeechReady: () => void; onError: (message: string) => void };
 
 export function useRecorders(options: Options) {
   const [voice, setVoice] = useState<Voice | null>(null);
@@ -32,8 +33,22 @@ export function useRecorders(options: Options) {
       run(async () => {
         const current = latest.current.voice;
         if (!current) {
-          const config = await call("ai_config");
-          if (!config.baseUrl || !config.speechModel) throw "Для диктовки настройте ИИ с моделью распознавания";
+          const status = await call("speech_status");
+          if (!status.ready) {
+            setVoice({ phase: "loading", since: Date.now(), levels: [] });
+            // Загрузка долгая: клавиши и запись экрана её не ждут.
+            void prepareSpeech().then(
+              () => {
+                setVoice(null);
+                latest.current.options.onSpeechReady();
+              },
+              (error) => {
+                setVoice(null);
+                if (!String(error).includes("отменена")) latest.current.options.onError(String(error));
+              },
+            );
+            return;
+          }
           await call("voice_start");
           setVoice({ phase: "listening", since: Date.now(), levels: [] });
         } else if (current.phase === "listening") {
@@ -65,7 +80,8 @@ export function useRecorders(options: Options) {
   }, [toggleVoice]);
 
   const cancelVoice = useCallback(() => {
-    void call("voice_cancel");
+    if (latest.current.voice?.phase === "loading") cancelSpeechDownload();
+    else void call("voice_cancel");
     setVoice(null);
   }, []);
 

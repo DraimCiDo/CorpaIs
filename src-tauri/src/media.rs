@@ -1,6 +1,7 @@
 //! Плеер: то, что Windows знает о проигрываемом сейчас.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
@@ -10,7 +11,9 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
 use windows::core::HSTRING;
+use windows_future::AsyncStatus;
 use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
+use windows::Win32::Foundation::E_ABORT;
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
 
@@ -29,6 +32,26 @@ pub struct Track {
     duration: f64,
     /// Обложка. Присылается только когда сменился трек.
     art: Option<String>,
+}
+
+/// Столько ждём ответа плеера. Бывает, что он не отвечает никогда.
+const PATIENCE: Duration = Duration::from_millis(1500);
+
+/// Ждёт ответ Windows, но не вечно: `join` на замолчавшем плеере не вернулся бы,
+/// и музыка пропала бы с острова до перезапуска.
+macro_rules! wait {
+    ($operation:expr) => {{
+        let operation = $operation;
+        let started = Instant::now();
+        while operation.Status()? == AsyncStatus::Started {
+            if started.elapsed() > PATIENCE {
+                let _ = operation.Cancel();
+                return Err(windows::core::Error::new(E_ABORT, "Плеер не отвечает"));
+            }
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        operation.GetResults()
+    }};
 }
 
 fn preferences(app: &AppHandle) -> (String, Vec<String>) {
@@ -84,33 +107,59 @@ fn friendly(id: &str) -> String {
     shell_name(id).unwrap_or_else(|| tidy_name(id))
 }
 
-/// Выбранный плеер; иначе текущий по мнению Windows; скрытые пропускаются.
-fn session(app: &AppHandle) -> windows::core::Result<Session> {
-    let manager = Manager::RequestAsync()?.join()?;
+/// Плеер, показанный в прошлый раз: на паузе остров не перескакивает на другой.
+static SHOWN: Mutex<String> = Mutex::new(String::new());
+
+/// Чем меньше, тем раньше: сначала то, что звучит, и среди равных — выбранный
+/// в настройках, показанный в прошлый раз и текущий по мнению Windows.
+fn rank(playing: bool, preferred: bool, shown: bool, current: bool) -> u8 {
+    let order = if preferred { 0 } else if shown { 1 } else if current { 2 } else { 3 };
+    if playing { order } else { order + 4 }
+}
+
+fn is_playing(session: &Session) -> bool {
+    session
+        .GetPlaybackInfo()
+        .and_then(|info| info.PlaybackStatus())
+        .is_ok_and(|status| status == Status::Playing)
+}
+
+/// Все видимые плееры, первый — самый подходящий.
+fn sessions(app: &AppHandle) -> windows::core::Result<Vec<Session>> {
+    let manager = wait!(Manager::RequestAsync()?)?;
     let (preferred, hidden) = preferences(app);
-    let visible: Vec<Session> = manager
+    let shown = SHOWN.lock().map(|s| s.clone()).unwrap_or_default();
+    let current = manager.GetCurrentSession().map(|s| source_of(&s)).unwrap_or_default();
+    let mut visible: Vec<(u8, Session)> = manager
         .GetSessions()?
         .into_iter()
-        .filter(|s| !hidden.contains(&source_of(s)))
+        .filter_map(|s| {
+            let id = source_of(&s);
+            (!hidden.contains(&id)).then(|| {
+                (rank(is_playing(&s), id == preferred, id == shown, id == current), s)
+            })
+        })
         .collect();
-    if let Some(found) = visible.iter().find(|s| source_of(s) == preferred) {
-        return Ok(found.clone());
-    }
-    match manager.GetCurrentSession() {
-        Ok(current) if !hidden.contains(&source_of(&current)) => Ok(current),
-        _ => visible
-            .into_iter()
-            .next()
-            .ok_or_else(windows::core::Error::empty),
-    }
+    visible.sort_by_key(|(rank, _)| *rank);
+    Ok(visible.into_iter().map(|(_, session)| session).collect())
+}
+
+/// Управляется тот плеер, который сейчас виден на острове.
+fn session(app: &AppHandle) -> windows::core::Result<Session> {
+    let shown = SHOWN.lock().map(|s| s.clone()).unwrap_or_default();
+    let all = sessions(app)?;
+    all.iter()
+        .find(|s| source_of(s) == shown)
+        .or_else(|| all.first())
+        .cloned()
+        .ok_or_else(windows::core::Error::empty)
 }
 
 /// Все плееры, о которых знает Windows, вместе со скрытыми.
 #[tauri::command(async)]
 pub fn media_players() -> Vec<Player> {
     let list = || -> windows::core::Result<Vec<String>> {
-        let mut found: Vec<String> = Manager::RequestAsync()?
-            .join()?
+        let mut found: Vec<String> = wait!(Manager::RequestAsync()?)?
             .GetSessions()?
             .into_iter()
             .map(|s| source_of(&s))
@@ -131,7 +180,17 @@ pub fn media_players() -> Vec<Player> {
 
 #[cfg(test)]
 mod tests {
-    use super::tidy_name;
+    use super::{rank, tidy_name};
+
+    #[test]
+    fn what_plays_comes_before_the_chosen_player_on_pause() {
+        let chosen_on_pause = rank(false, true, true, true);
+        assert!(rank(true, false, false, false) < chosen_on_pause);
+        assert!(rank(true, true, false, false) < rank(true, false, true, true));
+        // Всё на паузе: остаётся выбранный, без выбора — показанный.
+        assert!(chosen_on_pause < rank(false, false, true, false));
+        assert!(rank(false, false, true, false) < rank(false, false, false, true));
+    }
 
     #[test]
     fn identifiers_become_readable_names() {
@@ -142,31 +201,18 @@ mod tests {
 }
 
 fn read_art(reference: IRandomAccessStreamReference) -> windows::core::Result<String> {
-    let stream = reference.OpenReadAsync()?.join()?;
+    let stream = wait!(reference.OpenReadAsync()?)?;
     let size = stream.Size()?.min(4_000_000) as u32;
     let mime = stream.ContentType()?.to_string();
     let reader = DataReader::CreateDataReader(&stream)?;
-    reader.LoadAsync(size)?.join()?;
+    wait!(reader.LoadAsync(size)?)?;
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes)?;
     Ok(image::data_url(&mime, &bytes))
 }
 
-/// Windows отсчитывает время в сотнях наносекунд от 1601 года.
-fn windows_now() -> i64 {
-    let unix = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    (unix.as_nanos() / 100) as i64 + 116_444_736_000_000_000
-}
-
-fn read(app: &AppHandle, known: &str) -> windows::core::Result<Track> {
-    let session = session(app)?;
-    let source = source_of(&session);
-    let properties = session.TryGetMediaPropertiesAsync()?.join()?;
-    let title = properties.Title()?.to_string();
-    let artist = properties.Artist()?.to_string();
-    let playing = session.GetPlaybackInfo()?.PlaybackStatus()? == Status::Playing;
+/// Место в треке и его длина, секунды.
+fn timeline(session: &Session, playing: bool) -> windows::core::Result<(f64, f64)> {
     let timeline = session.GetTimelineProperties()?;
     let start = timeline.StartTime()?.Duration;
     let duration = (timeline.EndTime()?.Duration - start) as f64 / 1e7;
@@ -178,6 +224,25 @@ fn read(app: &AppHandle, known: &str) -> windows::core::Result<Track> {
             position += (windows_now() - updated).max(0) as f64 / 1e7;
         }
     }
+    Ok((position, duration))
+}
+
+/// Windows отсчитывает время в сотнях наносекунд от 1601 года.
+fn windows_now() -> i64 {
+    let unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    (unix.as_nanos() / 100) as i64 + 116_444_736_000_000_000
+}
+
+fn read(session: &Session, known: &str) -> windows::core::Result<Track> {
+    let source = source_of(session);
+    let properties = wait!(session.TryGetMediaPropertiesAsync()?)?;
+    let title = properties.Title()?.to_string();
+    let artist = properties.Artist().map(|a| a.to_string()).unwrap_or_default();
+    let playing = is_playing(session);
+    // Без времени трек всё равно показывается: его сообщают не все плееры.
+    let (position, duration) = timeline(session, playing).unwrap_or_default();
     let key = format!("{title}\u{1f}{artist}");
     let art = if key == known {
         None
@@ -196,10 +261,19 @@ fn read(app: &AppHandle, known: &str) -> windows::core::Result<Track> {
     })
 }
 
-/// `None`, если ни один плеер не сообщает о себе.
+/// `None`, если ни один плеер не сообщает о себе. Плеер без названия (вкладка
+/// браузера, ещё не загруженный трек) не закрывает собой остальные.
 #[tauri::command(async)]
 pub fn media(known: String, app: AppHandle) -> Option<Track> {
-    read(&app, &known).ok().filter(|t| !t.title.is_empty())
+    let track = sessions(&app)
+        .ok()?
+        .iter()
+        .filter_map(|session| read(session, &known).ok())
+        .find(|track| !track.title.is_empty())?;
+    if let Ok(mut shown) = SHOWN.lock() {
+        shown.clone_from(&track.source);
+    }
+    Some(track)
 }
 
 #[tauri::command(async)]
@@ -207,9 +281,9 @@ pub fn media_control(action: String, app: AppHandle) -> Result<(), String> {
     let run = || -> windows::core::Result<()> {
         let session = session(&app)?;
         match action.as_str() {
-            "toggle" => session.TryTogglePlayPauseAsync()?.join()?,
-            "next" => session.TrySkipNextAsync()?.join()?,
-            "previous" => session.TrySkipPreviousAsync()?.join()?,
+            "toggle" => wait!(session.TryTogglePlayPauseAsync()?)?,
+            "next" => wait!(session.TrySkipNextAsync()?)?,
+            "previous" => wait!(session.TrySkipPreviousAsync()?)?,
             _ => false,
         };
         Ok(())

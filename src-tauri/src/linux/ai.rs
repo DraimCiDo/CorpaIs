@@ -59,12 +59,14 @@ fn find<T: Send>(
 }
 
 /// Папка данных своя у переносного запуска: и запись в связке тогда своя.
-fn id() -> String {
-    std::env::var("CORPAIS_DATA_DIR").unwrap_or_else(|_| "ai-key".into())
+fn id(service: &str) -> String {
+    let base = std::env::var("CORPAIS_DATA_DIR").unwrap_or_else(|_| "ai-key".into());
+    // У острова запись называется как до появления остальных ИИ.
+    if service == crate::ai::ISLAND { base } else { format!("{base}:{service}") }
 }
 
-pub fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
-    store(&id(), data)
+pub fn protect(service: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    store(&id(service), data)
 }
 
 pub fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, String> {
@@ -73,8 +75,8 @@ pub fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, String> {
     find(id, |item| item.get_secret())
 }
 
-pub fn forget() {
-    let _ = find(&id(), |item| item.delete());
+pub fn forget(service: &str) {
+    let _ = find(&id(service), |item| item.delete());
 }
 
 #[cfg(test)]

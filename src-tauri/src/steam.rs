@@ -18,14 +18,64 @@ pub struct Update {
     pub total: u64,
 }
 
-/// Подпись загрузки. Steam записывает скачанное не всегда по ходу дела, поэтому
-/// процент показывается, только если цифра изменилась уже во время этой загрузки:
-/// иначе это был бы процент с прошлой паузы.
-pub fn label(update: &Update, first: u64) -> String {
-    if update.done == first {
-        return update.name.clone();
+/// Идущая загрузка. В манифест Steam пишет скачанное только на паузе, поэтому счёт
+/// идёт от журнала: там есть начало и раз в минуту средняя скорость, а между
+/// этими записями прибавляется принятое по сети.
+#[derive(Default)]
+pub struct Progress {
+    id: String,
+    /// Последнее, что посчитано по журналу.
+    logged: u64,
+    /// Принято по сети с тех пор.
+    since: u64,
+    shown: u64,
+}
+
+impl Progress {
+    /// `logged` — счёт по журналу, `received` — принято с прошлого вызова.
+    pub fn percent(&mut self, update: &Update, logged: Option<u64>, received: u64) -> u8 {
+        if self.id != update.id {
+            *self = Self { id: update.id.clone(), ..Self::default() };
+        }
+        match logged.filter(|now| *now != self.logged) {
+            Some(now) => (self.logged, self.since) = (now, 0),
+            None => self.since += received,
+        }
+        // Назад процент не идёт: сеть считает и служебные байты.
+        self.shown = self.shown.max(update.done).max(self.logged + self.since);
+        // До конца ещё установка: сотню Steam показывает сам.
+        (self.shown.saturating_mul(100) / update.total.max(1)).min(99) as u8
     }
-    format!("{} · {} %", update.name, update.done * 100 / update.total)
+}
+
+/// Секунды из начала строки журнала: «[2026-12-27 20:37:38] …».
+fn stamp(line: &str) -> Option<u64> {
+    let text = line.strip_prefix('[')?.get(..19)?;
+    let part = |from: usize, to: usize| text.get(from..to)?.parse::<u64>().ok();
+    let (year, month, day) = (part(0, 4)?, part(5, 7)?, part(8, 10)?);
+    // Нужны только промежутки: дни считаются от условного начала.
+    let (y, m) = if month > 2 { (year, month) } else { (year - 1, month + 12) };
+    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + day;
+    Some(days * 86_400 + part(11, 13)? * 3600 + part(14, 16)? * 60 + part(17, 19)?)
+}
+
+/// Сколько байт приложения скачано к последней записи о скорости.
+fn received_in(log: &str, id: &str) -> Option<u64> {
+    let mut found: Option<(u64, u64)> = None;
+    for line in log.lines() {
+        let Some(now) = stamp(line) else { continue };
+        if let Some((_, rest)) = line.split_once(&format!("] AppID {id} update started : download ")) {
+            let done = rest.split('/').next().and_then(|n| n.parse().ok());
+            found = done.map(|done| (done, now));
+        } else if let Some((_, rate)) = line.split_once("] Current download rate: ") {
+            let rate = rate.split(' ').next().and_then(|n| n.parse::<f64>().ok());
+            if let (Some((done, since)), Some(rate)) = (found.as_mut(), rate) {
+                *done += (rate * 125_000.0) as u64 * now.saturating_sub(*since);
+                *since = now;
+            }
+        }
+    }
+    found.map(|(done, _)| done)
 }
 
 /// Значения ключа из текстового формата Valve: `"ключ"  "значение"`.
@@ -59,7 +109,7 @@ fn root() -> Option<PathBuf> {
 
 #[cfg(windows)]
 /// Номер процесса Steam; ноль — Steam закрыт.
-fn started() -> bool {
+pub fn started() -> bool {
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Software\Valve\Steam\ActiveProcess")
         .and_then(|key| key.get_value::<u32, _>("pid"))
@@ -82,7 +132,7 @@ fn root() -> Option<PathBuf> {
 
 /// Идёт ли процесс с именем «steam».
 #[cfg(target_os = "linux")]
-fn started() -> bool {
+pub fn started() -> bool {
     fs::read_dir("/proc")
         .into_iter()
         .flatten()
@@ -115,8 +165,14 @@ fn running_in(log: &str) -> Vec<String> {
 }
 
 /// Конец журнала: целиком он бывает в несколько мегабайт.
+/// Длина журнала: пока она та же, ничего не началось и не кончилось.
+pub fn log_length() -> Option<u64> {
+    Some(fs::metadata(root()?.join("logs").join("content_log.txt")).ok()?.len())
+}
+
 fn log_tail() -> Option<String> {
-    const TAIL: u64 = 256 * 1024;
+    // Начало долгой загрузки уходит далеко назад.
+    const TAIL: u64 = 1024 * 1024;
     let mut file = fs::File::open(root()?.join("logs").join("content_log.txt")).ok()?;
     let length = file.metadata().ok()?.len();
     file.seek(SeekFrom::Start(length.saturating_sub(TAIL))).ok()?;
@@ -125,12 +181,16 @@ fn log_tail() -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Что Steam качает или ставит прямо сейчас.
-pub fn running() -> Vec<String> {
-    if !started() {
-        return Vec::new();
-    }
-    log_tail().map(|log| running_in(&log)).unwrap_or_default()
+/// Что Steam качает или ставит прямо сейчас и сколько скачано по журналу.
+pub fn running() -> Vec<(String, Option<u64>)> {
+    let Some(log) = log_tail() else { return Vec::new() };
+    running_in(&log)
+        .into_iter()
+        .map(|id| {
+            let done = received_in(&log, &id);
+            (id, done)
+        })
+        .collect()
 }
 
 fn libraries() -> Vec<PathBuf> {
@@ -177,10 +237,27 @@ mod tests {
     }
 
     #[test]
-    fn shows_percent_only_when_it_moves() {
-        let update = Update { id: "10".into(), name: "Game".into(), done: 50, total: 200 };
-        assert_eq!(label(&update, 50), "Game");
-        assert_eq!(label(&update, 20), "Game · 25 %");
+    fn percent_grows_between_the_records() {
+        let mut progress = Progress::default();
+        let mut update = Update { id: "10".into(), name: "Game".into(), done: 50, total: 1000 };
+        assert_eq!(progress.percent(&update, Some(100), 0), 10);
+        assert_eq!(progress.percent(&update, Some(100), 50), 15);
+        // По журналу чуть меньше, чем насчитала сеть: назад не идём.
+        assert_eq!(progress.percent(&update, Some(140), 50), 15);
+        assert_eq!(progress.percent(&update, Some(140), 5000), 99);
+        update.id = "20".into();
+        assert_eq!(progress.percent(&update, None, 0), 5);
+    }
+
+    #[test]
+    fn counts_the_download_from_the_log() {
+        // Настоящая загрузка: на паузе через 21 секунду Steam записал 17 697 371 952.
+        let log = "[2026-12-27 20:37:38] AppID 3768760 update started : download 5177806656/53568311696, store 0/0\n\
+                   [2026-12-27 20:38:06] Current download rate: 879.875 Mbps\n\
+                   [2026-12-27 20:39:06] Current download rate: 931.553 Mbps\n";
+        assert_eq!(received_in(log, "3768760"), Some(5_177_806_656 + 109_984_375 * 28 + 116_444_125 * 60));
+        assert_eq!(received_in(log, "1"), None);
+        assert_eq!(stamp("[2027-01-01 00:00:10] x").unwrap() - stamp("[2026-12-31 23:59:50] x").unwrap(), 20);
     }
 
     #[test]

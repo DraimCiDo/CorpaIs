@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { calmAnimations } from "./ambient";
 import { inTauri } from "./bridge";
 import "./styles.css";
 
@@ -15,4 +16,5 @@ async function mount() {
   createRoot(document.getElementById("root")!).render(<View />);
 }
 
+calmAnimations();
 void mount();

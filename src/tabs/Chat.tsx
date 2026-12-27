@@ -1,14 +1,15 @@
-import { ClipboardEvent, FormEvent, Fragment, useEffect, useRef, useState } from "react";
+import { ClipboardEvent, FormEvent, KeyboardEvent, ReactNode, isValidElement, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
-import { ArrowUp, Copy, ExternalLink, Paperclip, RotateCcw, Settings2, Square, SquarePen, X } from "lucide-react";
-import { chatStore, clearChat, retry, send, stop, useBusy } from "../ai";
+import { ArrowUp, Check, Copy, FileText, LoaderCircle, Mic, Paperclip, RotateCcw, Settings2, Sparkles, Square, SquarePen, X } from "lucide-react";
+import { clearChat, retry, send, stop, useBusy, useChat } from "../ai";
 import { call } from "../bridge";
 import { readDocument } from "../documents";
-import { useStore } from "../store";
-import { SITES, setSource, useSource } from "../sites";
-import { stopTyping, typingProps } from "../typing";
-import { AiSettings } from "./AiSettings";
-import { SiteView } from "./SiteView";
+import { Service, enabled, serviceOf, setService, useService } from "../services";
+import { useSettings } from "../settings";
+import { prepareSpeech, useSpeechDownload } from "../speech";
+import { startTyping, stopTyping, typingProps } from "../typing";
+import { AiSettings, FREE_NOTE } from "./AiSettings";
+import { ServiceSettings, isReady } from "./ServiceSettings";
 
 const open = (target: string) => void call("open_target", { target, admin: false });
 
@@ -23,28 +24,160 @@ async function shrink(file: Blob): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
+const copy = (text: string) => void call("copy_text", { text });
+
+/** Кнопка, которая после нажатия ненадолго отвечает «готово». */
+function CopyButton({ text, label }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const Icon = copied ? Check : Copy;
+  return (
+    <button type="button" title="Скопировать" onClick={() => { copy(text); setCopied(true); }}>
+      <Icon size={13} /> {label && (copied ? "Скопировано" : label)}
+    </button>
+  );
+}
+
+/** Код с языком и кнопкой копирования. */
+function Code({ children }: { children?: ReactNode }) {
+  const inner = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : null;
+  const text = String(inner?.children ?? "").replace(/\n$/, "");
+  const language = /language-(\S+)/.exec(inner?.className ?? "")?.[1] ?? "код";
+  return (
+    <figure className="code">
+      <figcaption><span>{language}</span><CopyButton text={text} label="Скопировать" /></figcaption>
+      <pre><code>{text}</code></pre>
+    </figure>
+  );
+}
+
+const Answer = ({ text }: { text: string }) => (
+  <div className="markdown">
+    <Markdown
+      components={{
+        // Ссылка открывается в браузере, а не внутри острова.
+        a: ({ href, children }) => (
+          <button type="button" className="link" title={href} onClick={() => /^https?:\/\//i.test(href ?? "") && open(href!)}>
+            {children}
+          </button>
+        ),
+        img: () => null,
+        pre: ({ children }) => <Code>{children}</Code>,
+      }}
+    >
+      {text}
+    </Markdown>
+  </div>
+);
+
+type Dictation = "off" | "loading" | "ready" | "listening" | "recognizing";
+
+/** Диктовка прямо в поле сообщения. */
+function useDictation(active: boolean, onText: (text: string) => void, onError: (message: string) => void) {
+  const [phase, setPhase] = useState<Dictation>("off");
+  const now = useRef(phase);
+  now.current = phase;
+  const toggle = async () => {
+    try {
+      if (phase === "off" || phase === "ready") {
+        setPhase("loading");
+        if (!(await prepareSpeech())) return setPhase("ready");
+        await call("voice_start");
+        setPhase("listening");
+      } else if (phase === "listening") {
+        setPhase("recognizing");
+        onText(await call("voice_stop"));
+        setPhase("off");
+      }
+    } catch (error) {
+      setPhase("off");
+      onError(String(error));
+    }
+  };
+  // Остров закрыли: микрофон не должен остаться включённым.
+  useEffect(() => {
+    const cancel = () => {
+      if (now.current !== "listening") return;
+      void call("voice_cancel");
+      setPhase("off");
+    };
+    if (!active) cancel();
+    return cancel;
+  }, [active]);
+  return { phase, toggle };
+}
+
+const IDEAS = ["Объясни простыми словами: ", "Переведи на английский: ", "Напиши вежливый ответ на письмо: "];
+
+const Dot = ({ service }: { service: Service }) => <i className="service-dot" style={{ background: service.color }} aria-hidden />;
+
 export function Chat({ active, onError }: { active: boolean; onError: (message: string) => void }) {
-  const messages = useStore(chatStore);
-  const busy = useBusy();
+  const { settings } = useSettings(false);
+  const list = enabled(settings.chats);
+  const service = serviceOf(useService(settings.chats));
+  const [setup, setSetup] = useState(false);
+  const [ready, setReady] = useState<boolean | null>(null);
+  const [free, setFree] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  // Выбранный ИИ не должен оставаться за краем ряда.
+  useEffect(() => {
+    row.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [service, active]);
+
+  // Подключить или отключить ИИ могли и в окне настроек: проверяется при каждом открытии.
+  useEffect(() => {
+    let gone = false;
+    setReady(null);
+    void call("ai_config", { service: service.id }).then((config) => {
+      if (gone) return;
+      setReady(isReady(service, config));
+      setFree(service.id === "island" && !config.baseUrl);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [service, active, setup]);
+
+  return (
+    <div className="column chat">
+      <nav className="chat-top">
+        <div className="chat-sources" ref={row} onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY + e.deltaX; }}>
+          {list.map((s) => (
+            <button key={s.id} aria-pressed={s === service} title={s.note} onClick={() => { stopTyping(); setSetup(false); setService(s.id); }}>
+              <Dot service={s} /> {s.name}
+            </button>
+          ))}
+        </div>
+        <span className="spacer" />
+        {ready && <button title={`Настройки: ${service.name}`} aria-pressed={setup} onClick={() => setSetup(!setup)}><Settings2 size={15} /></button>}
+      </nav>
+      {ready === null ? <div /> : setup || !ready ? (
+        service.id === "island"
+          ? <AiSettings onDone={() => setSetup(false)} onError={onError} />
+          : <ServiceSettings service={service} onDone={() => { setSetup(false); setReady(true); }} />
+      ) : (
+        <Conversation key={service.id} service={service} free={free} active={active} onError={onError} />
+      )}
+    </div>
+  );
+}
+
+type ConversationProps = { service: Service; free: boolean; active: boolean; onError: (message: string) => void };
+
+function Conversation({ service, free, active, onError }: ConversationProps) {
+  const messages = useChat(service.id);
+  const answering = useBusy();
+  const busy = answering !== null;
+  const loaded = useSpeechDownload();
   const [text, setText] = useState("");
   const [image, setImage] = useState<string | null>(null);
-  const [setup, setSetup] = useState<boolean | null>(null);
-  const [configured, setConfigured] = useState<boolean | null>(null);
-  const source = useSource(configured === true);
-  const sources = useRef<HTMLDivElement>(null);
-  // Выбранный сайт не должен оставаться за краем ряда.
-  useEffect(() => {
-    sources.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [source, setup, active]);
   const list = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    void call("ai_config").then((c) => {
-      setConfigured(Boolean(c.baseUrl));
-      setSetup(!c.baseUrl);
-    });
-  }, []);
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [messages]);
@@ -59,15 +192,24 @@ export function Chat({ active, onError }: { active: boolean; onError: (message: 
     );
   };
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const dictation = useDictation(active, (said) => setText((old) => (old ? `${old.trimEnd()} ${said}` : said)), onError);
+
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault();
     const content = text.trim();
     if (busy || (!content && !image && !document_)) return;
     const body = document_ ? `${content || "Что в этом файле?"}\n\nФайл «${document_.name}»:\n\`\`\`\n${document_.text}\n\`\`\`` : content;
-    void send(body || "Что на картинке?", image ?? undefined);
+    void send(service.id, body || "Что на картинке?", image ?? undefined);
     setText("");
     setImage(null);
     setDocument(null);
+  };
+
+  const key = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    submit();
   };
 
   const paste = (e: ClipboardEvent) => {
@@ -78,112 +220,88 @@ export function Chat({ active, onError }: { active: boolean; onError: (message: 
     }
   };
 
-  if (setup === null || configured === null) return <div />;
-
-  const top = (
-    <nav className="chat-top">
-      {/* Сайтов много: ряд прокручивается колесом. */}
-      <div className="chat-sources" ref={sources} onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY + e.deltaX; }}>
-        <button aria-pressed={source === "own"} title="Чат через ваш ключ" onClick={() => setSource("own")}>Свой ключ</button>
-        {SITES.map(([id, name, login], i) => (
-          <Fragment key={id}>
-            {login && !SITES[i - 1]?.[2] && <span className="chat-group">Со входом</span>}
-            <button aria-pressed={source === id} title={login ? "Нужно войти в учётную запись" : "Можно без входа"} onClick={() => { stopTyping(); setSource(id); }}>{name}</button>
-          </Fragment>
-        ))}
-      </div>
-      <span className="spacer" />
-      {source === "own" ? (
-        <>
-          <button title="Новый разговор" disabled={busy || !messages.length} onClick={clearChat}><SquarePen size={15} /></button>
-          <button title="Настройки ИИ" onClick={() => setSetup(true)}><Settings2 size={15} /></button>
-        </>
-      ) : (
-        <>
-          <button title="Открыть сайт заново" onClick={() => call("site_reload", { site: source }).catch((e) => onError(String(e)))}><RotateCcw size={15} /></button>
-          <button title="Открыть в отдельном окне" onClick={() => call("open_ai_site", { site: source }).catch((e) => onError(String(e)))}><ExternalLink size={15} /></button>
-        </>
-      )}
-    </nav>
-  );
-
-  if (source !== "own") {
-    return (
-      <div className="column chat">
-        {top}
-        <SiteView site={source} active={active} onError={onError} />
-      </div>
-    );
-  }
-  if (setup) {
-    return (
-      <div className="column chat">
-        {top}
-        <AiSettings onDone={() => { setConfigured(true); setSetup(false); }} onError={onError} />
-      </div>
-    );
-  }
-
   return (
-    <div className="column chat">
-      {top}
-
+    <>
       <div className="messages" ref={list}>
-        {messages.length === 0 && <p className="empty">Спросите что-нибудь. Картинку можно вставить из буфера.</p>}
-        {messages.map((m, i) => (
-          <div key={i} className={`message ${m.role}${m.failed ? " failed" : ""}`}>
+        {messages.length === 0 && (
+          <div className="chat-hello">
+            <span className="avatar"><Sparkles size={17} /></span>
+            <p>{service.id === "island" ? "Спросите что-нибудь" : `Спросите ${service.name}`}</p>
+            <span className="dim">{free ? FREE_NOTE : "Картинку можно вставить из буфера, файл — приложить"}</span>
+            <div>
+              {IDEAS.map((idea) => (
+                <button key={idea} onClick={() => { setText(idea); if (field.current) void startTyping(field.current); }}>{idea.replace(/: $/, "")}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.map((m, i) => m.role === "user" ? (
+          <div key={i} className="message user">
             {m.image && <img src={m.image} alt="Приложенная картинка" />}
-            {m.role === "user" ? (
-              <p>{m.content}</p>
-            ) : (
-              <div className="markdown">
-                <Markdown
-                  components={{
-                    // Ссылка открывается в браузере, а не внутри острова.
-                    a: ({ href, children }) => (
-                      <button type="button" className="link" title={href} onClick={() => /^https?:\/\//i.test(href ?? "") && open(href!)}>
-                        {children}
-                      </button>
-                    ),
-                    img: () => null,
-                  }}
-                >
-                  {m.content || "…"}
-                </Markdown>
-              </div>
-            )}
-            {m.role === "assistant" && !busy && i === messages.length - 1 && (
-              <span className="message-tools">
-                <button title="Копировать" onClick={() => void call("copy_text", { text: m.content })}><Copy size={13} /></button>
-                <button title="Ответить заново" onClick={() => void retry()}><RotateCcw size={13} /></button>
-              </span>
-            )}
+            <p>{m.content}</p>
+          </div>
+        ) : (
+          <div key={i} className={m.failed ? "message assistant failed" : "message assistant"}>
+            <span className="avatar"><Sparkles size={13} /></span>
+            <div>
+              {m.content ? <Answer text={m.content} /> : <span className="thinking" aria-label="Думает"><i /><i /><i /></span>}
+              {m.content && !(answering === service.id && i === messages.length - 1) && (
+                <span className="message-tools">
+                  <CopyButton text={m.content} />
+                  {i === messages.length - 1 && <button title="Ответить заново" onClick={() => void retry(service.id)}><RotateCcw size={13} /></button>}
+                </span>
+              )}
+            </div>
           </div>
         ))}
       </div>
 
-      {image && (
-        <div className="attached">
-          <img src={image} alt="" />
-          <button aria-label="Убрать картинку" onClick={() => setImage(null)}><X size={13} /></button>
+      <form className="composer-row" onSubmit={submit}>
+        <button type="button" className="chat-new" title="Новый разговор" disabled={busy || !messages.length} onClick={() => clearChat(service.id)}><SquarePen size={17} /></button>
+        <div className="composer">
+          {(image || document_) && (
+            <div className="attached">
+              {image && <span><img src={image} alt="" /><button type="button" aria-label="Убрать картинку" onClick={() => setImage(null)}><X size={12} /></button></span>}
+              {document_ && <span><FileText size={14} /> <b className="line">{document_.name}</b><button type="button" aria-label="Убрать файл" onClick={() => setDocument(null)}><X size={12} /></button></span>}
+            </div>
+          )}
+          <div className="composer-line">
+            <button type="button" title="Приложить картинку или документ" onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
+            <input ref={picker} type="file" accept="image/*,text/*,.pdf,.docx,.xlsx,.pptx,.md,.json,.csv,.log,.ts,.js,.py,.rs,.toml,.yml,.xml" hidden onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ""; }} />
+            <textarea
+              {...typingProps}
+              ref={field}
+              rows={1}
+              value={text}
+              placeholder={
+                dictation.phase === "listening" ? "Слушаю… нажмите микрофон ещё раз"
+                  : dictation.phase === "recognizing" ? "Распознаю…"
+                  : loaded !== null ? `Скачиваю модель для голоса, один раз: ${loaded} %`
+                  : dictation.phase === "ready" ? "Готово: нажмите микрофон и говорите"
+                  : `Сообщение: ${service.name}…`
+              }
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={key}
+              onPaste={paste}
+            />
+            <button
+              type="button"
+              className={dictation.phase === "listening" ? "is-listening" : undefined}
+              title="Надиктовать"
+              aria-pressed={dictation.phase === "listening"}
+              disabled={dictation.phase === "recognizing" || dictation.phase === "loading"}
+              onClick={() => void dictation.toggle()}
+            >
+              {dictation.phase === "recognizing" || dictation.phase === "loading" ? <LoaderCircle size={16} className="spin" /> : <Mic size={16} />}
+            </button>
+            {busy ? (
+              <button type="button" className="send is-ready" aria-label="Остановить" onClick={stop}><Square size={12} fill="currentColor" /></button>
+            ) : (
+              <button type="submit" className={text.trim() || image || document_ ? "send is-ready" : "send"} aria-label="Отправить"><ArrowUp size={17} /></button>
+            )}
+          </div>
         </div>
-      )}
-      {document_ && (
-        <div className="attached">
-          <span className="dim">{document_.name}</span>
-          <button aria-label="Убрать файл" onClick={() => setDocument(null)}><X size={13} /></button>
-        </div>
-      )}
-      <form className="composer" onSubmit={submit}>
-        <button type="button" title="Приложить картинку или документ" onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
-        <input ref={picker} type="file" accept="image/*,text/*,.pdf,.docx,.xlsx,.pptx,.md,.json,.csv,.log,.ts,.js,.py,.rs,.toml,.yml,.xml" hidden onChange={(e) => attach(e.target.files?.[0])} />
-        <input {...typingProps} value={text} placeholder="Сообщение для ИИ…" onChange={(e) => setText(e.target.value)} onPaste={paste} />
-        {busy ? (
-          <button type="button" className="send" aria-label="Остановить" onClick={stop}><Square size={13} /></button>
-        ) : (
-          <button type="submit" className="send" aria-label="Отправить"><ArrowUp size={16} /></button>
-        )}
       </form>
-    </div>
+    </>
   );
 }

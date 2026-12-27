@@ -17,7 +17,12 @@ use windows::Win32::Globalization::LCIDToLocaleName;
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, INPUTLANGCHANGE_FORWARD,
+    WM_INPUTLANGCHANGEREQUEST,
+};
 #[cfg(windows)]
 use winreg::enums::HKEY_CURRENT_USER;
 #[cfg(windows)]
@@ -31,6 +36,64 @@ use crate::{audio, periph, steam, system};
 #[cfg(windows)]
 const CONSENT: &str =
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+
+/// Камера: Windows сама сообщает, когда её включают и выключают.
+#[cfg(windows)]
+mod camera {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::OnceLock;
+
+    use windows::core::{implement, Ref, Result};
+    use windows::Win32::Media::MediaFoundation::{
+        IMFSensorActivitiesReport, IMFSensorActivitiesReportCallback,
+        IMFSensorActivitiesReportCallback_Impl, IMFSensorActivityMonitor, MFCreateSensorActivityMonitor,
+    };
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    static BUSY: AtomicBool = AtomicBool::new(false);
+
+    #[implement(IMFSensorActivitiesReportCallback)]
+    struct Watcher;
+
+    impl IMFSensorActivitiesReportCallback_Impl for Watcher_Impl {
+        fn OnActivitiesReport(&self, report: Ref<'_, IMFSensorActivitiesReport>) -> Result<()> {
+            let report = report.ok()?;
+            let mut busy = false;
+            unsafe {
+                for i in 0..report.GetCount()? {
+                    let device = report.GetActivityReport(i)?;
+                    for j in 0..device.GetProcessCount()? {
+                        busy |= device.GetProcessActivity(j)?.GetStreamingState()?.as_bool();
+                    }
+                }
+            }
+            BUSY.store(busy, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    /// Слежение живёт, пока жив этот объект.
+    struct Monitor(#[allow(dead_code)] IMFSensorActivityMonitor);
+    // Объект свободнопоточный, и после запуска к нему никто не обращается.
+    unsafe impl Send for Monitor {}
+    unsafe impl Sync for Monitor {}
+
+    fn start() -> Result<Monitor> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let callback: IMFSensorActivitiesReportCallback = Watcher.into();
+            let monitor = MFCreateSensorActivityMonitor(&callback)?;
+            monitor.Start()?;
+            Ok(Monitor(monitor))
+        }
+    }
+
+    pub fn in_use() -> bool {
+        static MONITOR: OnceLock<Option<Monitor>> = OnceLock::new();
+        MONITOR.get_or_init(|| start().map_err(|e| eprintln!("камера: {e}")).ok());
+        BUSY.load(Ordering::Relaxed)
+    }
+}
 
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct Indicators {
@@ -51,10 +114,13 @@ pub struct Download {
     size: u64,
     /// Байт в секунду.
     speed: u64,
+    /// Сколько процентов готово. Браузеры этого не сообщают, известно только для Steam.
+    percent: Option<u8>,
 }
 
 #[cfg(windows)]
-/// Windows отмечает идущее использование нулевым временем окончания.
+/// Windows отмечает идущее использование нулевым временем окончания. Новые сборки
+/// Windows 11 этих отметок уже не делают, поэтому одного реестра мало.
 fn in_use(device: &str) -> bool {
     let Ok(root) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(format!(r"{CONSENT}\{device}"))
     else {
@@ -190,46 +256,69 @@ fn matches_mask(name: &str, mask: &str) -> bool {
     mask[m..].iter().all(|&c| c == '*')
 }
 
-/// Вызывается раз в три секунды. `received` — счётчик принятых байт сети на
-/// прошлом вызове, по нему считается скорость. `first` — сколько было скачано,
-/// когда идущая загрузка попалась на глаза.
-fn watch_steam(
-    app: &AppHandle,
-    last: &mut HashMap<String, steam::Update>,
-    received: &mut u64,
-    first: &mut Option<(String, u64)>,
-) {
-    let now: HashMap<String, steam::Update> = steam::updates()
-        .into_iter()
-        .map(|u| (u.id.clone(), u))
-        .collect();
-    for (id, update) in &now {
-        if last.get(id).is_some_and(|before| update.done > before.done && update.done >= update.total) {
-            let _ = app.emit("steam-done", update.name.clone());
+/// Что известно о загрузках Steam между проверками.
+#[derive(Default)]
+struct SteamWatch {
+    /// Запущен ли Steam и какой длины его журнал.
+    seen: Option<(bool, Option<u64>)>,
+    /// Сколько ещё проверок перечитывать описания: Steam пишет их чуть позже журнала.
+    rescan: u8,
+    updates: HashMap<String, steam::Update>,
+    running: Vec<(String, Option<u64>)>,
+    /// Счётчик принятых байт сети на прошлой проверке; 0 — его ещё нет.
+    received: u64,
+    progress: steam::Progress,
+    active: bool,
+}
+
+/// Вызывается раз в три секунды.
+fn watch_steam(app: &AppHandle, watch: &mut SteamWatch) {
+    let started = steam::started();
+    let seen = Some((started, steam::log_length()));
+    if watch.seen != seen {
+        watch.seen = seen;
+        watch.rescan = 3;
+        watch.running = if started { steam::running() } else { Vec::new() };
+    }
+    if watch.rescan > 0 {
+        watch.rescan -= 1;
+        let now: HashMap<String, steam::Update> =
+            steam::updates().into_iter().map(|u| (u.id.clone(), u)).collect();
+        for (id, update) in &now {
+            if watch.updates.get(id).is_some_and(|before| update.done > before.done && update.done >= update.total) {
+                let _ = app.emit("steam-done", update.name.clone());
+            }
         }
+        watch.updates = now;
     }
+    let running = watch.running.iter().find_map(|(id, logged)| Some((watch.updates.get(id)?, *logged)));
+    let Some((update, logged)) = running else {
+        if std::mem::take(&mut watch.active) {
+            watch.received = 0;
+            watch.progress = steam::Progress::default();
+            let _ = app.emit("steam", None::<Download>);
+        }
+        return;
+    };
     let total = system::traffic().0;
-    let speed = if *received == 0 { 0 } else { total.saturating_sub(*received) / 3 };
-    *received = total;
-    let running = steam::running().into_iter().find_map(|id| now.get(&id));
-    if first.as_ref().map(|(id, _)| id) != running.map(|u| &u.id) {
-        *first = running.map(|u| (u.id.clone(), u.done));
-    }
-    let active = running.map(|update| Download {
-        name: steam::label(update, first.as_ref().map_or(update.done, |(_, done)| *done)),
+    let fresh = if watch.received == 0 { 0 } else { total.saturating_sub(watch.received) };
+    watch.received = total;
+    watch.active = true;
+    let download = Download {
+        name: update.name.clone(),
+        percent: Some(watch.progress.percent(update, logged, fresh)),
         size: update.total,
-        speed,
-    });
-    let _ = app.emit("steam", active);
-    *last = now;
+        speed: fresh / 3,
+    };
+    let _ = app.emit("steam", Some(download));
 }
 
 fn current(app: &AppHandle) -> Indicators {
     Indicators {
         #[cfg(windows)]
-        mic: in_use("microphone"),
+        mic: audio::microphone_in_use() || in_use("microphone"),
         #[cfg(windows)]
-        camera: in_use("webcam"),
+        camera: camera::in_use() || in_use("webcam"),
         #[cfg(target_os = "linux")]
         mic: crate::linux::audio::microphone_in_use(),
         #[cfg(target_os = "linux")]
@@ -245,6 +334,28 @@ fn current(app: &AppHandle) -> Indicators {
 #[tauri::command(async)]
 pub fn indicators(app: AppHandle) -> Indicators {
     current(&app)
+}
+
+/// Следующая раскладка в окне, где печатают. Остров фокус не берёт, поэтому
+/// впереди остаётся окно пользователя.
+#[cfg(windows)]
+#[tauri::command(async)]
+pub fn next_layout() -> Result<(), String> {
+    unsafe {
+        PostMessageW(
+            Some(GetForegroundWindow()),
+            WM_INPUTLANGCHANGEREQUEST,
+            WPARAM(INPUTLANGCHANGE_FORWARD as usize),
+            LPARAM(0),
+        )
+    }
+    .map_err(|_| "Это окно не даёт сменить раскладку".to_string())
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+pub fn next_layout() -> Result<(), String> {
+    crate::linux::events::next_layout()
 }
 
 #[tauri::command(async)]
@@ -340,10 +451,26 @@ pub fn watch(app: AppHandle) {
     let fast = app.clone();
     thread::spawn(move || {
         let mut last = current(&fast);
+        #[cfg(windows)]
+        let mut step = 0;
         loop {
             // На Linux каждый опрос запускает pactl и ходит в D-Bus: реже.
-            thread::sleep(Duration::from_millis(if cfg!(windows) { 500 } else { 1200 }));
-            let next = current(&fast);
+            #[cfg(target_os = "linux")]
+            let next = {
+                thread::sleep(Duration::from_millis(1200));
+                current(&fast)
+            };
+            // Раскладка и Caps Lock читаются дёшево, и задержка в них заметна.
+            #[cfg(windows)]
+            let next = {
+                thread::sleep(Duration::from_millis(100));
+                step = (step + 1) % 5;
+                if step == 0 {
+                    current(&fast)
+                } else {
+                    Indicators { layout: layout(), caps: caps(), ..last.clone() }
+                }
+            };
             if next != last {
                 last = next.clone();
                 let _ = fast.emit("indicators", next);
@@ -358,9 +485,7 @@ pub fn watch(app: AppHandle) {
         let mut warned: HashSet<String> = HashSet::new();
         let mut battery_check: Option<Instant> = None;
         let mut devices: Option<HashSet<String>> = None;
-        let mut steam: HashMap<String, steam::Update> = HashMap::new();
-        let mut received = 0u64;
-        let mut first_seen = None;
+        let mut steam = SteamWatch::default();
         let mut ticks = 0u32;
         loop {
             thread::sleep(Duration::from_secs(1));
@@ -381,7 +506,7 @@ pub fn watch(app: AppHandle) {
                 downloads = Downloads::default();
             }
             if ticks % 3 == 0 {
-                watch_steam(&app, &mut steam, &mut received, &mut first_seen);
+                watch_steam(&app, &mut steam);
             }
             if let Some(folder) = &folder {
                 let mut files = listing(folder);
@@ -389,7 +514,7 @@ pub fn watch(app: AppHandle) {
                 let (active, finished) = downloads.update(&files);
                 if active.is_some() || downloading {
                     downloading = active.is_some();
-                    let payload = active.map(|(name, size, speed)| Download { name, size, speed });
+                    let payload = active.map(|(name, size, speed)| Download { name, size, speed, percent: None });
                     let _ = app.emit("download", payload);
                 }
                 for (name, size) in finished {

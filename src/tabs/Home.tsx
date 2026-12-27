@@ -42,14 +42,15 @@ function Player({ active }: { active: boolean }) {
 
   if (!track) {
     return (
-      <section className="card player is-empty">
-        <Music size={32} strokeWidth={1.5} />
+      <section className={`card player is-empty is-${settings.homePlayer}`}>
+        <Music size={settings.homePlayer === "compact" ? 22 : 32} strokeWidth={1.5} />
         <p>Сейчас ничего не играет</p>
       </section>
     );
   }
 
-  const style = settings.homePlayer;
+  // Заливать нечем, пока у песни нет обложки.
+  const style = settings.homePlayer === "fill" && !track.art ? "mirror" : settings.homePlayer;
   const others = players.filter((p) => !settings.hiddenPlayers.includes(p.id));
 
   return (
@@ -65,7 +66,7 @@ function Player({ active }: { active: boolean }) {
           onChange={(player) => void save({ player }).then(() => setTimeout(() => void refresh(), 200))}
         />
       )}
-      {track.art ? <img className="art" src={track.art} alt="" /> : <div className="art"><Music /></div>}
+      {style !== "fill" && (track.art ? <img className="art" src={track.art} alt="" /> : <div className="art"><Music /></div>)}
       <strong className="line">{track.title}</strong>
       <span className="line dim">{track.artist}</span>
       <div className="progress">

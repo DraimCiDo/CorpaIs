@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arboard::{Clipboard, ImageData};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 #[cfg(windows)]
 use windows::core::{w, PWSTR};
@@ -35,6 +36,38 @@ const MAX_TEXT: usize = 1_000_000;
 const MAX_PIXELS: usize = 40_000_000;
 
 pub struct Store(pub Mutex<History>);
+
+/// Что показать в карточке «Скопировано».
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum Copied {
+    Text { text: String },
+    Image { preview: String, width: u32, height: u32 },
+    Files { names: Vec<String> },
+}
+
+/// Начало текста одной строкой.
+fn excerpt(text: &str) -> String {
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+        if line.len() > 600 {
+            break;
+        }
+    }
+    line.chars().take(140).collect()
+}
+
+fn announce(app: &AppHandle, copied: Copied) {
+    // Файлы в историю не попадают: список обновлять незачем.
+    if !matches!(copied, Copied::Files { .. }) {
+        let _ = app.emit("clipboard-changed", ());
+    }
+    let _ = app.emit("copied", copied);
+}
 
 /// Буфер открывается по одному: свои потоки встают в очередь. В Linux буфер
 /// держит тот, кто скопировал, поэтому подключение живёт всё время.
@@ -95,8 +128,8 @@ pub fn watch(app: AppHandle) {
             seen = number;
             // Программа-источник может ещё держать буфер открытым.
             thread::sleep(Duration::from_millis(60));
-            if capture(&app, &|| unsafe { GetClipboardSequenceNumber() } == number) {
-                let _ = app.emit("clipboard-changed", ());
+            if let Some(copied) = capture(&app, &|| unsafe { GetClipboardSequenceNumber() } == number) {
+                announce(&app, copied);
             }
         }
     });
@@ -108,8 +141,11 @@ pub fn watch(app: AppHandle) {
     thread::spawn(move || {
         for change in changes {
             let unchanged = || crate::linux::clipboard::unchanged(change.number);
-            if !change.private && capture(&app, &unchanged) {
-                let _ = app.emit("clipboard-changed", ());
+            if change.private {
+                continue;
+            }
+            if let Some(copied) = capture(&app, &unchanged) {
+                announce(&app, copied);
             }
         }
     });
@@ -122,10 +158,10 @@ fn source_name() -> String {
 
 /// `unchanged` отвечает, лежит ли в буфере всё та же проверенная копия: иначе
 /// прочитанным мог оказаться пароль, скопированный уже после проверки.
-fn capture(app: &AppHandle, unchanged: &dyn Fn() -> bool) -> bool {
+fn capture(app: &AppHandle, unchanged: &dyn Fn() -> bool) -> Option<Copied> {
     #[cfg(windows)]
     if is_private() {
-        return false;
+        return None;
     }
     let source = source_name();
     let (limit, ignored) = app
@@ -136,7 +172,7 @@ fn capture(app: &AppHandle, unchanged: &dyn Fn() -> bool) -> bool {
         .unwrap_or((200, Vec::new()));
     let lower = source.to_lowercase();
     if ignored.iter().any(|name| name.trim_end_matches(".exe") == lower) {
-        return false;
+        return None;
     }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -146,26 +182,36 @@ fn capture(app: &AppHandle, unchanged: &dyn Fn() -> bool) -> bool {
 
     if let Ok(text) = with_clipboard(|c| c.get_text()) {
         if text.trim().is_empty() || text.len() > MAX_TEXT || !unchanged() {
-            return false;
+            return None;
         }
-        return with(&store, |h| h.add(Content::Text(&text), &source, now, limit)).is_ok();
+        with(&store, |h| h.add(Content::Text(&text), &source, now, limit)).ok()?;
+        return Some(Copied::Text { text: excerpt(&text) });
     }
     let Ok(picture) = with_clipboard(|c| c.get_image()) else {
-        return false;
+        let files = with_clipboard(|c| c.get().file_list()).ok()?;
+        if files.is_empty() || !unchanged() {
+            return None;
+        }
+        let names = files
+            .iter()
+            .filter_map(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+            .collect();
+        return Some(Copied::Files { names });
     };
     let (width, height) = (picture.width as u32, picture.height as u32);
     if picture.width * picture.height > MAX_PIXELS || !unchanged() {
-        return false;
+        return None;
     }
     let (small_width, small_height, small) = image::shrink(width, height, &picture.bytes, 96);
     let (Some(png), Some(thumb)) = (
         image::encode_png(width, height, &picture.bytes),
         image::encode_png(small_width, small_height, &small),
     ) else {
-        return false;
+        return None;
     };
     let content = Content::Image { png: &png, thumb: &thumb };
-    with(&store, |h| h.add(content, &source, now, limit)).is_ok()
+    with(&store, |h| h.add(content, &source, now, limit)).ok()?;
+    Some(Copied::Image { preview: image::data_url("image/png", &thumb), width, height })
 }
 
 #[cfg(windows)]
@@ -293,4 +339,15 @@ pub fn paste_plain(window: WebviewWindow, typing: State<'_, Typing>) -> Result<(
     let text = with_clipboard(|c| c.get_text()).map_err(|_| "В буфере нет текста".to_string())?;
     with_clipboard(|c| c.set_text(text.clone()))?;
     input::paste(&window, &typing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::excerpt;
+
+    #[test]
+    fn excerpt_is_one_short_line() {
+        assert_eq!(excerpt("  Поезд в 07:40,\r\n\tвагон 5 "), "Поезд в 07:40, вагон 5");
+        assert_eq!(excerpt(&"я".repeat(5000)).chars().count(), 140);
+    }
 }

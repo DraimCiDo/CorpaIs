@@ -16,7 +16,7 @@ use tauri::{LogicalSize, PhysicalPosition};
 #[cfg(windows)]
 use windows::core::PWSTR;
 #[cfg(windows)]
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 #[cfg(windows)]
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -24,15 +24,12 @@ use windows::Win32::System::Threading::{
 #[cfg(windows)]
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 #[cfg(windows)]
-use windows::Win32::UI::Shell::{
-    SHAppBarMessage, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
-};
-#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos,
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
 };
@@ -40,10 +37,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 #[cfg(target_os = "linux")]
 use crate::linux::{front, island as os};
 #[cfg(target_os = "linux")]
-pub use crate::linux::island::{place, reserve, watch_cursor};
+pub use crate::linux::island::{place, watch_cursor};
 
 /// Размер окна при масштабе 100 %. Совпадает с tauri.conf.json.
-pub const WIDTH: f64 = 760.0;
+pub const WIDTH: f64 = 1000.0;
+/// Раскрытый остров с запасом: от него считается сдвиг вдоль края. Окно шире, чтобы
+/// вместить длинную пилюлю, и его прозрачные бока могут выходить за монитор.
+pub const SPAN: f64 = 760.0;
 pub const HEIGHT: f64 = 460.0;
 
 #[derive(Clone, Copy, Default, PartialEq, Deserialize)]
@@ -134,10 +134,11 @@ pub fn place(
     window.set_position(work.position)?;
     window.set_size(LogicalSize::new(WIDTH * zoom, HEIGHT * zoom))?;
     window.set_zoom(zoom)?;
-    let width = (WIDTH * zoom * chosen.scale_factor()).round() as i32;
-    let free = (work.size.width as i32 - width).max(0);
+    let scale = zoom * chosen.scale_factor();
+    let free = (work.size.width as i32 - (SPAN * scale).round() as i32).max(0);
+    let side = ((WIDTH - SPAN) / 2.0 * scale).round() as i32;
     let shift = (f64::from(free) * (0.5 + offset.clamp(-50.0, 50.0) / 100.0)).round() as i32;
-    window.set_position(PhysicalPosition::new(work.position.x + shift, top))
+    window.set_position(PhysicalPosition::new(work.position.x + shift - side, top))
 }
 
 /// Что сейчас впереди: по этому интерфейс решает, прятать ли остров.
@@ -352,54 +353,30 @@ pub fn open_programs() -> Vec<String> {
 }
 
 #[cfg(windows)]
-/// Полоса вверху экрана, под которую не заезжают развёрнутые окна (как у панели задач).
-pub fn reserve(window: &WebviewWindow, height: Option<i32>) {
-    let Ok(handle) = window.hwnd() else { return };
-    let mut data = APPBARDATA {
-        cbSize: size_of::<APPBARDATA>() as u32,
-        hWnd: HWND(handle.0),
-        uEdge: ABE_TOP,
-        ..Default::default()
-    };
-    unsafe {
-        SHAppBarMessage(ABM_REMOVE, &mut data);
-        let Some(height) = height else { return };
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let screen = MonitorFromWindow(data.hWnd, MONITOR_DEFAULTTONEAREST);
-        if !GetMonitorInfoW(screen, &mut info).as_bool() {
-            return;
-        }
-        SHAppBarMessage(ABM_NEW, &mut data);
-        data.rc = info.rcMonitor;
-        data.rc.bottom = data.rc.top + height;
-        SHAppBarMessage(ABM_QUERYPOS, &mut data);
-        data.rc.bottom = data.rc.top + height;
-        SHAppBarMessage(ABM_SETPOS, &mut data);
-    }
-}
-#[cfg(windows)]
 /// Опрашивает курсор: окно без фокуса и с пропуском кликов само событий мыши не получает.
 pub fn watch_cursor(window: WebviewWindow) {
+    let Ok(handle) = window.hwnd().map(|h| h.0 as isize) else {
+        return;
+    };
     thread::spawn(move || {
         let mut last: Option<Cursor> = None;
         let mut interactive = false;
         loop {
             thread::sleep(Duration::from_millis(16));
-            let (Ok(mouse), Ok(origin), Ok(scale)) = (
-                window.cursor_position(),
-                window.outer_position(),
-                window.scale_factor(),
-            ) else {
-                continue;
+            // Прямо у Windows: через Tauri каждый вопрос будил бы поток окна.
+            let (mut mouse, mut area) = (POINT::default(), RECT::default());
+            let own = HWND(handle as *mut _);
+            let scale = unsafe {
+                if GetCursorPos(&mut mouse).is_err() || GetWindowRect(own, &mut area).is_err() {
+                    continue;
+                }
+                f64::from(GetDpiForWindow(own)) / 96.0
             };
             // Координаты в пикселях страницы: с учётом масштаба Windows и своего.
             let scale = scale * window.state::<Shell>().zoom();
             let cursor = Cursor {
-                x: (mouse.x - origin.x as f64) / scale,
-                y: (mouse.y - origin.y as f64) / scale,
+                x: f64::from(mouse.x - area.left) / scale,
+                y: f64::from(mouse.y - area.top) / scale,
             };
             // Проверяется каждый раз: область меняется и при неподвижном курсоре.
             let inside = hit(&window, cursor);

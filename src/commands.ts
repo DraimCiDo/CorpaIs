@@ -16,6 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import { send } from "./ai";
+import { setService } from "./services";
 import { Found, call } from "./bridge";
 import { calculate, convertUnits, currencyRequest, exchange, formatNumber } from "./calc";
 import { parseDuration, parseReminder, parseTimer } from "./phrase";
@@ -237,7 +238,8 @@ export const askResult = (query: string, { openTab }: Actions): Result => ({
   title: `Спросить ИИ: «${query}»`,
   hint: "Чат",
   run: () => {
-    void send(query);
+    setService("island");
+    void send("island", query);
     openTab("chat");
   },
 });

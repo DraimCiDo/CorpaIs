@@ -58,7 +58,7 @@ export const PROVIDERS: Provider[] = [
     note: "Платный шлюз с оплатой в рублях. Проверьте адрес API на сайте сервиса.",
   },
   {
-    name: "Ollama (на этом компьютере)",
+    name: "Ollama",
     baseUrl: "http://localhost:11434/v1",
     model: "",
     speechModel: "",

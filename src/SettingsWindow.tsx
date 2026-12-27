@@ -18,13 +18,17 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { AiConfig, Devices, Player, UpdateStatus, call } from "./bridge";
+import { AGENT_NAMES } from "./agents";
+import { AgentId, AgentStatus, AiConfig, Devices, Player, SpeechStatus, UpdateStatus, call } from "./bridge";
 import { ISLAND_COLORS } from "./behavior";
 import { CHARACTERS, Character, GROUPS, MOODS, Mood, hasBody } from "./Character";
 import { Preview } from "./Preview";
 import { Settings, hotkeyFrom, useSettings } from "./settings";
 import { useStore } from "./store";
-import { AiSettings } from "./tabs/AiSettings";
+import { SERVICES, ServiceId } from "./services";
+import { cancelSpeechDownload, downloadSpeech, useSpeechDownload } from "./speech";
+import { AiSettings, FREE_NOTE } from "./tabs/AiSettings";
+import { ServiceSettings, isReady } from "./tabs/ServiceSettings";
 import { Search } from "./tabs/Weather";
 import { placesStore } from "./weather";
 import Select from "./Select";
@@ -240,13 +244,12 @@ function General({ settings, save, peek }: PageProps) {
       </Card>
 
       <Card title="Музыка">
-        <Row title="Пилюля во время музыки" note="Мини-плеер открывается щелчком. «С текстом» показывает звучащую строку" wide>
+        <Row title="Пилюля во время музыки" note="«Мини-плеер» и «С текстом» показывают вместо пилюли плеер с кнопками, щелчок по нему открывает весь остров. Слова берутся из открытой базы lrclib.net" wide>
           <Choice value={settings.pillMusic} options={[["normal", "Обычная"], ["titled", "С названием"], ["mini", "Мини-плеер"], ["lyrics", "С текстом"]]} change={(pillMusic) => save({ pillMusic })} />
         </Row>
         <Row title="Плеер на «Главной»" wide>
           <Choice value={settings.homePlayer} options={[["mirror", "Мягкое зеркало"], ["fill", "Заливка"], ["compact", "Компактный"]]} change={(homePlayer) => save({ homePlayer })} />
         </Row>
-        <Switch title="Текст песни" note="Берётся из открытой базы lrclib.net только для играющей песни" on={settings.lyrics} change={(lyrics) => save({ lyrics })} />
         <Switch title="Край по частотам" note="Пока играет музыка, нижний край острова показывает звук" on={settings.edgeSpectrum} change={(edgeSpectrum) => save({ edgeSpectrum })} />
         <Players hidden={settings.hiddenPlayers} change={(hiddenPlayers) => save({ hiddenPlayers })} />
       </Card>
@@ -297,7 +300,6 @@ function General({ settings, save, peek }: PageProps) {
           <Slider label="Положение вдоль верхнего края" value={settings.offset} min={-50} max={50} unit="%" change={(offset) => save({ offset })} />
         </Row>
         <Switch title="Под панелью задач, если она сверху" note="Иначе поверх её кнопок" on={settings.underTaskbar} change={(underTaskbar) => save({ underTaskbar })} />
-        <Switch title="Режим выреза, как на MacBook" note="Полоса высотой с пилюлю остаётся за островом: развёрнутые окна начинаются под ней" on={settings.reserveSpace} change={(reserveSpace) => save({ reserveSpace })} />
       </Card>
     </>
   );
@@ -449,52 +451,85 @@ function Hotkeys({ settings, onError }: PageProps) {
   );
 }
 
-function Ai({ onError }: PageProps) {
+function Ai({ settings, save, onError }: PageProps) {
+  const [configs, setConfigs] = useState<Partial<Record<ServiceId, AiConfig>>>({});
+  const [opened, setOpened] = useState<ServiceId | null>(null);
+  useEffect(() => {
+    void Promise.all(SERVICES.map(async ({ id }) => [id, await call("ai_config", { service: id })] as const)).then((all) => setConfigs(Object.fromEntries(all)));
+  }, [opened]);
+
+  const flip = (id: ServiceId, on: boolean) => save({ chats: on ? [...settings.chats, id] : settings.chats.filter((c) => c !== id) });
+  const state = (id: ServiceId): string => {
+    const service = SERVICES.find((s) => s.id === id)!;
+    const config = configs[id];
+    if (!config) return service.note;
+    if (id === "island") return config.baseUrl ? `Свой сервис · ${config.model}` : FREE_NOTE;
+    return isReady(service, config) ? `Подключён · ${config.model}` : service.note;
+  };
+
   return (
-    <>
-      <Card title="Сайты ИИ без ключа">
-        <Row title="Открыть в браузере" note="Нужен только вход в аккаунт">
-          <span className="links">
-            <button className="plain" onClick={() => open("https://gemini.google.com/")}>Gemini</button>
-            <button className="plain" onClick={() => open("https://chat.deepseek.com/")}>DeepSeek</button>
-            <button className="plain" onClick={() => open("https://chatgpt.com/")}>ChatGPT</button>
-          </span>
-        </Row>
-      </Card>
-      <Card title="Свой ключ">
-        <div className="form-box">
-          <AiSettings onError={onError} />
+    <Card title="ИИ на вкладке «Чат»">
+      {SERVICES.map((service) => (
+        <div key={service.id}>
+          <Row title={service.name} note={state(service.id)}>
+            <span className="links">
+              <button className="plain" aria-expanded={opened === service.id} onClick={() => setOpened(opened === service.id ? null : service.id)}>
+                {opened === service.id ? "Свернуть" : "Настроить"}
+              </button>
+              <Toggle label={service.name} disabled={service.id === "island"} on={service.id === "island" || settings.chats.includes(service.id)} change={(on) => flip(service.id, on)} />
+            </span>
+          </Row>
+          {opened === service.id && (
+            <div className="form-box">
+              {service.id === "island" ? <AiSettings onError={onError} /> : <ServiceSettings service={service} />}
+            </div>
+          )}
         </div>
-      </Card>
-    </>
+      ))}
+    </Card>
   );
 }
 
 function Voice({ onError }: PageProps) {
   const [config, setConfig] = useState<AiConfig | null>(null);
-  useEffect(() => void call("ai_config").then(setConfig), []);
+  const [status, setStatus] = useState<SpeechStatus | null>(null);
+  const percent = useSpeechDownload();
+  const refresh = () => void call("speech_status").then(setStatus);
+  useEffect(() => void call("ai_config", { service: "island" }).then(setConfig), []);
+  useEffect(refresh, [percent === null]);
 
   const change = (next: Partial<AiConfig>) => {
     if (!config) return;
     const updated = { ...config, ...next };
     setConfig(updated);
     const { hasKey: _, ...stored } = updated;
-    call("ai_save", { config: stored, key: null }).catch((e) => onError(String(e)));
+    call("ai_save", { service: "island", config: stored, key: null }).then(refresh, (e) => onError(String(e)));
   };
 
-  if (!config) return null;
-  if (!config.baseUrl) return <p className="note-text-block">Сначала настройте сервис в разделе «ИИ»: диктовка идёт через него.</p>;
+  if (!config || !status) return null;
+  const service = Boolean(config.baseUrl && config.speechModel);
 
   return (
     <Card>
-      <Row title="Сервис" note={config.speechModel ? config.baseUrl : "У этого сервиса не задана модель распознавания. Задайте её в разделе «ИИ»"}>
-        <code>{config.speechModel || "—"}</code>
+      <Row title="Как диктовать" note="Нажмите сочетание, скажите и нажмите ещё раз. Сочетание меняется в разделе «Клавиши». На вкладке «Чат» есть кнопка с микрофоном" />
+      <Row title="Где распознавать" note={status.local ? "Звук не покидает компьютер, ничего настраивать не нужно" : `Запись уходит сервису «Острова»: ${config.baseUrl}`}>
+        <Choice value={status.local ? "local" : "service"} options={service ? [["local", "На этом компьютере"], ["service", "Через сервис"]] : [["local", "На этом компьютере"]]} change={(speechEngine) => change({ speechEngine })} />
       </Row>
-      <Row title="Язык речи" note="Подсказка сервису: с ней он реже путает языки">
+      {status.local && (
+        <Row title="Модель речи" note={status.downloaded ? "Whisper small, скачана" : "Whisper small, 190 МБ. Скачается сама при первой диктовке"}>
+          {percent !== null ? (
+            <button className="plain" onClick={cancelSpeechDownload}>{percent} % · отменить</button>
+          ) : status.downloaded ? (
+            <button className="plain" onClick={() => call("speech_remove").then(refresh, (e) => onError(String(e)))}>Удалить</button>
+          ) : (
+            <button className="plain" onClick={() => downloadSpeech().catch((e) => String(e).includes("отменена") || onError(String(e)))}>Скачать сейчас</button>
+          )}
+        </Row>
+      )}
+      <Row title="Язык речи" note="С подсказкой реже путает языки">
         <Choice value={config.speechLanguage} options={[["", "Сам определит"], ["ru", "Русский"], ["en", "English"]]} change={(speechLanguage) => change({ speechLanguage })} />
       </Row>
       <Switch title="Сразу вставлять текст" note="В окно, где стоял курсор. В буфере текст остаётся в любом случае" on={config.autoInsert} change={(autoInsert) => change({ autoInsert })} />
-      <Row title="Как диктовать" note="Нажмите сочетание, скажите и нажмите ещё раз. Сочетание меняется в разделе «Клавиши»" />
     </Card>
   );
 }
@@ -539,7 +574,7 @@ function WeatherPage({ settings, save, onError }: PageProps) {
 }
 
 const TAB_NAMES = [
-  ["clipboard", "Буфер"], ["shelf", "Полка"], ["text", "Текст"], ["chat", "Чат"],
+  ["clipboard", "Буфер"], ["shelf", "Телефон и полка"], ["text", "Текст"], ["chat", "Чат"],
   ["note", "Заметка"], ["weather", "Погода"], ["controls", "Управление"],
 ];
 
@@ -623,26 +658,52 @@ function ClipboardPage({ settings, save }: PageProps) {
   );
 }
 
-function Agents({ onError }: PageProps) {
-  const [connected, setConnected] = useState<boolean | null>(null);
-  useEffect(() => void call("agent_connected").then(setConnected), []);
-  const change = (on: boolean) =>
-    call("agent_connect", { on }).then(
-      () => setConnected(on),
-      (error) => onError(String(error)),
-    );
+const AGENT_NOTES: Record<AgentId, string> = {
+  claude: "Работа, ожидание, разрешения и вопросы с вариантами. Новые сеансы подхватят хуки сами",
+  codex: "Работа и разрешения. После подключения откройте в Codex «/hooks» и подтвердите хуки CorpaIs: до этого он их не запускает",
+  opencode: "Работа и разрешения. Перезапустите opencode после подключения. Нужна версия 2 или новее",
+};
+
+function Agents({ settings, save, onError }: PageProps) {
+  const [agents, setAgents] = useState<AgentStatus[]>([]);
+  const refresh = () => call("agent_status").then(setAgents, (error) => onError(String(error)));
+  useEffect(() => void refresh(), []);
+  const change = (id: AgentId, on: boolean) =>
+    call("agent_connect", { id, on }).catch((error) => onError(String(error))).then(refresh);
   return (
-    <Card>
-      <Row
-        title="Claude Code"
-        note="Остров показывает, что агент работает, ждёт ответа или закончил. Отвечать на запросы разрешений с острова нельзя"
-      >
-        <button className="primary" disabled={connected === null} onClick={() => void change(!connected)}>
-          {connected ? "Отключить" : "Подключить"}
-        </button>
-      </Row>
-      <Row title="Что меняется" note="В %USERPROFILE%\.claude\settings.json добавляются четыре хука; копия прежнего файла остаётся рядом. Отключение убирает только добавленное" />
-    </Card>
+    <>
+      <Card title="Подключение">
+        {agents.map(({ id, installed, state, file }) => (
+          <Row
+            key={id}
+            title={id === "claude" ? "Claude Code" : AGENT_NAMES[id]}
+            note={!installed && state === "off" ? "На этом компьютере не найден"
+              : state === "old" ? "Подключён прежней версией острова: обновите, чтобы отвечать с острова"
+              : AGENT_NOTES[id]}
+          >
+            <span className="agent-buttons" title={file}>
+              {state === "on" && <span className="agent-on">Подключён</span>}
+              {state !== "off" && <button className="plain" onClick={() => void change(id, false)}>Отключить</button>}
+              {state !== "on" && (
+                <button className="primary" disabled={!installed && state === "off"} onClick={() => void change(id, true)}>
+                  {state === "old" ? "Обновить" : "Подключить"}
+                </button>
+              )}
+            </span>
+          </Row>
+        ))}
+      </Card>
+      <Card title="На острове">
+        <Switch title="Показывать, что делают агенты" note="Работает, ждёт ответа или закончил" on={settings.evAgents} change={(evAgents) => save({ evAgents })} />
+        <Switch
+          title="Отвечать с острова"
+          note="Разрешить, запретить или выбрать вариант. Не ответите за две минуты — агент спросит сам, как обычно"
+          on={settings.agentAsk}
+          change={(agentAsk) => save({ agentAsk })}
+        />
+        <Row title="Что меняется в файлах агентов" note="В Claude Code и Codex добавляются только хуки CorpaIs, копия прежнего файла остаётся рядом. В opencode — один модуль corpais.js. Отключение убирает только добавленное" />
+      </Card>
+    </>
   );
 }
 
@@ -683,7 +744,7 @@ function Devices({ hidden, change }: { hidden: string[]; change: (hidden: string
   );
 }
 
-type Flag = "evVolume" | "evPrivacy" | "evDownloads" | "evSteam" | "evReplays" | "evLayout" | "evCaps" | "evVpn" | "vpnGeo" | "evAgents" | "volumeOnlyIsland" | "layoutPill" | "desktopPill";
+type Flag = "evVolume" | "evPrivacy" | "evDownloads" | "evSteam" | "evReplays" | "evLayout" | "evCaps" | "evVpn" | "vpnGeo" | "volumeOnlyIsland" | "evCopy" | "pillLayout" | "pillCaps" | "desktopPill";
 
 function Events({ settings, save }: PageProps) {
   const [folder, setFolder] = useState(settings.downloadFolder);
@@ -699,9 +760,10 @@ function Events({ settings, save }: PageProps) {
         </Row>
         {toggle("Громкость", "evVolume", "Полоска при изменении громкости")}
         {!linux && toggle("Только на острове", "volumeOnlyIsland", "Остров сам обрабатывает клавиши громкости, и полоска Windows не появляется")}
+        {toggle("Скопированное", "evCopy", "Что попало в буфер обмена. Пароли из менеджеров паролей не показываются")}
         {toggle("Микрофон и камера", "evPrivacy", "Точки в острове, пока приложение слушает или снимает")}
         {toggle("Смена раскладки", "evLayout")}
-        {toggle("Caps Lock", "evCaps")}
+        {toggle("Caps Lock", "evCaps", "Выключено — остров о нём не сообщает нигде")}
         <Row title="Звук таймера и напоминаний">
           <span className="links">
             <Select label="Звук таймера" value={settings.timerSound} onChange={(sound) => save({ timerSound: sound as Settings["timerSound"] })}
@@ -713,8 +775,8 @@ function Events({ settings, save }: PageProps) {
 
       <Card title="Загрузки">
         {toggle("Загрузки", "evDownloads", "Ход загрузки и карточка с готовым файлом")}
-        <Row title="В свёрнутом острове">
-          <Choice value={settings.downloadStyle} options={[["pill", "Пилюлей"], ["icon", "Значком"]]} change={(downloadStyle) => save({ downloadStyle })} />
+        <Row title="В свёрнутом острове" note={settings.downloadStyle === "separate" ? "Пока идёт загрузка, видна только она: имя, сколько скачано и скорость" : "Загрузка стоит рядом с часами, погодой и остальным"}>
+          <Choice value={settings.downloadStyle} options={[["together", "Вместе"], ["separate", "Отдельно"]]} change={(downloadStyle) => save({ downloadStyle })} />
         </Row>
         <Row title="Не показывать эти файлы" note="Маски имён по одной на строку: *.torrent, setup-*.exe" />
         <Lines label="Маски файлов" value={settings.downloadIgnore} placeholder={linux ? "*.part" : "setup-*.exe"} change={(downloadIgnore) => save({ downloadIgnore })} />
@@ -750,7 +812,8 @@ function Events({ settings, save }: PageProps) {
             ))}
           </span>
         </Row>
-        {toggle("Раскладка в пилюле", "layoutPill")}
+        {toggle("Раскладка в пилюле", "pillLayout", "Нажатие переключает на следующую")}
+        <Switch title="Caps Lock в пилюле" note={settings.evCaps ? "Жёлтый значок, пока он включён" : "Сначала включите «Caps Lock» выше"} disabled={!settings.evCaps} on={settings.evCaps && settings.pillCaps} change={(pillCaps) => save({ pillCaps })} />
         {toggle("Виртуальный стол в пилюле", "desktopPill", "Пока столов больше одного")}
       </Card>
 
@@ -764,10 +827,9 @@ function Events({ settings, save }: PageProps) {
         </Row>
       </Card>
 
-      <Card title="Сеть и агенты">
+      <Card title="Сеть">
         {toggle("VPN", "evVpn", "Значок в острове и карточка о подключении")}
         {toggle("Узнавать страну и IP", "vpnGeo", "Запрос к ipwho.is при подключении VPN")}
-        {toggle("Статус ИИ-агентов", "evAgents", "Само подключение — в разделе «ИИ-агенты»")}
       </Card>
     </>
   );

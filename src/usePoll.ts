@@ -1,5 +1,20 @@
 import { useEffect, useRef } from "react";
 
+/** Дольше ответа не ждём: одна зависшая команда остановила бы опрос навсегда. */
+const PATIENCE = 10_000;
+
+export const within = async (task: unknown, limit = PATIENCE): Promise<void> => {
+  let timer = 0;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Нет ответа")), limit) as unknown as number;
+  });
+  try {
+    await Promise.race([task, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 /** Вызывает `task` сразу и затем каждые `period` мс, пока `active`. */
 export function usePoll(task: () => unknown, period: number, active = true): void {
   const latest = useRef(task);
@@ -10,7 +25,7 @@ export function usePoll(task: () => unknown, period: number, active = true): voi
     let stopped = false;
     const run = async () => {
       try {
-        await latest.current();
+        await within(latest.current());
       } catch (error) {
         console.error(error);
       }

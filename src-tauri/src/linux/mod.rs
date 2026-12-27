@@ -11,7 +11,6 @@ pub mod hotkeys;
 pub mod island;
 pub mod launcher;
 pub mod settings;
-pub mod sites;
 
 use std::process::{Command, Stdio};
 use std::sync::mpsc::channel;

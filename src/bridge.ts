@@ -3,9 +3,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { mock } from "./mock";
+import { answers, mock } from "./mock";
 import type { Settings } from "./settings";
 import type { Front } from "./behavior";
+import type { ServiceId } from "./services";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -59,11 +60,38 @@ export type AiConfig = {
   baseUrl: string;
   model: string;
   speechModel: string;
+  /** Пусто — решает остров: свой сервис с распознаванием, иначе этот компьютер. */
+  speechEngine: "" | "local" | "service";
   proxy: string;
   speechLanguage: string;
   autoInsert: boolean;
   hasKey: boolean;
 };
+
+export type SpeechStatus = { ready: boolean; local: boolean; downloaded: boolean; size: number };
+
+export type AgentId = "claude" | "codex" | "opencode";
+export type AgentStatus = { id: AgentId; installed: boolean; state: "off" | "old" | "on"; file: string };
+export type Question = { text: string; multiple: boolean; options: { label: string; description: string }[] };
+/** ИИ-агент ждёт разрешения или ответа. */
+export type Ask = {
+  id: string;
+  agent: AgentId;
+  session: string;
+  project: string;
+  tool: string;
+  reason: string;
+  detail: string;
+  /** `detail` показан не полностью: разрешить такое с острова нельзя. */
+  cut: boolean;
+  questions: Question[];
+  /** Сколько всего ждём, секунды. */
+  patience: number;
+};
+export type AskReply = { choice: "allow" | "deny" | "terminal" } | { choice: "answers"; answers: string[] };
+
+export type PhoneNotice = { id: number; title: string; text: string; time: number };
+export type PhoneLink = { installed: boolean; allowed: boolean; notices: PhoneNotice[] };
 
 type Commands = {
   set_hit_area: [{ area: Rect }, void];
@@ -89,12 +117,16 @@ type Commands = {
   indicators: [undefined, Indicators];
   toggle_mic: [undefined, boolean];
   capture_start: [{ mode: "shot" | "screen" | "color" | "qr" | "ocr" }, void];
-  ai_config: [undefined, AiConfig];
-  ai_save: [{ config: Omit<AiConfig, "hasKey">; key: string | null }, void];
-  ai_remove_key: [undefined, void];
-  ai_models: [undefined, string[]];
-  ai_chat: [{ messages: unknown; onText: unknown }, void];
+  ai_config: [{ service: ServiceId }, AiConfig];
+  ai_save: [{ service: ServiceId; config: Omit<AiConfig, "hasKey">; key: string | null }, void];
+  ai_remove_key: [{ service: ServiceId }, void];
+  ai_models: [{ service: ServiceId }, string[]];
+  ai_chat: [{ service: ServiceId; messages: unknown; onText: unknown }, void];
   ai_stop: [undefined, void];
+  speech_status: [undefined, SpeechStatus];
+  speech_download: [undefined, void];
+  speech_cancel: [undefined, void];
+  speech_remove: [undefined, void];
   voice_start: [undefined, void];
   voice_stop: [undefined, string];
   voice_cancel: [undefined, void];
@@ -108,15 +140,19 @@ type Commands = {
   hotkeys_pause: [{ paused: boolean }, void];
   monitors: [undefined, string[]];
   quit: [undefined, void];
-  open_ai_site: [{ site: string }, void];
   snow_set: [{ on: boolean }, void];
   system_24h: [undefined, boolean];
   front_window: [undefined, Front];
   set_window_visible: [{ on: boolean }, void];
   open_programs: [undefined, string[]];
   set_above_fullscreen: [{ on: boolean }, void];
-  agent_connected: [undefined, boolean];
-  agent_connect: [{ on: boolean }, void];
+  next_layout: [undefined, void];
+  agent_asks: [undefined, Ask[]];
+  agent_reply: [{ id: string; reply: AskReply }, void];
+  agent_status: [undefined, AgentStatus[]];
+  agent_connect: [{ id: AgentId; on: boolean }, void];
+  phone_link: [undefined, PhoneLink];
+  phone_link_ask: [undefined, boolean];
   phone_start: [undefined, string];
   phone_stop: [undefined, void];
   phone_status: [undefined, string | null];
@@ -130,9 +166,6 @@ type Commands = {
   battery: [undefined, Battery | null];
   clips: [{ query: string }, Clip[]];
   clip_use: [{ id: number }, void];
-  site_show: [{ site: string; x: number; y: number; width: number; height: number }, void];
-  site_hide: [void, void];
-  site_reload: [{ site: string }, void];
   clip_pin: [{ id: number }, void];
   clip_remove: [{ id: number }, void];
   clip_clear: [undefined, void];
@@ -174,8 +207,18 @@ export const saveCapture = (png: Uint8Array): Promise<void> =>
 export const recognizeText = (png: Uint8Array): Promise<string> =>
   inTauri ? invoke("ocr", png) : Promise.resolve("Пример распознанного текста");
 
+// В браузере событие можно прислать самому: `emit("copied", { kind: "text", text: "…" })`.
+const local = new EventTarget();
+if (!inTauri && import.meta.env.DEV) {
+  Object.assign(window, { answers, emit: (name: string, detail: unknown) => local.dispatchEvent(new CustomEvent(name, { detail })) });
+}
+
 export function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
-  if (!inTauri) return () => {};
+  if (!inTauri) {
+    const listener = (e: Event) => handler((e as CustomEvent<T>).detail);
+    local.addEventListener(name, listener);
+    return () => local.removeEventListener(name, listener);
+  }
   const unlisten = listen<T>(name, (event) => handler(event.payload));
   return () => void unlisten.then((stop) => stop());
 }

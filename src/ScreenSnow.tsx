@@ -17,11 +17,9 @@ export function ScreenSnow() {
       drift: Math.random() * Math.PI * 2,
     }));
     let last = 0;
-    let frame = 0;
-    const draw = (now: number) => {
-      frame = requestAnimationFrame(draw);
-      // 30 кадров в секунду достаточно для снега.
-      if (now - last < 33) return;
+    // Окно во весь экран дорого перерисовывать, а снегу хватает и 20 кадров в секунду.
+    const draw = () => {
+      const now = performance.now();
       const dt = Math.min(now - last, 100) / 1000;
       last = now;
       if (target.width !== window.innerWidth || target.height !== window.innerHeight) {
@@ -39,8 +37,8 @@ export function ScreenSnow() {
         ctx.fill();
       }
     };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    const timer = setInterval(draw, 50);
+    return () => clearInterval(timer);
   }, [settings.snowDensity]);
 
   return <canvas ref={canvas} style={{ position: "fixed", inset: 0 }} />;

@@ -1,6 +1,7 @@
 // Живые события: индикаторы пилюли, идущая загрузка и короткие карточки.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Indicators, Volume, call, subscribe } from "./bridge";
+import { AGENT_NAMES, AgentEvent, Sessions, expire, foremost, nextExpiry, record } from "./agents";
+import { Ask, AskReply, Indicators, PhoneNotice, Volume, call, subscribe } from "./bridge";
 import { bytes, rgb } from "./format";
 import { addToShelf } from "./stores";
 import type { Settings } from "./settings";
@@ -8,7 +9,7 @@ import { fileName } from "./platform";
 
 export type Notice = {
   id: number;
-  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "replay" | "rain" | "agent" | "phone" | "volume" | "update" | "downloaded" | "battery" | "layout" | "lang" | "mic";
+  kind: "screenshot" | "color" | "qr" | "ocr" | "voice" | "video" | "replay" | "rain" | "agent" | "phone" | "copied" | "volume" | "update" | "downloaded" | "battery" | "layout" | "lang" | "mic";
   title: string;
   note: string;
   /** Путь к файлу, цвет или картинка — по виду карточки. */
@@ -18,8 +19,33 @@ export type Notice = {
   time: number;
 };
 
-export type Downloading = { name: string; size: number; speed: number };
-export type AgentEvent = { state: "working" | "waiting" | "done" | "ended"; project: string; message: string };
+export type Downloading = {
+  name: string;
+  /** Сколько уже скачано, а у Steam — сколько всего. */
+  size: number;
+  speed: number;
+  /** Браузеры его не сообщают, поэтому бывает только у Steam. */
+  percent: number | null;
+};
+
+/** Что попало в буфер обмена. */
+type Copied =
+  | { kind: "text"; text: string }
+  | { kind: "image"; preview: string | null; width: number; height: number }
+  | { kind: "files"; names: string[] };
+
+function copiedNotice(copied: Copied): Pick<Notice, "title" | "note" | "preview"> {
+  switch (copied.kind) {
+    case "text":
+      return { title: "Скопировано", note: copied.text };
+    case "image":
+      return { title: "Скопирована картинка", note: `${copied.width}×${copied.height}`, preview: copied.preview ?? undefined };
+    case "files":
+      return copied.names.length === 1
+        ? { title: "Скопирован файл", note: copied.names[0] }
+        : { title: `Скопировано файлов: ${copied.names.length}`, note: copied.names.join(", ") };
+  }
+}
 
 const COLORS = "colors";
 export const colorHistory = (): string[] => JSON.parse(localStorage.getItem(COLORS) ?? "[]");
@@ -30,6 +56,8 @@ const SPEED = { short: 0.6, normal: 1, long: 1.8 };
 
 export function useLive(onFailure: (message: string) => void, settings: Settings) {
   const autoUpdate = settings.autoUpdate;
+  const failure = useRef(onFailure);
+  failure.current = onFailure;
   const latest = useRef(settings);
   latest.current = settings;
   const [indicators, setIndicators] = useState<Indicators | null>(null);
@@ -37,14 +65,27 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
   const [steam, setSteam] = useState<Downloading | null>(null);
   const [devices, setDevices] = useState<DeviceBattery[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [agent, setAgent] = useState<AgentEvent | null>(null);
+  const [sessions, setSessions] = useState<Sessions>({});
+  const [asks, setAsks] = useState<Ask[]>([]);
+  const waiting = useRef(asks);
+  waiting.current = asks;
 
-  // «Готово» висит недолго; «работает» и «ждёт» — пока не сменится.
   useEffect(() => {
-    if (!agent) return;
-    const timer = setTimeout(() => setAgent(null), agent.state === "done" ? 20_000 : 30 * 60_000);
+    const left = nextExpiry(sessions, Date.now());
+    if (left === null) return;
+    const timer = setTimeout(() => setSessions((s) => expire(s, Date.now())), left + 50);
     return () => clearTimeout(timer);
-  }, [agent]);
+  }, [sessions]);
+
+  /** Отвечает агенту. Карточка убирается сразу: повторный щелчок не нужен. */
+  const answer = useCallback((ask: Ask, reply: AskReply) => {
+    setAsks((list) => list.filter((a) => a.id !== ask.id));
+    if (reply.choice !== "terminal") {
+      const { agent, session, project } = ask;
+      setSessions((s) => record(s, { agent, session, project, state: "working", message: "" }, Date.now()));
+    }
+    call("agent_reply", { id: ask.id, reply }).catch((error) => failure.current(String(error)));
+  }, []);
   // Новая версия: при запуске и раз в 6 часов. О каждой версии напоминаем один раз.
   const announced = useRef("");
   useEffect(() => {
@@ -72,8 +113,6 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       clearInterval(next);
     };
   }, [autoUpdate]);
-  const failure = useRef(onFailure);
-  failure.current = onFailure;
 
   useEffect(() => {
     if (!notice) return;
@@ -84,8 +123,12 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
   useEffect(() => {
     let last: Indicators | null = null;
     const wants = () => latest.current;
-    const show = (next: Omit<Notice, "id" | "time">, time = 6000) =>
+    // Снимок, цвет и текст с экрана тоже попадают в буфер: их карточка важнее «Скопировано».
+    let important = 0;
+    const show = (next: Omit<Notice, "id" | "time">, time = 6000) => {
+      if (!["copied", "volume", "lang"].includes(next.kind)) important = Date.now();
       setNotice({ ...next, id: Date.now(), time: time * SPEED[wants().cardTime] });
+    };
     let volumeSeen: string | null = null;
     const showVolume = (v: Volume) =>
       show({ kind: "volume", title: v.muted ? "Звук выключен" : `Громкость ${v.level}`, note: v.device, value: String(v.muted ? 0 : v.level) }, 1500);
@@ -117,15 +160,19 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
         }
       }
       // Раскладка и Caps Lock — маленькая пилюля, а не карточка.
-      if (capsChanged && wants().evCaps) {
+      // Если их и так видно в пилюле, она сама отметит перемену.
+      const seen = !wants().autoHide && !wants().through;
+      if (capsChanged && wants().evCaps && !(seen && wants().pillCaps)) {
         show({ kind: "lang", title: next.caps ? "⇪ ВКЛ" : "⇪ выкл", note: "Caps Lock" }, 1100);
-      } else if (layoutChanged && wants().evLayout) {
+      } else if (layoutChanged && wants().evLayout && !(seen && wants().pillLayout)) {
         show({ kind: "lang", title: next.layout, note: "Раскладка" }, 1100);
       }
       last = next;
       setIndicators(next);
     };
     void call("indicators").then(apply);
+    // Окно могло открыться, когда агент уже ждёт.
+    void call("agent_asks").then((list) => setAsks(wants().evAgents && wants().agentAsk ? list : []));
 
     const stops = [
       // Клавиша показывает полоску и тогда, когда громкость уже на краю.
@@ -170,18 +217,28 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       }),
       subscribe<AgentEvent>("agent", (event) => {
         if (!wants().evAgents) return;
-        setAgent(event.state === "ended" ? null : event);
+        setSessions((s) => record(s, event, Date.now()));
+        // Запрос уже на острове своей карточкой.
+        if (waiting.current.some((a) => a.session === event.session)) return;
         if (event.state === "waiting" || event.state === "done") {
           show(
             {
               kind: "agent",
-              title: event.state === "waiting" ? "Claude Code ждёт ответа" : "Claude Code закончил",
+              title: `${AGENT_NAMES[event.agent]} ${event.state === "waiting" ? "ждёт ответа" : "закончил"}`,
               note: [event.project, event.message].filter(Boolean).join(" · "),
             },
             9000,
           );
         }
       }),
+      subscribe<Ask[]>("agent-asks", (list) => setAsks(wants().evAgents && wants().agentAsk ? list : [])),
+      subscribe<Copied>("copied", (copied) => {
+        // Событие о снимке может прийти чуть позже самой записи в буфер.
+        if (wants().evCopy) setTimeout(() => {
+          if (Date.now() - important > 3000) show({ kind: "copied", ...copiedNotice(copied) }, 2200);
+        }, 120);
+      }),
+      subscribe<PhoneNotice>("phone-notice", ({ title, text }) => show({ kind: "phone", title, note: text }, 7000)),
       subscribe<string>("phone-file", (path) => {
         addToShelf([path]);
         show({ kind: "phone", title: "Файл с телефона", note: fileName(path), value: path });
@@ -207,5 +264,5 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
 
   const shownDevices = devices.filter((d) => !settings.hiddenDevices.includes(d.name));
 
-  return { indicators, download: download ?? steam, devices: shownDevices, agent, notice, show, dismiss: () => setNotice(null) };
+  return { indicators, download: download ?? steam, devices: shownDevices, agent: foremost(sessions), asks, answer, notice, show, dismiss: () => setNotice(null) };
 }
