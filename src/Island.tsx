@@ -1,20 +1,8 @@
 import { CSSProperties, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePoll } from "./usePoll";
 import { coverColor, normalize, wavePath } from "./wave";
-import {
-  AudioLines,
-  ClipboardList,
-  CloudSun,
-  House,
-  MessageCircle,
-  NotebookPen,
-  Pin,
-  Settings2,
-  TriangleAlert,
-  SlidersHorizontal,
-  Smartphone,
-  Type,
-} from "lucide-react";
+import { AudioLines, Pin, Settings2, TriangleAlert } from "lucide-react";
+import { TABS } from "./tabs/list";
 import { Battery, Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
 import { ASK_WIDTH, AskCard } from "./AskCard";
 import { Card } from "./Card";
@@ -77,17 +65,6 @@ const SIZES: Record<View, Size> = {
   player: PLAYER,
   copied: { width: 330, height: 58, radius: 24 },
 };
-
-const TABS = [
-  { id: "home", label: "Главная", icon: House },
-  { id: "clipboard", label: "Буфер", icon: ClipboardList },
-  { id: "shelf", label: "Телефон", icon: Smartphone },
-  { id: "text", label: "Текст", icon: Type },
-  { id: "chat", label: "Чат", icon: MessageCircle },
-  { id: "note", label: "Заметка", icon: NotebookPen },
-  { id: "weather", label: "Погода", icon: CloudSun },
-  { id: "controls", label: "Управление", icon: SlidersHorizontal },
-] as const;
 
 type TabId = (typeof TABS)[number]["id"];
 
