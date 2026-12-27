@@ -101,3 +101,9 @@ export async function coverColor(art: string): Promise<string> {
   const lift = Math.max(1, 190 / Math.max(1, ...mean));
   return `rgb(${mean.map((v) => Math.min(255, Math.round(v * lift))).join(", ")})`;
 }
+
+/** Серым цветом включённое не отличить от выключенного. */
+export const isVivid = (color: string) => {
+  const parts = (color.match(/\d+/g) ?? []).map(Number);
+  return parts.length === 3 && Math.max(...parts) - Math.min(...parts) >= 60;
+};

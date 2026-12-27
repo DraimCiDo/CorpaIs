@@ -594,8 +594,8 @@ pub fn open_window(app: &AppHandle) -> Result<(), String> {
     }
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
         .title("CorpaIs — настройки")
-        .inner_size(1000.0, 760.0)
-        .min_inner_size(640.0, 420.0)
+        .inner_size(1120.0, 780.0)
+        .min_inner_size(720.0, 480.0)
         .center()
         .build()
         .map(drop)
