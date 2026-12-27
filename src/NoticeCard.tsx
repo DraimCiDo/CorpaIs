@@ -1,6 +1,7 @@
 import {
   BatteryLow,
   Bot,
+  ClipboardCheck,
   Smartphone,
   RefreshCw,
   Volume1,
@@ -45,6 +46,7 @@ const ICONS: Record<Notice["kind"], LucideIcon> = {
   phone: Smartphone,
   update: RefreshCw,
   volume: Volume2,
+  copied: ClipboardCheck,
 };
 
 type Props = {
@@ -74,6 +76,19 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate, onTrim }: Pr
       <div className="level-card" role="status" aria-label={title}>
         <Speaker size={18} />
         <span className="volume-bar"><span style={{ width: `${level}%` }} /></span>
+      </div>
+    );
+  }
+
+  // О скопированном — коротко и без кнопок.
+  if (kind === "copied") {
+    return (
+      <div className="copied-card" role="status">
+        {preview ? <img src={preview} alt="" /> : <span className="copied-icon"><Icon size={18} /></span>}
+        <span className="body-text">
+          <strong className="line">{title}</strong>
+          <span className="line dim">{note}</span>
+        </span>
       </div>
     );
   }

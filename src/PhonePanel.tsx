@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Smartphone } from "lucide-react";
+import { QrCode } from "lucide-react";
 import QRCode from "qrcode";
 import { call } from "./bridge";
 import { useStore } from "./store";
 import { shelfStore } from "./stores";
 
-/** Связь с телефоном рядом с полкой. */
+/** Передача файлов с телефона и на него по домашней сети. */
 export function PhonePanel({ onError }: { onError: (message: string) => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [qr, setQr] = useState("");
@@ -31,18 +31,16 @@ export function PhonePanel({ onError }: { onError: (message: string) => void }) 
   };
 
   return (
-    <aside className="card phone">
-      <strong><Smartphone size={14} /> Телефон</strong>
-      {url ? (
-        <>
-          <img src={qr} alt="QR-код с адресом для телефона" />
-          <button className="link" title={url} onClick={() => void call("copy_text", { text: url })}>Копировать адрес</button>
-          <small className="dim">Только домашняя сеть: связь не шифруется</small>
-        </>
-      ) : (
-        <p className="dim">Фото, файлы и текст с телефона по QR-коду, через домашнюю Wi-Fi</p>
-      )}
-      <button className="phone-toggle" onClick={() => void toggle()}>{url ? "Отключить" : "Подключить"}</button>
+    <aside className={url ? "card phone is-on" : "card phone"}>
+      {url && qr ? <img src={qr} alt="QR-код с адресом для телефона" /> : <span className="phone-badge"><QrCode size={18} /></span>}
+      <span className="body-text">
+        <strong>{url ? "Наведите камеру телефона" : "Передать по Wi-Fi"}</strong>
+        <span className="dim">
+          {url ? "Файлы с полки можно скачать, фото и текст — прислать сюда. Только домашняя сеть: связь не шифруется" : "Фото, файлы и текст по QR-коду, без приложений"}
+        </span>
+        {url && <button className="link" title={url} onClick={() => void call("copy_text", { text: url })}>Копировать адрес</button>}
+      </span>
+      <button className={url ? "phone-open" : "phone-main"} onClick={() => void toggle()}>{url ? "Отключить" : "Включить"}</button>
     </aside>
   );
 }

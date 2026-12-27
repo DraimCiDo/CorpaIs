@@ -6,27 +6,30 @@ import {
   ClipboardList,
   CloudSun,
   House,
-  Inbox,
   MessageCircle,
   NotebookPen,
   Pin,
   Settings2,
   TriangleAlert,
   SlidersHorizontal,
+  Smartphone,
   Type,
 } from "lucide-react";
 import { Battery, Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
+import { ASK_WIDTH, AskCard } from "./AskCard";
 import { Card } from "./Card";
 import { CommandBar } from "./CommandBar";
 import { send, useBusy } from "./ai";
-import { Character, Mood, characterSize, characterSpace, hasBody } from "./Character";
+import { Character, Mood, characterSize, hasBody } from "./Character";
+import { tickAmbient } from "./ambient";
 import { Holiday } from "./Holiday";
 import { holidayNow, useSettings } from "./settings";
 import { useLive } from "./live";
 import { Front, NOTHING_IN_FRONT, canReveal, hideReason } from "./behavior";
 import { useTrack } from "./useTrack";
 import { useObs } from "./obs";
-import { MUSIC_WIDTH } from "./MusicPill";
+import { useLyrics } from "./lyrics";
+import { MiniPlayer, PLAYER, PLAYER_WIDE } from "./MiniPlayer";
 import { RecordStrip } from "./RecordStrip";
 import { ReplayEditor } from "./ReplayEditor";
 import { isDraggingOut } from "./drag";
@@ -35,16 +38,17 @@ import { useRecorders } from "./useRecorders";
 import { precipitationSoon, temperature, useForecast } from "./weather";
 import { NoticeCard } from "./NoticeCard";
 import { Controls } from "./tabs/Controls";
-import { Pill } from "./Pill";
+import { Pill, PrivacyDots } from "./Pill";
 import { tick } from "./schedule";
 import { CAPSULE_GAP, islandPath } from "./shape";
+import { spikeDepth } from "./wave";
 import { useStore } from "./store";
 import { addToShelf, scheduleStore, shelfStore } from "./stores";
 import { Clipboard } from "./tabs/Clipboard";
 import { Home } from "./tabs/Home";
 import { Shelf } from "./tabs/Shelf";
 import { isTyping, stopTyping } from "./typing";
-import { setSource } from "./sites";
+import { setService } from "./services";
 import { fileName, linux } from "./platform";
 
 const Chat = lazy(() => import("./tabs/Chat").then((m) => ({ default: m.Chat })));
@@ -52,13 +56,14 @@ const Note = lazy(() => import("./tabs/Note").then((m) => ({ default: m.Note }))
 const TextTools = lazy(() => import("./tabs/TextTools").then((m) => ({ default: m.TextTools })));
 
 /** Должно совпадать с шириной окна в tauri.conf.json. */
-const WINDOW_WIDTH = 760;
+const WINDOW_WIDTH = 1000;
 const CENTER = WINDOW_WIDTH / 2;
 
-type View = "closed" | "open" | "card" | "command" | "strip" | "chip" | "level" | "error" | "replay";
+type View = "closed" | "open" | "card" | "command" | "strip" | "chip" | "level" | "error" | "replay" | "ask" | "player" | "copied";
 type Size = { width: number; height: number; radius: number };
 
 const SIZES: Record<View, Size> = {
+  /** Ширина — по содержимому пилюли. */
   closed: { width: 250, height: 38, radius: 18 },
   open: { width: 680, height: 420, radius: 34 },
   card: { width: 460, height: 78, radius: 28 },
@@ -68,12 +73,15 @@ const SIZES: Record<View, Size> = {
   level: { width: 280, height: 44, radius: 22 },
   error: { width: 440, height: 66, radius: 26 },
   replay: { width: 560, height: 170, radius: 28 },
+  ask: { width: ASK_WIDTH, height: 120, radius: 32 },
+  player: PLAYER,
+  copied: { width: 330, height: 58, radius: 24 },
 };
 
 const TABS = [
   { id: "home", label: "Главная", icon: House },
   { id: "clipboard", label: "Буфер", icon: ClipboardList },
-  { id: "shelf", label: "Полка", icon: Inbox },
+  { id: "shelf", label: "Телефон", icon: Smartphone },
   { id: "text", label: "Текст", icon: Type },
   { id: "chat", label: "Чат", icon: MessageCircle },
   { id: "note", label: "Заметка", icon: NotebookPen },
@@ -82,6 +90,15 @@ const TABS = [
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
+
+/** Меньше пилюля не бывает; шире — только до размеров раскрытого острова. */
+const MIN_PILL = 150;
+/** Самая длинная пилюля: по бокам остаётся место для скруглений. */
+const MAX_PILL = WINDOW_WIDTH - 40;
+/** На «Главной» с компактным плеером остров ниже. */
+const COMPACT_HOME = 332;
+/** Агент ждёт: край мерцает этим цветом. */
+const ASK_COLOR = "#f0a020";
 
 /** Спрятан ли остров из-за программы на весь экран: тогда звук слушать незачем. */
 const hidden0 = (s: { hideFullscreen: boolean }, front: Front) => s.hideFullscreen && front.fullscreen;
@@ -108,6 +125,13 @@ function cursorPull(c: Cursor, size: Size, liquid: boolean) {
 export function Island() {
   const [open, setOpen] = useState(false);
   const [command, setCommand] = useState(false);
+  const [pillWidth, setPillWidth] = useState(0);
+  const [pillHeight, setPillHeight] = useState(0);
+  const measurePill = useCallback((width: number, height: number) => {
+    setPillWidth(width);
+    setPillHeight(height);
+  }, []);
+  const [askHeight, setAskHeight] = useState(SIZES.ask.height);
   const [pinned, setPinned] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
   const [textVisited, setTextVisited] = useState(false);
@@ -124,7 +148,9 @@ export function Island() {
   latestSettings.current = { settings, save };
   const [revealed, setRevealed] = useState(false);
   const [front, setFront] = useState<Front>(NOTHING_IN_FRONT);
-  const { track } = useTrack(2000);
+  const { track, refresh } = useTrack(2000);
+  const lyricsOn = settings.pillMusic === "lyrics";
+  const lines = useLyrics(track, lyricsOn);
   const [look, setLook] = useState({ x: 0, y: 0 });
   const [asleep, setAsleep] = useState(false);
   const alert = schedule.alerts[0];
@@ -138,15 +164,31 @@ export function Island() {
     },
     onText: (text) => live.show({ kind: "voice", title: text, note: "Надиктовано · в буфере", value: text, time: 10_000 }),
     onVideo: (path) => live.show({ kind: "video", title: "Запись готова", note: fileName(path), value: path, time: 10_000 }),
+    onSpeechReady: () => live.show({ kind: "voice", title: "Голос готов", note: "Нажмите сочетание ещё раз и говорите", time: 10_000 }),
   });
   const { forecast } = useForecast();
   const recording = recorders.voice !== null || recorders.recording !== null;
   const chip = live.notice?.kind === "lang";
   const level = live.notice?.kind === "volume";
   // Ошибка у свёрнутого острова показывается своей карточкой: в пилюле её не прочесть.
-  const view: View = command ? "command" : trimming ? "replay" : open ? "open" : error ? "error" : alert || (live.notice && !chip && !level) ? "card"
+  const ask = live.asks[0];
+  // После паузы плеер ещё стоит: музыку часто сразу включают обратно.
+  const [sounding, setSounding] = useState(false);
+  useEffect(() => {
+    if (track?.playing) return setSounding(true);
+    const timer = setTimeout(() => setSounding(false), track ? 20_000 : 0);
+    return () => clearTimeout(timer);
+  }, [track?.playing, track === null]);
+  // «Отдельно»: загрузка встаёт и на место плеера.
+  const player = track !== null && (track.playing || sounding) && (lyricsOn || settings.pillMusic === "mini")
+    && !(live.download && settings.downloadStyle === "separate");
+  const view: View = command ? "command" : trimming ? "replay" : open ? "open" : ask ? "ask" : error ? "error" : alert ? "card"
+    : live.notice?.kind === "copied" ? "copied"
+    : live.notice && !chip && !level ? "card"
     : level ? "level"
-    : recording ? "strip" : chip ? "chip" : "closed";
+    : recording ? "strip" : chip ? "chip" : player ? "player" : "closed";
+  /** Остров в покое: ничего не открыто и не показано поверх. */
+  const resting = view === "closed" || view === "player";
   const [battery, setBattery] = useState<Battery | null>(null);
   usePoll(async () => setBattery(await call("battery")), 20_000);
 
@@ -158,8 +200,7 @@ export function Island() {
       show({ kind: "rain", title: `${soon} в течение часа`, note: `Сейчас ${temperature(forecast.now.temperature)}`, time: 12_000 });
     }
   }, [soon, show]);
-  // Пилюле с таймером, загрузкой и значками нужно больше места.
-  const thinking = useBusy();
+  const thinking = useBusy() !== null;
   const [done, setDone] = useState(false);
   const [carrying, setCarrying] = useState(false);
   // Другой персонаж на время музыки.
@@ -168,16 +209,8 @@ export function Island() {
   // Жидкий край: сам по себе или под персонажем.
   const liquid = character === "liquid" || (body && settings.liquidUnder);
   const closedHeight = SIZES.closed.height + (body && settings.characterLarge ? 14 : 0);
-  const musicWidth = track ? MUSIC_WIDTH[settings.pillMusic] : 0;
-  const closedWidth = Math.min(
-    SIZES.open.width,
-    SIZES.closed.width + (schedule.timer ? 110 : 0) + (shelved ? 44 : 0) + (live.download ? (settings.downloadStyle === "icon" ? 30 : 230) : 0) + settings.loadPill.length * 56 +
-      (obs.recording ? 44 : 0) + (obs.streaming ? 44 : 0) + (settings.layoutPill ? 30 : 0) + (settings.desktopPill && live.indicators?.desktop ? 40 : 0) + (settings.evVpn && live.indicators?.vpn ? 46 : 0) +
-      Math.min(3, settings.batteryMode === "off" ? 0 : live.devices.filter((d) => settings.batteryMode === "always" || d.level <= settings.btThreshold).length) * 54 + (forecast && settings.pillTemperature ? 60 : 0) + (body ? characterSpace(settings.characterLarge) : 0) + (live.agent ? 96 : 0) + (settings.seconds ? 22 : 0) -
-      (settings.showClock ? 0 : 50) - (settings.showBattery && battery ? 0 : 62) + musicWidth,
-  );
-  // Мини-плеер открывается щелчком: иначе до его кнопок не добраться.
-  const byClick = track !== null && settings.pillMusic === "mini";
+  const maxPill = Math.round(Math.min(MAX_PILL, window.screen.width / (settings.scale / 100) - 40));
+  const closedWidth = Math.round(Math.min(maxPill, Math.max(MIN_PILL, pillWidth)));
 
   const bands = useRef<number[]>([]);
   const phase = useRef(0);
@@ -186,13 +219,20 @@ export function Island() {
   const [waveColor, setWaveColor] = useState("");
   const waving = Boolean(track?.playing) && (settings.edgeSpectrum || settings.character === "liquid" || settings.liquidUnder);
 
-  const size = view === "closed" ? { ...SIZES.closed, width: closedWidth, height: closedHeight } : SIZES[view];
+  const openHeight = tab === "home" && settings.homePlayer === "compact" && !settings.hiddenBlocks.includes("player") ? COMPACT_HOME : SIZES.open.height;
+  const playerWidth = lines.length ? PLAYER_WIDE : PLAYER.width;
+  const size = view === "closed" ? { ...SIZES.closed, width: closedWidth, height: closedHeight }
+    : view === "ask" ? { ...SIZES.ask, height: askHeight }
+    : view === "player" ? { ...PLAYER, width: playerWidth, height: PLAYER.height + (pillHeight && pillHeight + 8) }
+    : view === "open" ? { ...SIZES.open, height: openHeight }
+    : SIZES[view];
   // Прячется только свёрнутый остров: карточки, команды и запись выходят сами.
-  const reason = view === "closed" ? hideReason(settings, front, Boolean(track?.playing)) : null;
+  const reason = resting ? hideReason(settings, front, Boolean(track?.playing)) : null;
   const revealable = canReveal(reason, settings);
   const hidden = reason !== null && !(revealed && revealable);
-  const listening = waving && !hidden && !hidden0(settings, front) && (view === "closed" || view === "open");
-  const waveArt = listening ? track?.art : null;
+  const listening = waving && !hidden && !hidden0(settings, front) && (resting || view === "open");
+  // Цвет обложки нужен и волне, и столбикам в пилюле.
+  const waveArt = hidden ? null : track?.art;
   useEffect(() => {
     setWaveColor("");
     if (!waveArt) return;
@@ -215,20 +255,21 @@ export function Island() {
     return () => clearTimeout(timer);
   }, [lastNotice]);
   // Нулевая область: клики проходят сквозь остров, и он не раскрывается.
-  const passing = view === "closed" && (settings.through || hidden);
+  const passing = resting && (settings.through || hidden);
   // В Linux курсор вне области ввода не виден вовсе: чтобы вызвать спрятанный
   // остров, у края остаётся тонкая полоска.
   const strip = linux && hidden && revealable;
   const area = passing
-    ? { x: CENTER - closedWidth / 2, y: 0, width: strip ? closedWidth : 0, height: strip ? 2 : 0 }
-    : hitRect({ ...size, height: size.height + gap }, view === "closed" || view === "strip" ? 4 : 16);
+    ? { x: CENTER - size.width / 2, y: 0, width: strip ? size.width : 0, height: strip ? 2 : 0 }
+    : hitRect({ ...size, height: size.height + gap }, resting || view === "strip" ? 4 : 16);
 
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
-  const ripple = liquid && view === "closed" && !hidden && !gap;
-  const state = useRef({ view, pinned, size, area, passing, hidden, revealable, byClick, capsule: gap > 0, liquid, ripple });
-  state.current = { view, pinned, size, area, passing, hidden, revealable, byClick, capsule: gap > 0, liquid, ripple };
+  const ripple = (liquid && view === "closed" && !hidden && !gap) || view === "ask";
+  const lampsRef = useRef<HTMLDivElement>(null);
+  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, capsule: gap > 0, liquid, ripple });
+  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, capsule: gap > 0, liquid, ripple };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -245,8 +286,8 @@ export function Island() {
     setCommand(true);
   }, []);
   const translate = useCallback((text: string) => {
-    setSource("own");
-    void send(`Переведи на русский, а если уже на русском — на английский:\n\n${text}`);
+    setService("island");
+    void send("island", `Переведи на русский, а если уже на русском — на английский:\n\n${text}`);
     setTab("chat");
     setOpen(true);
   }, []);
@@ -280,9 +321,11 @@ export function Island() {
       m.pull += (pullGoal - m.pull) * Math.min(dt * 10, 1);
 
       const { view: shownView } = state.current;
-      const spikes = bands.current.length > 0 && (shownView === "closed" || shownView === "open")
-        ? { bands: bands.current, phase: phase.current, byFrequency: latestSettings.current.settings.edgeSpectrum }
-        : undefined;
+      const spikes = shownView === "ask"
+        ? { bands: [0.3], phase: now / 180, byFrequency: false }
+        : bands.current.length > 0 && (shownView === "closed" || shownView === "open" || shownView === "player")
+          ? { bands: bands.current, phase: phase.current, byFrequency: latestSettings.current.settings.edgeSpectrum }
+          : undefined;
       pathRef.current?.setAttribute("d", islandPath({
         center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, spikes,
         // Под музыку край занят шипами, собственная рябь стихает.
@@ -294,6 +337,11 @@ export function Island() {
             bottom: m.height + (state.current.capsule ? CAPSULE_GAP : 0),
           })
         : "");
+      // Лампочки висят на крае и качаются вместе с ним.
+      for (const lamp of lampsRef.current?.querySelectorAll<HTMLElement>("[data-x]") ?? []) {
+        const depth = spikes ? spikeDepth(Number(lamp.dataset.x), m.radius, m.width - m.radius, spikes) : 0;
+        lamp.style.translate = depth ? `0 ${depth.toFixed(1)}px` : "";
+      }
       const style = bodyRef.current?.style;
       if (style) {
         const width = `${Math.round(m.width * 100) / 100}px`;
@@ -310,7 +358,7 @@ export function Island() {
         Math.abs(pullGoal - m.pull) < 0.05;
       // Жидкий край не замирает; кадры берутся реже, когда больше ничего не движется.
       frame.current = settled ? 0 : requestAnimationFrame(step);
-      if (settled && state.current.ripple && !spikes) {
+      if (settled && state.current.ripple && (!spikes || shownView === "ask")) {
         rippleTimer.current = window.setTimeout(() => {
           rippleTimer.current = 0;
           frame.current = requestAnimationFrame(step);
@@ -337,6 +385,7 @@ export function Island() {
       const next = gained.bands;
       bands.current = next.map((v, i) => Math.max(v, (bands.current[i] ?? 0) * 0.7));
       phase.current += 0.45;
+      tickAmbient();
       animate();
     });
     return () => {
@@ -421,7 +470,6 @@ export function Island() {
   useEffect(() => {
     let timer = 0;
     let pending: boolean | null = null;
-
     const plan = (next: boolean | null) => {
       if (next === pending) return;
       clearTimeout(timer);
@@ -431,7 +479,8 @@ export function Island() {
       timer = window.setTimeout(
         () => {
           pending = null;
-          setOpen(next);
+          if (!next) setOpen(false);
+          else setOpen(true);
         },
         next ? openDelay : closeDelay,
       );
@@ -439,20 +488,13 @@ export function Island() {
 
     let reveal = 0;
     let hide = 0;
-    // Фокус у сайта ИИ: человек в нём печатает или входит в учётную запись.
-    let onSite = false;
     const stops = [
-      subscribe<boolean>("site-focus", (focused) => {
-        onSite = focused;
-        const { view, pinned, area } = state.current;
-        if (!focused && view === "open" && !pinned && !contains(area, cursor.current)) plan(false);
-      }),
       onCursor((c) => {
         const m = motion.current;
         const pull = state.current.liquid && !state.current.hidden;
         if (cursorPull(c, m, pull) || cursorPull(cursor.current, m, pull)) animate();
         cursor.current = c;
-        const { view, pinned, area, passing, hidden, revealable, size } = state.current;
+        const { view, resting, pinned, area, passing, hidden, revealable, size } = state.current;
         const inside = contains(area, c);
         setLook((old) => {
           const next = {
@@ -461,7 +503,7 @@ export function Island() {
           };
           return next.x === old.x && next.y === old.y ? old : next;
         });
-        if (revealable && view === "closed") {
+        if (revealable && resting) {
           const over = Math.abs(c.x - CENTER) < size.width / 2;
           if (hidden && over && c.y >= -1 && c.y <= 2) {
             reveal ||= window.setTimeout(() => setRevealed(true), 300);
@@ -476,9 +518,12 @@ export function Island() {
             hide = 0;
           }
         }
-        if (view === "closed") plan(inside && !passing && !state.current.byClick ? true : null);
+        // Кнопки в пилюле нажимаются, не раскрывая остров.
+        const holding = view === "closed" && inside && document.elementFromPoint(c.x, c.y)?.closest("[data-hold]");
+        if (view === "closed") plan(inside && !passing && !holding ? true : null);
+        // Плеер под курсором не раскрывается: в нём нажимают кнопки.
         // Пока человек печатает, уход курсора остров не закрывает.
-        else if (view === "open") plan(!inside && !pinned && !isTyping() && !onSite ? false : null);
+        else if (view === "open") plan(!inside && !pinned && !isTyping() ? false : null);
         else plan(null);
       }),
       onToggle(() => {
@@ -548,29 +593,44 @@ export function Island() {
     };
   }, [animate, recorders.toggleDictation, recorders.toggleVoiceCommand, recorders.toggleRecording]);
 
+  // Запрос агента виден сразу: раскрытый остров уступает место, если в нём не печатают.
+  useEffect(() => {
+    if (ask && !isTyping() && !state.current.pinned) setOpen(false);
+  }, [ask?.id]);
+
+  const toggleLyrics = () => void save({ pillMusic: lyricsOn ? "mini" : "lyrics" });
+  // Спрятанный остров уезжает за край целиком, какой бы высоты ни был.
+  const away = { "--away": `${-size.height - 24}px` } as CSSProperties;
+
   const isOpen = view === "open";
   const fade =
-    (view === "closed" ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
+    (resting ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
       : view === "open" || view === "command" ? settings.opacityOpen
       : settings.opacityClosed) / 100;
 
   return (
     <>
       <svg
-        className={hidden ? "shape is-hidden" : "shape"}
-        style={{ opacity: fade }}
+        className={`shape${hidden ? " is-hidden" : ""}${view === "ask" ? " is-asking" : ""}`}
+        style={{ opacity: fade, ...away }}
         width={WINDOW_WIDTH}
         height={460}
       >
-        <path ref={pathRef} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, capsule: gap > 0 })} />
+        <defs>
+          <linearGradient id="player-tint" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={size.height * 0.45} y2={size.height}>
+            <stop offset="0" stopColor="var(--bg)" />
+            <stop offset="1" stopColor={`color-mix(in srgb, var(--bg), ${waveColor || "var(--accent)"} 24%)`} />
+          </linearGradient>
+        </defs>
+        <path ref={pathRef} style={view === "player" ? { fill: "url(#player-tint)" } : undefined} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, capsule: gap > 0 })} />
       </svg>
       <svg className="shape" width={WINDOW_WIDTH} height={460}>
-        <path ref={waveRef} className={hidden || !waving ? "wave-line is-hidden" : "wave-line"} style={{ stroke: waveColor || "var(--accent)" }} />
+        <path ref={waveRef} className={view !== "ask" && (hidden || !waving) ? "wave-line is-hidden" : "wave-line"} style={{ stroke: view === "ask" ? ASK_COLOR : waveColor || "var(--accent)" }} />
       </svg>
 
-      {view === "closed" && !hidden && festive && (
+      {resting && !hidden && festive && (
         <div className={track?.playing ? "festive is-playing" : "festive"}>
-          <Holiday width={closedWidth} height={closedHeight + gap} settings={settings} capTop={gap || undefined} />
+          <Holiday width={size.width} height={size.height} radius={size.radius} gap={gap} settings={settings} lamps={lampsRef} />
         </div>
       )}
 
@@ -578,11 +638,13 @@ export function Island() {
         ref={bodyRef}
         data-popup-bounds
         className={`body island-faded is-${view}${hidden ? " is-hidden" : ""}`}
-        style={{ width: SIZES.closed.width, height: SIZES.closed.height, top: gap, "--fade": fade } as CSSProperties}
-        onClick={() => view === "closed" && byClick && setOpen(true)}
+        style={{ width: SIZES.closed.width, height: SIZES.closed.height, top: gap, "--fade": fade, "--cover": waveColor || "var(--accent)", ...away } as CSSProperties}
+        onClick={(e) => {
+          if (view === "player" && !(e.target as Element).closest("button")) setOpen(true);
+        }}
         onWheel={(e) => {
           // Колесо над свёрнутым островом меняет громкость.
-          if (view !== "closed") return;
+          if (!resting) return;
           const step = -Math.sign(e.deltaY) * 2;
           void call("volume").then(async (v) => {
             if (!v) return;
@@ -593,7 +655,7 @@ export function Island() {
           });
         }}
       >
-        <Pill active={view === "closed" && !hidden} settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature && !settings.hiddenBlocks.includes("weather") ? forecast : null}
+        <Pill player={player} maxWidth={player ? playerWidth - 40 : maxPill} active={resting && !hidden} onSize={measurePill} settings={settings} track={track} indicators={live.indicators} download={live.download} weather={settings.pillTemperature && !settings.hiddenBlocks.includes("weather") ? forecast : null}
           battery={battery}
           agent={live.agent}
           devices={live.devices}
@@ -605,7 +667,7 @@ export function Island() {
               look={look}
               mood={
                 (carrying ? "file"
-                  : alert || live.agent?.state === "waiting" ? "alert"
+                  : alert || ask || live.agent?.state === "waiting" ? "alert"
                   : thinking || live.agent?.state === "working" ? "thinking"
                   : done || live.agent?.state === "done" ? "done"
                   : track?.playing ? "music"
@@ -616,7 +678,23 @@ export function Island() {
           }
         />
 
-        {view === "level" && <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} onTrim={setTrimming} />}
+        {view === "ask" && (
+          <AskCard key={ask.id} ask={ask} more={live.asks.length - 1} onAnswer={live.answer} onHeight={setAskHeight} />
+        )}
+        {view === "player" && (
+          <MiniPlayer
+            track={track!}
+            refresh={refresh}
+            lines={lines}
+            lyricsOn={lyricsOn}
+            onLyrics={toggleLyrics}
+            onExpand={() => setOpen(true)}
+            settings={settings}
+            dots={<PrivacyDots settings={settings} indicators={live.indicators} />}
+            weather={settings.pillTemperature && !settings.hiddenBlocks.includes("weather") ? forecast : null}
+          />
+        )}
+        {(view === "level" || view === "copied") && <NoticeCard notice={live.notice!} dismiss={live.dismiss} onError={setError} onTranslate={translate} onTrim={setTrimming} />}
         {view === "chip" && (
           <div className="chip-card" role="status" aria-label={live.notice!.note}>{live.notice!.title}</div>
         )}
@@ -642,7 +720,7 @@ export function Island() {
         {view === "strip" && <RecordStrip recorders={recorders} />}
         {view === "command" && <CommandBar initial={spoken} close={closeCommand} openTab={openTab} onError={setError} />}
 
-        <div className="panel" inert={!isOpen}>
+        <div className="panel" style={{ height: openHeight }} inert={!isOpen}>
           <header className="bar">
             <nav className="tabs">
               {TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id)).map(({ id, label, icon: Icon }) => (
@@ -705,7 +783,7 @@ export function Island() {
               ) : tab === "clipboard" ? (
                 <Clipboard active={isOpen} onError={setError} />
               ) : tab === "shelf" ? (
-                <Shelf active={isOpen} onError={setError} />
+                <Shelf active={isOpen} settings={settings} save={save} onError={setError} />
               ) : tab === "chat" ? (
                 <Chat active={isOpen} onError={setError} />
               ) : tab === "note" ? (

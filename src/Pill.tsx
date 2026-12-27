@@ -1,8 +1,9 @@
-import { ReactNode, useEffect, useState } from "react";
-import { BatteryCharging, BatteryMedium, Bot, Download, Inbox, MicOff } from "lucide-react";
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowBigUpDash, BatteryCharging, BatteryMedium, Check, Download, Inbox, MicOff } from "lucide-react";
 import { Battery, Indicators, Load, Track, call } from "./bridge";
 import { bytes } from "./format";
-import { AgentEvent, DeviceBattery, Downloading } from "./live";
+import { AGENT_NAMES, AgentEvent } from "./agents";
+import { DeviceBattery, Downloading } from "./live";
 import { countdown, timeLeft } from "./schedule";
 import { useStore } from "./store";
 import { scheduleStore, shelfStore } from "./stores";
@@ -14,7 +15,6 @@ import { MusicPill } from "./MusicPill";
 import type { Settings } from "./settings";
 import { Forecast, temperature } from "./weather";
 import { WeatherIcon } from "./WeatherIcon";
-
 
 type Props = {
   active: boolean;
@@ -29,15 +29,58 @@ type Props = {
   obs: ObsState;
   /** `null` на компьютерах без аккумулятора. */
   battery: Battery | null;
+  /** Вместо пилюли стоит плеер: здесь остаётся только то, чего нет в нём самом. */
+  player: boolean;
+  /** Шире пилюля не бывает: дальше содержимое ужимается. */
+  maxWidth: number;
+  /** Сколько места нужно содержимому. */
+  onSize: (width: number, height: number) => void;
 };
 
+/** Сколько раз пилюля может ужаться. */
+const STEPS = 4;
+
+const STATES: Partial<Record<AgentEvent["state"], string>> = { working: "работает", waiting: "ждёт ответа", done: "закончил" };
+
+function DownloadLine({ download, alone }: { download: Downloading; alone?: boolean }) {
+  const { name, size, speed, percent } = download;
+  return (
+    <span className={alone ? "pill-download is-alone" : "pill-download"} title={name}>
+      <Download size={14} />
+      <span className="line">{name.replace(/\.(crdownload|part|partial|opdownload|download)$/i, "")}</span>
+      {/* Полный размер известен только у Steam: у браузера видно, сколько уже скачано. */}
+      {percent !== null ? <strong>{percent} %</strong> : alone && <strong>{bytes(size)}</strong>}
+      <span className="dim">{bytes(speed)}/с</span>
+      {alone && percent !== null && <i style={{ width: `${percent}%` }} />}
+    </span>
+  );
+}
+
+/** Камера и микрофон заняты. */
+export function PrivacyDots({ settings, indicators }: Pick<Props, "settings" | "indicators">) {
+  if (!settings.evPrivacy) return null;
+  return (
+    <>
+      {indicators?.camera && <span className="dot camera" title="Камера используется" />}
+      {indicators?.mic &&
+        (indicators.muted ? (
+          <button className="pill-mic" title="Включить микрофон" onClick={() => void call("toggle_mic")}>
+            <MicOff size={13} />
+          </button>
+        ) : (
+          <button className="dot mic" title="Микрофон используется. Нажмите, чтобы выключить" onClick={() => void call("toggle_mic")} />
+        ))}
+    </>
+  );
+}
+
 /** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
-export function Pill({ active, settings, track, indicators, download, weather, character, agent, devices, battery, obs }: Props) {
+export function Pill({ active, settings, track, player, indicators, download, weather, character, agent, devices, battery, obs, maxWidth, onSize }: Props) {
   const [now, setNow] = useState(() => new Date());
   const { timer } = useStore(scheduleStore);
   const files = useStore(shelfStore).length;
 
-  const showClock = settings.showClock && settings.pillMusic !== "mini";
+  const { showClock } = settings;
   const timerRunning = timer?.endsAt != null;
   useEffect(() => {
     if (!active || (!showClock && !timerRunning)) return;
@@ -54,7 +97,25 @@ export function Pill({ active, settings, track, indicators, download, weather, c
 
   const Icon = battery?.charging ? BatteryCharging : BatteryMedium;
 
-  const music = track && settings.pillMusic !== "normal" ? track : null;
+  // «Отдельно»: пока что-то качается, в пилюле только загрузка.
+  const alone = download !== null && settings.downloadStyle === "separate";
+
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = row.current!;
+    const watcher = new ResizeObserver(() => onSize(element.offsetWidth, element.offsetHeight));
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, [onSize, alone]);
+  // Не поместилось — содержимое ужимается шаг за шагом, см. `.pill[data-tight]`.
+  useLayoutEffect(() => {
+    const element = row.current!;
+    for (let step = 0; step <= STEPS; step++) {
+      element.dataset.tight = String(step);
+      if (element.scrollWidth <= element.clientWidth + 1) break;
+    }
+    onSize(element.offsetWidth, element.offsetHeight);
+  });
   const [load, setLoad] = useState<Load | null>(null);
   // Нагрузка измеряется, только если её просят показывать.
   usePoll(async () => setLoad(await call("load_meter")), 2000, active && settings.loadPill.length > 0);
@@ -63,17 +124,18 @@ export function Pill({ active, settings, track, indicators, download, weather, c
     : {};
   const low = settings.batteryMode === "off" ? [] : devices.filter((d) => settings.batteryMode === "always" || d.level <= settings.btThreshold);
 
+  if (alone) {
+    return (
+      <div className="pill" ref={row} style={{ maxWidth }}>
+        <DownloadLine download={download} alone />
+      </div>
+    );
+  }
+
   return (
-    <div className="pill">
-      {music && <MusicPill track={music} style={settings.pillMusic} lyrics={active && settings.lyrics} />}
-      {character}
-      {!music && <span className="side">{track?.art && <img src={track.art} alt="" />}</span>}
-      {agent && (
-        <span className={`pill-agent is-${agent.state}`} title={`Claude Code · ${agent.project}`}>
-          <Bot size={14} />
-          {agent.state === "working" ? "работает" : agent.state === "waiting" ? "ждёт" : "готово"}
-        </span>
-      )}
+    <div className={player ? "pill is-extras" : "pill"} ref={row} style={{ maxWidth }}>
+      {!player && track && <MusicPill track={track} style={settings.pillMusic} active={active} />}
+      {!player && character}
       {timer && (
         <span className="pill-timer">
           {timer.label && <span className="line">{timer.label}</span>}
@@ -98,21 +160,27 @@ export function Pill({ active, settings, track, indicators, download, weather, c
       })}
       {obs.recording && <span className="pill-chip is-live">REC</span>}
       {obs.streaming && <span className="pill-chip is-live">LIVE</span>}
-      {settings.layoutPill && indicators?.layout && <span className="pill-chip">{indicators.layout}</span>}
-      {settings.desktopPill && indicators?.desktop && <span className="pill-chip" title="Виртуальный стол">{indicators.desktop}</span>}
-      {settings.evVpn && indicators?.vpn && <span className="pill-chip" title={indicators.vpn}>VPN</span>}
-      {download && settings.downloadStyle === "icon" && <span className="pill-download" title={download.name}><Download size={14} /></span>}
-      {download && settings.downloadStyle === "pill" && (
-        <span className="pill-download" title={download.name}>
-          <Download size={14} />
-          <span className="line">{download.name.replace(/\.(crdownload|part|partial|opdownload|download)$/i, "")}</span>
-          <span className="dim">{bytes(download.speed)}/с</span>
+      {/* Наведение на кнопки не раскрывает остров: иначе по ним не попасть. */}
+      {settings.pillLayout && indicators?.layout && (
+        <button className="pill-key" data-hold title="Сменить раскладку" onClick={() => void call("next_layout").catch(() => {})}>
+          <span key={indicators.layout}>{indicators.layout}</span>
+        </button>
+      )}
+      {settings.evCaps && settings.pillCaps && indicators?.caps && (
+        <span className="pill-key is-caps" title="Caps Lock включён"><ArrowBigUpDash size={15} /></span>
+      )}
+      {settings.desktopPill && indicators?.desktop && <span className="pill-chip is-extra" title="Виртуальный стол">{indicators.desktop}</span>}
+      {settings.evVpn && indicators?.vpn && <span className="pill-chip is-extra" title={indicators.vpn}>VPN</span>}
+      {download && <DownloadLine download={download} />}
+      {!player && showClock && <span>{formatClock(now, settings.timeFormat, settings.seconds)}</span>}
+      {agent && (
+        <span className={`pill-agent is-${agent.state}`} title={`${AGENT_NAMES[agent.agent]} ${STATES[agent.state] ?? ""} · ${agent.project}`}>
+          {agent.state === "done" ? <Check size={11} strokeWidth={3.5} /> : agent.state === "waiting" ? "?" : null}
         </span>
       )}
-      {showClock && <span>{formatClock(now, settings.timeFormat, settings.seconds)}</span>}
-      {weather && (
+      {!player && weather && (
         <span className="pill-weather">
-          <WeatherIcon code={weather.now.code} day={weather.now.day} size={16} />
+          <WeatherIcon code={weather.now.code} day={weather.now.day} size={18} />
           {temperature(weather.now.temperature)}
         </span>
       )}
@@ -122,22 +190,12 @@ export function Pill({ active, settings, track, indicators, download, weather, c
           {battery.percent}%
         </span>
       )}
-      {settings.evPrivacy && indicators?.camera && <span className="dot camera" title="Камера используется" />}
-      {settings.evPrivacy && indicators?.mic &&
-        (indicators.muted ? (
-          <button className="pill-mic" title="Включить микрофон" onClick={() => void call("toggle_mic")}>
-            <MicOff size={13} />
-          </button>
-        ) : (
-          <button className="dot mic" title="Микрофон используется. Нажмите, чтобы выключить" onClick={() => void call("toggle_mic")} />
-        ))}
-      <span className="side end">
-        {track?.playing && (
-          <span className="bars" aria-label="Играет музыка">
-            <i /><i /><i /><i />
-          </span>
-        )}
-      </span>
+      {!player && <PrivacyDots settings={settings} indicators={indicators} />}
+      {!player && track?.playing && (
+        <span className="bars" aria-label="Играет музыка">
+          <i /><i /><i /><i />
+        </span>
+      )}
     </div>
   );
 }

@@ -5,13 +5,24 @@ import { useDragOut } from "../drag";
 import { useStore } from "../store";
 import { shelfStore } from "../stores";
 import { PhonePanel } from "../PhonePanel";
+import { linux } from "../platform";
+import type { Settings } from "../settings";
+import { PhoneLink } from "./PhoneLink";
 
 const clock = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
 const when = (time: number) =>
   new Date(time).toDateString() === new Date().toDateString() ? clock.format(time) : day.format(time);
 
-export function Shelf({ active, onError }: { active: boolean; onError: (message: string) => void }) {
+type Props = {
+  active: boolean;
+  settings: Settings;
+  save: (change: Partial<Settings>) => unknown;
+  onError: (message: string) => void;
+};
+
+/** Телефон: «Связь с Windows», передача по Wi-Fi и полка для файлов. */
+export function Shelf({ active, settings, save, onError }: Props) {
   const items = useStore(shelfStore);
   const [files, setFiles] = useState<Record<string, FileInfo>>({});
   const drag = useDragOut(onError);
@@ -27,7 +38,7 @@ export function Shelf({ active, onError }: { active: boolean; onError: (message:
   const existing = items.map((i) => i.path).filter((path) => files[path]?.exists);
 
   const list = !items.length ? (
-    <p className="empty drop">Перетащите сюда файлы: они подождут, пока понадобятся</p>
+    <p className="empty drop">Полка: перетащите сюда файлы, они подождут, пока понадобятся</p>
   ) : (
     <div className="column">
       <div className="shelf-bar">
@@ -69,9 +80,13 @@ export function Shelf({ active, onError }: { active: boolean; onError: (message:
   );
 
   return (
-    <div className="shelf-tab">
-      <PhonePanel onError={onError} />
-      {list}
+    <div className={linux ? "shelf-tab no-link" : "shelf-tab"}>
+      {/* «Связь с Windows» есть только в Windows. */}
+      {!linux && <PhoneLink active={active} settings={settings} save={save} onError={onError} />}
+      <div className="column">
+        <PhonePanel onError={onError} />
+        {list}
+      </div>
     </div>
   );
 }

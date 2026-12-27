@@ -82,7 +82,7 @@ fn playing(bus: &Connection, service: &str) -> bool {
     property::<String>(bus, service, PATH, PLAYER, "PlaybackStatus").is_some_and(|s| s == "Playing")
 }
 
-/// Выбранный плеер; иначе играющий; скрытые пропускаются.
+/// Играющий плеер, среди играющих — выбранный; на паузе — выбранный; скрытые пропускаются.
 fn chosen(app: &AppHandle, bus: &Connection) -> Option<String> {
     let (preferred, hidden) = preferences(app);
     let visible: Vec<String> = services(bus)
@@ -91,8 +91,9 @@ fn chosen(app: &AppHandle, bus: &Connection) -> Option<String> {
         .collect();
     visible
         .iter()
-        .find(|s| id_of(s) == preferred)
+        .find(|s| id_of(s) == preferred && playing(bus, s))
         .or_else(|| visible.iter().find(|s| playing(bus, s)))
+        .or_else(|| visible.iter().find(|s| id_of(s) == preferred))
         .or_else(|| visible.first())
         .cloned()
 }

@@ -21,7 +21,7 @@ use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 #[cfg(windows)]
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, ERole,
+    AudioSessionStateActive, eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, ERole,
     IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
     ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
@@ -346,6 +346,24 @@ pub fn microphone_muted(app: &AppHandle) -> bool {
                 .iter()
                 .all(|m| unsafe { m.GetMute() }.is_ok_and(|muted| muted.as_bool()))
     })
+}
+
+#[cfg(windows)]
+/// Слушает ли какая-нибудь программа микрофон прямо сейчас.
+pub fn microphone_in_use() -> bool {
+    let busy = |device: &IMMDevice| -> windows::core::Result<bool> {
+        unsafe {
+            let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
+            let list = manager.GetSessionEnumerator()?;
+            for i in 0..list.GetCount()? {
+                if list.GetSession(i)?.GetState()? == AudioSessionStateActive {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    };
+    active(eCapture).is_ok_and(|devices| devices.iter().any(|d| busy(d).unwrap_or(false)))
 }
 
 #[cfg(windows)]

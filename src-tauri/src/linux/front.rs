@@ -108,8 +108,8 @@ report();
 function island() {
     for (const w of workspace.windowList()) {
         const g = w.frameGeometry;
-        // Окно острова отличается от остальных наших пропорциями 760 × 460.
-        if (w.pid === OWN && !w.normalWindow && Math.abs(g.width * 460 - g.height * 760) < g.width * 8)
+        // Окно острова отличается от остальных наших пропорциями 1000 × 460.
+        if (w.pid === OWN && !w.normalWindow && Math.abs(g.width * 460 - g.height * 1000) < g.width * 8)
             return [g.x, g.y];
     }
     return null;

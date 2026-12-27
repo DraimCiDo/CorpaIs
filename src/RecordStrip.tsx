@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { LoaderCircle, Mic, Square, X } from "lucide-react";
+import { useSpeechDownload } from "./speech";
 import { countdown } from "./schedule";
 import { useRecorders } from "./useRecorders";
 
@@ -8,6 +9,7 @@ const elapsed = (since: number) => countdown(Math.floor((Date.now() - since) / 1
 /** Полоска острова, пока идёт диктовка или запись экрана. */
 export function RecordStrip({ recorders }: { recorders: ReturnType<typeof useRecorders> }) {
   const { voice, recording, toggleVoice, cancelVoice, toggleRecording } = recorders;
+  const percent = useSpeechDownload();
   const [, setNow] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 500);
@@ -18,7 +20,14 @@ export function RecordStrip({ recorders }: { recorders: ReturnType<typeof useRec
     return (
       <div className="strip">
         <Mic size={16} className="red" />
-        {voice.phase === "listening" ? (
+        {voice.phase === "loading" ? (
+          <>
+            <span className="line">Скачиваю модель для голоса, один раз</span>
+            <span className="spacer" />
+            <strong>{percent ?? 0} %</strong>
+            <button title="Отменить" onClick={cancelVoice}><X size={15} /></button>
+          </>
+        ) : voice.phase === "listening" ? (
           <>
             <span className="wave" aria-hidden>
               {voice.levels.map((level, i) => (

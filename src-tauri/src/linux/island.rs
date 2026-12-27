@@ -19,7 +19,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::island::{Cursor, HitArea, Shell, HEIGHT, WIDTH};
+use crate::island::{Cursor, HitArea, Shell, HEIGHT, SPAN, WIDTH};
 
 /// Куда встал остров, в логических пикселях всего рабочего стола.
 #[derive(Clone, Copy, Default, Debug)]
@@ -118,10 +118,12 @@ pub fn place(
         logical(chosen.size().height as i32),
     );
     let (width, height) = ((WIDTH * zoom).round() as i32, (HEIGHT * zoom).round() as i32);
+    // Прозрачные бока окна при сдвиге не считаются.
+    let (span, side) = ((SPAN * zoom).round() as i32, ((WIDTH - SPAN) / 2.0 * zoom).round() as i32);
     window.set_zoom(zoom)?;
 
     if layered() {
-        let left = shift(area.2 - width, offset);
+        let left = shift(area.2 - span, offset) - side;
         let target = window.clone();
         super::on_main(window.app_handle(), move || -> tauri::Result<()> {
             let gtk = target.gtk_window()?;
@@ -145,9 +147,9 @@ pub fn place(
         let top = if at_edge { chosen.position().y } else { work.position.y };
         window.set_size(LogicalSize::new(WIDTH * zoom, HEIGHT * zoom))?;
         let left = shift(
-            work.size.width as i32 - (WIDTH * zoom * scale).round() as i32,
+            work.size.width as i32 - (SPAN * zoom * scale).round() as i32,
             offset,
-        );
+        ) - ((WIDTH - SPAN) / 2.0 * zoom * scale).round() as i32;
         window.set_position(PhysicalPosition::new(work.position.x + left, top))?;
         if let Ok(mut spot) = SPOT.lock() {
             *spot = Spot { monitor: area, x: logical(work.position.x + left), y: logical(top), zoom };
@@ -279,56 +281,6 @@ pub fn set_above_fullscreen(window: &WebviewWindow, on: bool) {
     });
 }
 
-thread_local! {
-    /// Невидимое окно, которое только держит полосу вверху экрана.
-    static STRIP: std::cell::RefCell<Option<gtk::Window>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Полоса вверху экрана, под которую не заезжают развёрнутые окна.
-pub fn reserve(window: &WebviewWindow, height: Option<i32>) {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    // Приходит в физических пикселях, как на Windows.
-    let height = height.map(|h| (f64::from(h) / scale).round() as i32);
-    if !layered() {
-        reserve_x11(window, height);
-        return;
-    }
-    let target = window.clone();
-    let _ = super::on_main(window.app_handle(), move || {
-        let monitor = target.gtk_window().ok().and_then(|w| w.monitor());
-        STRIP.with(|strip| {
-            if let Some(old) = strip.borrow_mut().take() {
-                unsafe { old.destroy() };
-            }
-            let Some(height) = height else { return };
-            let window = gtk::Window::new(gtk::WindowType::Toplevel);
-            window.set_app_paintable(true);
-            if let Some(visual) = gtk::prelude::WidgetExt::screen(&window).and_then(|s| s.rgba_visual()) {
-                window.set_visual(Some(&visual));
-            }
-            window.connect_draw(|_, context| {
-                context.set_operator(gtk::cairo::Operator::Clear);
-                let _ = context.paint();
-                gtk::glib::Propagation::Stop
-            });
-            window.init_layer_shell();
-            window.set_namespace("corpais-reserve");
-            window.set_layer(Layer::Bottom);
-            if let Some(monitor) = &monitor {
-                window.set_monitor(monitor);
-            }
-            for edge in [Edge::Top, Edge::Left, Edge::Right] {
-                window.set_anchor(edge, true);
-            }
-            window.set_exclusive_zone(height);
-            window.set_size_request(1, height);
-            window.input_shape_combine_region(Some(&Region::create()));
-            window.show();
-            *strip.borrow_mut() = Some(window);
-        });
-    });
-}
-
 /// XID окна GTK, если оно рисуется через X11.
 pub fn xid(window: &WebviewWindow) -> Option<u32> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -337,37 +289,6 @@ pub fn xid(window: &WebviewWindow) -> Option<u32> {
         RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
         _ => None,
     }
-}
-
-/// То же самое для X11: окно объявляет, что ему нужна полоса сверху.
-fn reserve_x11(window: &WebviewWindow, height: Option<i32>) {
-    let Some(id) = xid(window) else { return };
-    let spot = spot();
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let physical = |v: i32| (f64::from(v) * scale).round() as u32;
-    let run = || -> Option<()> {
-        let (connection, _) = x11rb::connect(None).ok()?;
-        let atom = |name: &str| {
-            Some(connection.intern_atom(false, name.as_bytes()).ok()?.reply().ok()?.atom)
-        };
-        let strut = atom("_NET_WM_STRUT_PARTIAL")?;
-        match height {
-            Some(height) => {
-                let top = physical(spot.monitor.1 + height);
-                let start = physical(spot.monitor.0);
-                let end = physical(spot.monitor.0 + spot.monitor.2).saturating_sub(1);
-                let values = [0, 0, top, 0, 0, 0, 0, 0, start, end, 0, 0];
-                connection
-                    .change_property32(PropMode::REPLACE, id, strut, AtomEnum::CARDINAL, &values)
-                    .ok()?;
-            }
-            None => {
-                connection.delete_property(id, strut).ok()?;
-            }
-        }
-        connection.flush().ok()
-    };
-    let _ = run();
 }
 
 /// Клавиатура для слоя: забирается на время ввода и затем отпускается.

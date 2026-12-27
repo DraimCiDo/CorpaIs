@@ -24,12 +24,13 @@ mod media;
 mod ocr;
 mod periph;
 mod phone;
+mod phonelink;
 mod power;
 #[cfg_attr(target_os = "linux", path = "linux/record.rs")]
 mod record;
 mod replay;
 mod settings;
-mod sites;
+mod speech;
 mod sound;
 mod steam;
 #[cfg_attr(target_os = "linux", path = "linux/system.rs")]
@@ -70,7 +71,7 @@ fn action_of(args: &[String]) -> Option<&str> {
 }
 
 fn main() {
-    // Вызов из хука Claude Code: записать статус и выйти, не открывая окон.
+    // Вызов из хука ИИ-агента: передать событие или запрос острову и выйти, не открывая окон.
     if agents::handle_hook_call() {
         return;
     }
@@ -100,7 +101,7 @@ fn main() {
         .manage(island::Shell::default())
         .manage(island::HitArea::default())
         .manage(input::Typing::default())
-        .manage(sites::Wanted::default())
+        .manage(speech::Loading::default())
         .invoke_handler(tauri::generate_handler![
             island::set_hit_area,
             power::battery,
@@ -151,6 +152,7 @@ fn main() {
             system::sleep_computer,
             events::indicators,
             events::toggle_mic,
+            events::next_layout,
             capture::capture_start,
             capture::capture_edit,
             capture::capture_mode,
@@ -181,14 +183,18 @@ fn main() {
             settings::monitors,
             settings::settings_open,
             settings::quit,
-            sites::open_ai_site,
-            sites::site_show,
-            sites::site_hide,
-            sites::site_reload,
+            speech::speech_status,
+            speech::speech_download,
+            speech::speech_cancel,
+            speech::speech_remove,
             settings::snow_set,
             settings::system_24h,
-            agents::agent_connected,
+            agents::agent_asks,
+            agents::agent_reply,
+            agents::agent_status,
             agents::agent_connect,
+            phonelink::phone_link,
+            phonelink::phone_link_ask,
             phone::phone_start,
             phone::phone_stop,
             phone::phone_status,
@@ -220,6 +226,7 @@ fn main() {
             let saved = settings::load(&app.state::<data::DataDir>());
             app.manage(settings::Current(Mutex::new(saved.clone())));
             replay::watch(app.handle().clone());
+            phonelink::watch(app.handle().clone());
             #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
             #[cfg(target_os = "linux")]
@@ -272,16 +279,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("не удалось запустить CorpaIs")
         .run(|app, event| {
-            // Зарезервированная полоса не должна остаться после выхода.
+            #[cfg(target_os = "linux")]
             if let tauri::RunEvent::Exit = event {
-                if let Some(window) = app.get_webview_window("island") {
-                    island::reserve(&window, None);
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    app.state::<record::Recorder>().finish();
-                    linux::front::stop();
-                }
+                app.state::<record::Recorder>().finish();
+                linux::front::stop();
             }
+            #[cfg(windows)]
+            let _ = (app, event);
         });
 }

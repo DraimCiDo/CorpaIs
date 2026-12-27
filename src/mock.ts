@@ -2,7 +2,8 @@ import { fileName } from "./platform";
 // Примеры данных для просмотра интерфейса в браузере.
 const minutes = (n: number) => Date.now() - n * 60_000;
 
-const answers: Record<string, unknown> = {
+/** В консоли браузера ответы можно менять: `answers.media = null`. */
+export const answers: Record<string, unknown> = {
   battery: { percent: 82, charging: false },
   clips: [
     { id: 1, text: "https://tauri.app", preview: null, source: "chrome", created: minutes(1), pinned: true },
@@ -34,12 +35,28 @@ const answers: Record<string, unknown> = {
   open_programs: ["code.exe", "chrome.exe"],
   monitors: ["1 · 2560×1440"],
   phone_status: null,
+  phone_link: { installed: true, allowed: true, notices: [
+    { id: 1, title: "Мама", text: "Купи, пожалуйста, хлеба", time: minutes(3) },
+    { id: 2, title: "Банк", text: "Покупка 450 ₽", time: minutes(48) },
+  ] },
+  phone_link_ask: true,
+  agent_asks: [],
+  agent_status: [
+    { id: "claude", installed: true, state: "on", file: "~/.claude/settings.json" },
+    { id: "codex", installed: true, state: "old", file: "~/.codex/hooks.json" },
+    { id: "opencode", installed: false, state: "off", file: "~/.config/opencode/plugins/corpais.js" },
+  ],
   update_check: { current: "0.7.0", available: null },
   indicators: { mic: false, camera: false, muted: false, layout: "RU", caps: false, desktop: "", vpn: "" },
-  ai_config: { baseUrl: "https://api.groq.com/openai/v1", model: "demo", speechModel: "demo", proxy: "", speechLanguage: "", autoInsert: false, hasKey: true },
+  speech_status: { ready: true, local: true, downloaded: true, size: 190_085_487 },
+  voice_stop: "Это пример продиктованного текста",
+  ai_models: ["demo-large", "demo-small"],
 };
 
+const configs: Record<string, { hasKey: boolean }> = {};
+
 const stored: Record<string, string> = {
+  weather: JSON.stringify({ cities: [{ name: "Санкт-Петербург", region: "Россия", lat: 59.94, lon: 30.31 }], current: 0 }),
   shelf: JSON.stringify([
     { path: "C:\\Demo\\Отчёт Q3.pdf", added: minutes(12) },
     { path: "C:\\Demo\\заметки.txt", added: minutes(60 * 26) },
@@ -47,8 +64,13 @@ const stored: Record<string, string> = {
 };
 
 export function mock(command: string, payload?: unknown): Promise<unknown> {
-  const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[] };
+  const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[]; service?: string; config?: object; key?: string };
   switch (command) {
+    case "ai_config":
+      return Promise.resolve(configs[args.service!] ?? { baseUrl: "", model: "", speechModel: "", speechEngine: "", proxy: "", speechLanguage: "", autoInsert: false, hasKey: false });
+    case "ai_save":
+      configs[args.service!] = { ...args.config, hasKey: Boolean(args.key) || configs[args.service!]?.hasKey === true };
+      return Promise.resolve();
     case "load":
       return Promise.resolve(stored[args.name!] ?? null);
     case "save":

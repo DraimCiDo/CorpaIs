@@ -1,4 +1,4 @@
-//! Голос в текст: запись с микрофона и отправка выбранному сервису.
+//! Голос в текст: запись с микрофона и распознавание — на месте или выбранным сервисом.
 
 use std::io::Cursor;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use crate::ai;
 use crate::data::DataDir;
 use crate::input::{self, Typing};
+use crate::speech;
 use crate::sound::{remix, to_i16, Resampler};
 
 /// Частоты, которой хватает распознаванию речи.
@@ -168,16 +169,25 @@ pub async fn voice_stop(
     dir: State<'_, DataDir>,
     typing: State<'_, Typing>,
 ) -> Result<String, String> {
+    let auto_insert = ai::read_config(&dir, ai::ISLAND)?.auto_insert;
     let samples = finish(&voice)?;
     if samples.len() < RATE as usize / 2 {
         return Err("Слишком короткая запись".into());
     }
-    let text = ai::transcribe(&dir, wav(&samples)?).await?;
+    let config = ai::read_config(&dir, ai::ISLAND)?;
+    let text = if ai::speaks_locally(&dir) {
+        let folder = DataDir(dir.0.clone());
+        tauri::async_runtime::spawn_blocking(move || speech::transcribe(&folder, &samples, &config.speech_language))
+            .await
+            .map_err(|e| e.to_string())??
+    } else {
+        ai::transcribe(&dir, wav(&samples)?).await?
+    };
     if text.is_empty() {
         return Err("Речь не распознана".into());
     }
     crate::clipboard::with_clipboard(|c| c.set_text(text.clone()))?;
-    if ai::read_config(&dir).auto_insert {
+    if auto_insert {
         input::paste(&window, &typing)?;
     }
     Ok(text)

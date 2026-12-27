@@ -1,45 +1,87 @@
 // Гирлянда по краю свёрнутого острова, шапка снега и снег из-под него.
+import { CSSProperties, Ref, memo } from "react";
+import { garland } from "./garland";
 import type { Settings } from "./settings";
 
-const COLORS = ["#ff5a5a", "#ffd35a", "#5af28c", "#5ab8ff", "#d88cff"];
+const COLORS = ["#ff4d4d", "#ffc83d", "#3ddc84", "#4aa8ff", "#e06bff"];
 
-/** `capTop` — где лежит шапка снега (только у капсулы). */
-export function Holiday({ width, height, settings, capTop }: {
+/** Разброс без случайности: снежинка с тем же номером всегда падает одинаково. */
+const spread = (i: number, salt: number) => {
+  const v = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** Сугробы вдоль верхнего края капсулы. */
+function capPath(width: number): string {
+  const from = 12;
+  const to = width - 12;
+  let d = `M ${from - 4} 7`;
+  for (let x = from, i = 0; x < to; i++) {
+    const step = Math.min(14 + spread(i, 5) * 16, to - x);
+    d += ` Q ${(x + step / 2).toFixed(1)} ${(1.2 + spread(i, 6) * 2.6).toFixed(1)} ${(x + step).toFixed(1)} 5`;
+    x += step;
+  }
+  return `${d} Q ${to + 4} 5 ${to + 4} 7 Q ${width / 2} 8.4 ${from - 4} 7 Z`;
+}
+
+type Props = {
   width: number;
   height: number;
-  settings: Settings;
-  capTop?: number;
-}) {
-  const lamps = Math.floor(width / 24);
-  const flakes = Math.round(14 * (settings.snowDensity / 100));
+  radius?: number;
+  /** Отступ капсулы от края экрана; 0 — вырез. */
+  gap: number;
+  settings: Pick<Settings, "garland" | "snow" | "snowCap" | "snowDensity">;
+  /** Остров сдвигает висящие лампочки вслед за волной. */
+  lamps?: Ref<HTMLDivElement>;
+};
+
+export const Holiday = memo(function Holiday({ width, height, radius = 18, gap, settings, lamps }: Props) {
+  const flakes = Math.round((width / 9) * (settings.snowDensity / 100));
+  const points = settings.garland === "off" ? [] : garland(width, height, radius, gap);
+  const bottom = height + gap;
   return (
-    <div className={`holiday garland-${settings.garland}`} style={{ width, height: height + 46 }} aria-hidden>
-      {settings.garland !== "off" &&
-        Array.from({ length: lamps }, (_, i) => (
+    <div className={`holiday garland-${settings.garland}`} style={{ width }} aria-hidden>
+      {settings.snow && Array.from({ length: flakes }, (_, i) => {
+        const size = 1.6 + spread(i, 1) * 2;
+        const time = 3.2 + spread(i, 2) * 3.4;
+        return (
           <i
-            key={`lamp${i}`}
-            className="lamp"
+            key={i}
+            className="flake"
             style={{
-              left: `${((i + 0.5) / lamps) * 100}%`,
-              top: height - 2 + (i % 2) * 3,
+              left: `${spread(i, 3) * 100}%`,
+              top: bottom - 2,
+              width: size,
+              height: size,
+              animationDuration: `${time}s`,
+              animationDelay: `${-spread(i, 4) * time}s`,
+              "--drift": `${(spread(i, 7) - 0.5) * 34}px`,
+              "--fall": `${62 + spread(i, 8) * 44}px`,
+            } as CSSProperties}
+          />
+        );
+      })}
+      {settings.snowCap && gap > 0 && (
+        <svg className="snow-cap" style={{ top: gap - 6 }} width={width} height="9">
+          <path d={capPath(width)} />
+        </svg>
+      )}
+      <div ref={lamps}>
+        {points.map(({ x, y, angle, hanging }, i) => (
+          <i
+            key={i}
+            className="lamp"
+            data-x={hanging ? x : undefined}
+            style={{
+              left: x,
+              top: y,
+              rotate: `${angle}deg`,
               color: COLORS[i % COLORS.length],
-              animationDelay: settings.garland === "wave" ? `${i * -0.12}s` : `${(i % 5) * -0.4}s`,
+              animationDelay: settings.garland === "wave" ? `${i * -0.12}s` : `${(i % 5) * -0.55}s`,
             }}
           />
         ))}
-      {settings.snow &&
-        Array.from({ length: flakes }, (_, i) => (
-          <i
-            key={`flake${i}`}
-            className="flake"
-            style={{ left: `${(i * 37) % 100}%`, top: height, animationDelay: `${(i * -0.7) % 4}s` }}
-          />
-        ))}
-      {settings.snowCap && capTop !== undefined && (
-        <svg className="snow-cap" style={{ top: capTop - 5 }} width={width} height="12" viewBox="0 0 100 12" preserveAspectRatio="none">
-          <path d="M8 8 Q10 2 18 5 Q24 0 34 4 Q42 0 52 4 Q60 1 68 5 Q78 1 84 5 Q92 3 93 8 Q80 11 70 8 Q60 10 50 8 Q38 11 28 8 Q18 11 8 8 Z" fill="#fff" />
-        </svg>
-      )}
+      </div>
     </div>
   );
-}
+});

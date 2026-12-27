@@ -1,37 +1,26 @@
-import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
-import { Track, call } from "./bridge";
-import { useLyricLine } from "./lyrics";
+import { Music } from "lucide-react";
+import { Track } from "./bridge";
+import { usePosition } from "./lyrics";
 import type { Settings } from "./settings";
 
-export type MusicStyle = Settings["pillMusic"];
+export const Art = ({ track, className }: { track: Track; className?: string }) =>
+  track.art
+    ? <img className={className} src={track.art} alt="" draggable={false} />
+    : <span className={`${className ?? ""} no-art`}><Music size="55%" /></span>;
 
-/** Насколько шире становится пилюля при таком виде. */
-export const MUSIC_WIDTH: Record<MusicStyle, number> = { normal: 0, titled: 170, mini: 190, lyrics: 190 };
-
-const control = (action: "toggle" | "next" | "previous") => void call("media_control", { action });
-
-/** Вид пилюли, пока играет музыка: с названием, мини-плеер или строка песни. */
-export function MusicPill({ track, style, lyrics }: { track: Track; style: MusicStyle; lyrics: boolean }) {
-  const line = useLyricLine(track, lyrics && style !== "titled");
-  const progress = track.duration ? (track.position / track.duration) * 100 : 0;
+/** Музыка в пилюле: обложка и название. Вместо остальных видов стоит `MiniPlayer`, а здесь они видны на паузе. */
+export function MusicPill({ track, style, active }: { track: Track; style: Settings["pillMusic"]; active: boolean }) {
+  const titled = style !== "normal";
+  const position = usePosition(track, active && titled);
+  const progress = track.duration ? (position / track.duration) * 100 : 0;
 
   return (
-    <div className={`music-pill is-${style}`}>
-      {track.art ? <img src={track.art} alt="" /> : <span className="music-art" />}
-      <span className="music-text">
-        <span className="line">{style === "lyrics" && line ? line : track.title}</span>
-        {style === "mini" && <span className="line dim">{line || track.artist}</span>}
-        {style !== "lyrics" && (
+    <div className="music-pill">
+      <Art track={track} className="music-art" />
+      {titled && (
+        <span className="music-text">
+          <span className="line" title={track.title}>{track.title}</span>
           <span className="progress"><span style={{ width: `${progress}%` }} /></span>
-        )}
-      </span>
-      {style === "mini" && (
-        <span className="music-buttons" onClick={(e) => e.stopPropagation()}>
-          <button aria-label="Предыдущий" onClick={() => control("previous")}><SkipBack size={14} /></button>
-          <button aria-label={track.playing ? "Пауза" : "Играть"} onClick={() => control("toggle")}>
-            {track.playing ? <Pause size={15} /> : <Play size={15} />}
-          </button>
-          <button aria-label="Следующий" onClick={() => control("next")}><SkipForward size={14} /></button>
         </span>
       )}
     </div>

@@ -4,17 +4,22 @@ import { PROVIDERS } from "../providers";
 import { typingProps } from "../typing";
 import { linux } from "../platform";
 
+const SERVICE = "island";
+
+export const FREE_NOTE = "Отвечает бесплатный сервис Pollinations: сообщения уходят ему, поэтому не пишите сюда пароли и личное.";
+
 const EMPTY: AiConfig = {
-  baseUrl: PROVIDERS[0].baseUrl,
-  model: PROVIDERS[0].model,
-  speechModel: PROVIDERS[0].speechModel,
+  baseUrl: "",
+  model: "",
+  speechModel: "",
+  speechEngine: "",
   proxy: "",
   speechLanguage: "",
   autoInsert: false,
   hasKey: false,
 };
 
-/** Без `onDone` форма стоит в окне настроек: возвращаться некуда. */
+/** Чем отвечает «Остров»: бесплатным сервисом или своим. Без `onDone` форма стоит в окне настроек: возвращаться некуда. */
 export function AiSettings({ onDone, onError }: { onDone?: () => void; onError: (message: string) => void }) {
   const [config, setConfig] = useState<AiConfig>(EMPTY);
   const [key, setKey] = useState("");
@@ -22,23 +27,28 @@ export function AiSettings({ onDone, onError }: { onDone?: () => void; onError: 
   const [status, setStatus] = useState("");
 
   useEffect(() => {
-    void call("ai_config").then((saved) => setConfig(saved.baseUrl ? saved : { ...EMPTY, hasKey: saved.hasKey }));
+    void call("ai_config", { service: SERVICE }).then(setConfig);
   }, []);
 
   const change = (next: Partial<AiConfig>) => setConfig((c) => ({ ...c, ...next }));
+  const free = !config.baseUrl;
   const provider = PROVIDERS.find((p) => p.baseUrl === config.baseUrl);
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      setStatus("Проверяю…");
       const { hasKey, ...stored } = config;
-      await call("ai_save", { config: stored, key: key || null });
+      if (free) {
+        await call("ai_save", { service: SERVICE, config: { ...stored, model: "", speechModel: "" }, key: null });
+        return onDone ? onDone() : setStatus("Готово");
+      }
+      setStatus("Проверяю…");
+      await call("ai_save", { service: SERVICE, config: stored, key: key || null });
       setKey("");
-      const found = await call("ai_models");
+      const found = await call("ai_models", { service: SERVICE });
       setModels(found);
       const model = found.includes(stored.model) || !found.length ? stored.model : found[0];
-      if (model !== stored.model) await call("ai_save", { config: { ...stored, model }, key: null });
+      if (model !== stored.model) await call("ai_save", { service: SERVICE, config: { ...stored, model }, key: null });
       change({ model, hasKey: true });
       setStatus(found.includes(model) ? "Работает" : "Сохранено. Выберите модель из списка");
     } catch (error) {
@@ -50,6 +60,7 @@ export function AiSettings({ onDone, onError }: { onDone?: () => void; onError: 
   return (
     <form className="ai-settings" onSubmit={save}>
       <div className="providers">
+        <button type="button" aria-pressed={free} onClick={() => change({ baseUrl: "", model: "", speechModel: "", hasKey: false })}>Бесплатно, без ключа</button>
         {PROVIDERS.map((p) => (
           <button
             type="button"
@@ -62,13 +73,14 @@ export function AiSettings({ onDone, onError }: { onDone?: () => void; onError: 
         ))}
       </div>
       <p className="dim">
-        {provider?.note ?? "Любой OpenAI-совместимый адрес."}{" "}
+        {free ? FREE_NOTE : provider?.note ?? "Любой OpenAI-совместимый адрес."}{" "}
         {provider && (
           <button type="button" className="link" onClick={() => void call("open_target", { target: provider.keyPage, admin: false })}>
             Получить ключ
           </button>
         )}
       </p>
+      {!free && <>
       <label>
         Адрес API
         <input {...typingProps} value={config.baseUrl} onChange={(e) => change({ baseUrl: e.target.value })} />
@@ -97,14 +109,15 @@ export function AiSettings({ onDone, onError }: { onDone?: () => void; onError: 
         Прокси
         <input {...typingProps} value={config.proxy} placeholder="socks5://127.0.0.1:1080" onChange={(e) => change({ proxy: e.target.value })} />
       </label>
-      <p className="dim">{linux ? "Ключ хранится в связке ключей системы" : "Ключ шифруется средствами Windows"} и отправляется только на указанный адрес.</p>
+      </>}
+      {!free && <p className="dim">{linux ? "Ключ хранится в связке ключей системы" : "Ключ шифруется средствами Windows"} и отправляется только на указанный адрес.</p>}
       <footer>
-        <button className="primary" type="submit">Сохранить и проверить</button>
+        <button className="primary" type="submit">{free ? "Сохранить" : "Сохранить и проверить"}</button>
         {config.hasKey && (
           <button
             type="button"
             className="danger"
-            onClick={() => void call("ai_remove_key").then(() => change({ hasKey: false }))}
+            onClick={() => void call("ai_remove_key", { service: SERVICE }).then(() => change({ hasKey: false }))}
           >
             Удалить ключ
           </button>

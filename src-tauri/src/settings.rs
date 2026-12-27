@@ -89,7 +89,7 @@ pub struct Settings {
     pub volume_only_island: bool,
     pub ev_privacy: bool,
     pub ev_downloads: bool,
-    /// «pill» или «icon».
+    /// «together» — вместе с остальной пилюлей, «separate» — вместо неё.
     pub download_style: String,
     pub download_ignore: Vec<String>,
     pub download_folder: String,
@@ -103,7 +103,12 @@ pub struct Settings {
     pub obs_password: String,
     pub bt_threshold: u32,
     pub load_pill: Vec<String>,
-    pub layout_pill: bool,
+    /// Раскладка в пилюле: щелчок по ней переключает язык.
+    pub pill_layout: bool,
+    /// Жёлтый значок в пилюле, пока включён Caps Lock.
+    pub pill_caps: bool,
+    /// Карточка о том, что скопировано.
+    pub ev_copy: bool,
     pub desktop_pill: bool,
     pub ev_steam: bool,
     pub ev_replays: bool,
@@ -111,6 +116,10 @@ pub struct Settings {
     pub ev_vpn: bool,
     pub vpn_geo: bool,
     pub ev_agents: bool,
+    /// Запросы и вопросы ИИ-агентов показываются карточкой с кнопками.
+    pub agent_ask: bool,
+    /// Уведомления телефона, которые принимает «Связь с Windows».
+    pub phone_notices: bool,
     /// «asterisk», «exclamation», «hand» или «none».
     pub timer_sound: String,
     /// Выключенные блоки «Главной» и функции.
@@ -147,14 +156,12 @@ pub struct Settings {
     pub apps: Vec<String>,
     pub reveal_over_fullscreen: bool,
     pub yield_hotkeys: bool,
-    pub reserve_space: bool,
     pub under_taskbar: bool,
     pub gpu: bool,
     /// «normal», «titled», «mini» или «lyrics».
     pub pill_music: String,
     /// «mirror», «fill» или «compact».
     pub home_player: String,
-    pub lyrics: bool,
     pub hidden_players: Vec<String>,
     /// Выбранный плеер; пусто — тот, что считает текущим Windows.
     pub player: String,
@@ -167,6 +174,8 @@ pub struct Settings {
     pub rain_warning: bool,
     pub auto_update: bool,
     pub hidden_tabs: Vec<String>,
+    /// ИИ, которые видны на вкладке «Чат», по порядку.
+    pub chats: Vec<String>,
     pub hotkeys: BTreeMap<String, String>,
 }
 
@@ -203,19 +212,21 @@ impl Default for Settings {
             volume_only_island: true,
             ev_privacy: true,
             ev_downloads: true,
-            download_style: "pill".into(),
+            download_style: "together".into(),
             download_ignore: Vec::new(),
             download_folder: String::new(),
             ev_layout: true,
             ev_caps: true,
-            battery_mode: "always".into(),
+            battery_mode: "low".into(),
             hidden_devices: Vec::new(),
             obs: false,
             obs_port: 4455,
             obs_password: String::new(),
             bt_threshold: 20,
             load_pill: Vec::new(),
-            layout_pill: false,
+            pill_layout: true,
+            pill_caps: true,
+            ev_copy: true,
             desktop_pill: false,
             ev_steam: true,
             ev_replays: true,
@@ -223,6 +234,8 @@ impl Default for Settings {
             ev_vpn: true,
             vpn_geo: false,
             ev_agents: true,
+            agent_ask: true,
+            phone_notices: false,
             timer_sound: "asterisk".into(),
             hidden_blocks: Vec::new(),
             search_folders: Vec::new(),
@@ -251,12 +264,10 @@ impl Default for Settings {
             apps: Vec::new(),
             reveal_over_fullscreen: false,
             yield_hotkeys: false,
-            reserve_space: false,
             under_taskbar: true,
             gpu: true,
             pill_music: "normal".into(),
             home_player: "mirror".into(),
-            lyrics: false,
             hidden_players: Vec::new(),
             player: String::new(),
             volume_device: String::new(),
@@ -266,6 +277,7 @@ impl Default for Settings {
             rain_warning: true,
             auto_update: true,
             hidden_tabs: Vec::new(),
+            chats: ["island", "chatgpt", "deepseek"].map(String::from).to_vec(),
             hotkeys: HOTKEYS
                 .iter()
                 .map(|(action, keys)| (action.to_string(), keys.to_string()))
@@ -296,6 +308,11 @@ impl Settings {
         match self.holiday.as_str() {
             "on" => self.holiday = "always".into(),
             "winter" => self.holiday = "dates".into(),
+            _ => {}
+        }
+        match self.download_style.as_str() {
+            "pill" => self.download_style = "together".into(),
+            "icon" => self.download_style = "separate".into(),
             _ => {}
         }
         self.close_delay = self.close_delay.clamp(100, 1500);
@@ -384,21 +401,14 @@ fn register_hotkeys(
 
 fn place(window: &tauri::WebviewWindow, settings: &Settings) -> Result<(), String> {
     let zoom = f64::from(settings.scale) / 100.0;
-    // Сначала старая полоса убирается, иначе она сдвинет сам остров.
-    island::reserve(window, None);
     island::place(
         window,
         settings.monitor,
         settings.offset,
         zoom,
-        !settings.under_taskbar || settings.reserve_space,
+        !settings.under_taskbar,
     )
-    .map_err(|e| e.to_string())?;
-    if settings.reserve_space {
-        let height = (38.0 * zoom * window.scale_factor().map_err(|e| e.to_string())?).round();
-        island::reserve(window, Some(height as i32));
-    }
-    Ok(())
+    .map_err(|e| e.to_string())
 }
 
 fn current(app: &AppHandle) -> Option<Settings> {

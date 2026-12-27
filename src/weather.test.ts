@@ -2,7 +2,7 @@ import { describe as group, expect, it, vi } from "vitest";
 
 vi.mock("./bridge", () => ({ call: () => Promise.resolve(null), subscribe: () => () => {} }));
 
-const { describe, parseForecast, precipitationSoon, temperature, windName } = await import("./weather");
+const { describe, parseForecast, precipitationSoon, summary, temperature, windName } = await import("./weather");
 
 const raw = {
   current: {
@@ -28,6 +28,15 @@ group("погода", () => {
   });
   it("предупреждает о снеге заранее", () => {
     expect(precipitationSoon(parseForecast(raw))).toBe("Снег");
+  });
+  it("говорит, когда кончатся осадки и какой будет ночь", () => {
+    const hour = (h: number, precipitation: number, temperature: number, day: boolean) =>
+      ({ time: `2026-11-27T${String(h).padStart(2, "0")}:00`, code: precipitation ? 71 : 3, precipitation, temperature, day });
+    const now = { ...parseForecast(raw).now, temperature: -3, day: true };
+    const hours = [hour(14, 0.3, -3, true), hour(15, 0.2, -3, true), hour(16, 0, -4, false), hour(17, 0, -5, false)];
+    expect(summary({ now, hours, days: [] })).toBe("Снег закончится к 16:00, ночью до −5°");
+    expect(summary({ now, hours: hours.slice(2).reverse(), days: [] })).toBe("Сутки без осадков, ночью до −5°");
+    expect(summary({ now, hours: [hours[3], hours[0]], days: [] })).toMatch(/^Снег начнётся около 14:00/);
   });
   it("подписывает значения", () => {
     expect(temperature(-0.4)).toBe("0°");

@@ -145,6 +145,26 @@ pub fn layout() -> String {
     found.unwrap_or_default()
 }
 
+/// Следующая раскладка: где рабочая среда умеет переключать её по просьбе.
+pub fn next_layout() -> Result<(), String> {
+    let done = match desktop() {
+        Desktop::Kde => session_bus().ok().and_then(|bus| {
+            bus.call_method(
+                Some("org.kde.keyboard"),
+                "/Layouts",
+                Some("org.kde.KeyboardLayouts"),
+                "switchToNextLayout",
+                &(),
+            )
+            .ok()
+            .map(|_| ())
+        }),
+        Desktop::Hyprland => output("hyprctl", &["switchxkblayout", "main", "next"]).map(|_| ()),
+        _ => None,
+    };
+    done.ok_or_else(|| "Здесь раскладка с острова не переключается".into())
+}
+
 fn kde_desktop() -> Option<String> {
     let bus = session_bus().ok()?;
     let read = |name: &str| {

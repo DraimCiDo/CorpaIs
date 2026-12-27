@@ -1,5 +1,7 @@
 //! ИИ через любой OpenAI-совместимый API. Ключ не попадает в интерфейс:
 //! он шифруется Windows (DPAPI) и уходит только на тот сервер, для которого сохранён.
+//! У каждого ИИ на вкладке «Чат» свои адрес, модель и ключ. «Остров» работает и без
+//! настройки: тогда отвечает бесплатный сервис, которому ключ не нужен.
 
 use std::fs;
 use std::path::PathBuf;
@@ -23,12 +25,25 @@ use crate::data::DataDir;
 #[cfg(target_os = "linux")]
 use crate::linux::ai::{protect, unprotect};
 
+/// Свой чат острова. Его же сервис обслуживает действия с текстом и командную строку.
+pub const ISLAND: &str = "island";
+
+/// Только известные имена: из них складываются имена файлов.
+const SERVICES: [&str; 11] = [
+    ISLAND, "chatgpt", "deepseek", "gemini", "claude", "grok", "mistral", "qwen", "groq", "openrouter", "ollama",
+];
+
+const FREE_BASE: &str = "https://text.pollinations.ai/v1";
+const FREE_MODEL: &str = "openai";
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub base_url: String,
     pub model: String,
     pub speech_model: String,
+    /// «local», «service» или пусто — решить самим: см. [`speaks_locally`].
+    pub speech_engine: String,
     /// «socks5://…» или «http://…», только для запросов ИИ.
     pub proxy: String,
     /// «ru», «en» или пусто — пусть определит сам.
@@ -48,19 +63,38 @@ pub struct ConfigView {
 #[derive(Default)]
 pub struct Generation(AtomicU64);
 
-fn config_file(dir: &DataDir) -> PathBuf {
-    dir.0.join("ai.json")
+fn known(service: &str) -> Result<&str, String> {
+    SERVICES
+        .into_iter()
+        .find(|id| *id == service)
+        .ok_or_else(|| "Неизвестный ИИ".into())
 }
 
-fn key_file(dir: &DataDir) -> PathBuf {
-    dir.0.join("ai.key")
+/// Файл острова называется по-старому: ключ из прежних версий остаётся на месте.
+fn file(dir: &DataDir, service: &str, extension: &str) -> Result<PathBuf, String> {
+    Ok(dir.0.join(match known(service)? {
+        ISLAND => format!("ai.{extension}"),
+        id => format!("ai-{id}.{extension}"),
+    }))
 }
 
-pub fn read_config(dir: &DataDir) -> Config {
-    fs::read(config_file(dir))
+pub fn read_config(dir: &DataDir, service: &str) -> Result<Config, String> {
+    Ok(fs::read(file(dir, service, "json")?)
         .ok()
         .and_then(|data| serde_json::from_slice(&data).ok())
-        .unwrap_or_default()
+        .unwrap_or_default())
+}
+
+/// Речь распознаёт этот компьютер, пока человек не выбрал сервис. У тех, кто
+/// настроил сервис с распознаванием до появления выбора, он и остаётся.
+pub fn speaks_locally(dir: &DataDir) -> bool {
+    let config = read_config(dir, ISLAND).unwrap_or_default();
+    let service = !config.base_url.is_empty() && !config.speech_model.is_empty();
+    match config.speech_engine.as_str() {
+        "local" => true,
+        "service" => !service,
+        _ => !(service && file(dir, ISLAND, "key").is_ok_and(|key| key.exists())),
+    }
 }
 
 #[cfg(windows)]
@@ -79,7 +113,7 @@ unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
 }
 
 #[cfg(windows)]
-fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
+fn protect(_service: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = CRYPT_INTEGER_BLOB::default();
     unsafe {
         CryptProtectData(&blob(data), None, None, None, None, 0, &mut out)
@@ -98,8 +132,8 @@ fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
-fn read_key(dir: &DataDir) -> Option<String> {
-    let data = fs::read(key_file(dir)).ok()?;
+fn read_key(dir: &DataDir, service: &str) -> Option<String> {
+    let data = fs::read(file(dir, service, "key").ok()?).ok()?;
     String::from_utf8(unprotect(&data).ok()?).ok()
 }
 
@@ -124,48 +158,64 @@ fn same_server(a: &str, b: &str) -> bool {
     }
 }
 
+pub fn client(config: &Config) -> Result<Client, String> {
+    let mut builder = Client::builder().connect_timeout(Duration::from_secs(15));
+    if !config.proxy.trim().is_empty() {
+        let proxy = reqwest::Proxy::all(config.proxy.trim())
+            .map_err(|_| "Неверный адрес прокси".to_string())?;
+        builder = builder.proxy(proxy);
+    }
+    builder.build().map_err(|e| e.to_string())
+}
+
 struct Service {
     client: Client,
     base: String,
     key: Option<String>,
     config: Config,
+    /// Бесплатный сервис без ключа.
+    free: bool,
 }
 
 impl Service {
-    fn open(dir: &DataDir) -> Result<Self, String> {
-        let config = read_config(dir);
+    fn open(dir: &DataDir, service: &str) -> Result<Self, String> {
+        let mut config = read_config(dir, service)?;
+        let free = service == ISLAND && config.base_url.is_empty();
+        if free {
+            config.base_url = FREE_BASE.into();
+            config.model = FREE_MODEL.into();
+        }
         if config.base_url.is_empty() {
-            return Err("Сначала настройте ИИ на вкладке «Чат»".into());
+            return Err("Сначала подключите этот ИИ на вкладке «Чат»".into());
         }
         let url = base(&config.base_url)?;
-        let key = read_key(dir);
-        if key.is_none() && !is_local(&url) {
+        let key = if free { None } else { read_key(dir, service) };
+        if key.is_none() && !free && !is_local(&url) {
             return Err("Не задан ключ API".into());
         }
-        let mut builder = Client::builder().connect_timeout(Duration::from_secs(15));
-        if !config.proxy.trim().is_empty() {
-            let proxy = reqwest::Proxy::all(config.proxy.trim())
-                .map_err(|_| "Неверный адрес прокси".to_string())?;
-            builder = builder.proxy(proxy);
-        }
         Ok(Self {
-            client: builder.build().map_err(|e| e.to_string())?,
+            client: client(&config)?,
             base: config.base_url.trim().trim_end_matches('/').to_string(),
             key,
             config,
+            free,
         })
     }
 
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
         let request = self.client.request(method, format!("{}{path}", self.base));
         match &self.key {
+            // Список моделей Claude отдаёт только по своему заголовку.
+            Some(key) if path == "/models" && self.base.contains("//api.anthropic.com/") => {
+                request.header("x-api-key", key).header("anthropic-version", "2023-06-01")
+            }
             Some(key) => request.bearer_auth(key),
             None => request,
         }
     }
 }
 
-fn network(error: reqwest::Error) -> String {
+pub fn network(error: reqwest::Error) -> String {
     if error.is_timeout() {
         "Сервис не отвечает".into()
     } else if error.is_connect() {
@@ -175,7 +225,7 @@ fn network(error: reqwest::Error) -> String {
     }
 }
 
-async fn checked(response: reqwest::Response) -> Result<reqwest::Response, String> {
+pub async fn checked(response: reqwest::Response) -> Result<reqwest::Response, String> {
     let status = response.status();
     if status.is_success() {
         return Ok(response);
@@ -197,48 +247,54 @@ async fn json_body(response: reqwest::Response) -> Result<Value, String> {
     serde_json::from_slice(&bytes).map_err(|_| "Сервис ответил непонятно".to_string())
 }
 
-#[tauri::command]
-pub fn ai_config(dir: State<'_, DataDir>) -> ConfigView {
-    ConfigView {
-        config: read_config(&dir),
-        has_key: key_file(&dir).exists(),
-    }
+#[tauri::command(async)]
+pub fn ai_config(service: String, dir: State<'_, DataDir>) -> Result<ConfigView, String> {
+    Ok(ConfigView {
+        config: read_config(&dir, &service)?,
+        has_key: file(&dir, &service, "key")?.exists(),
+    })
 }
 
-/// `key: None` оставляет сохранённый ключ, пока сервер тот же.
-#[tauri::command(async)]
-pub fn ai_save(config: Config, key: Option<String>, dir: State<'_, DataDir>) -> Result<(), String> {
-    base(&config.base_url)?;
-    let before = read_config(&dir);
-    if !same_server(&before.base_url, &config.base_url) {
-        #[cfg(target_os = "linux")]
-        if key_file(&dir).exists() {
-            crate::linux::ai::forget();
-        }
-        let _ = fs::remove_file(key_file(&dir));
-    }
-    let data = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
-    fs::write(config_file(&dir), data).map_err(|e| e.to_string())?;
-    if let Some(key) = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
-        fs::write(key_file(&dir), protect(key.as_bytes())?).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command(async)]
-pub fn ai_remove_key(dir: State<'_, DataDir>) -> Result<(), String> {
+fn drop_key(dir: &DataDir, service: &str) -> Result<(), String> {
+    let path = file(dir, service, "key")?;
     #[cfg(target_os = "linux")]
-    crate::linux::ai::forget();
-    match fs::remove_file(key_file(&dir)) {
+    if path.exists() {
+        crate::linux::ai::forget(service);
+    }
+    match fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
     }
 }
 
+/// `key: None` оставляет сохранённый ключ, пока сервер тот же. Пустой адрес у
+/// острова возвращает бесплатный сервис.
+#[tauri::command(async)]
+pub fn ai_save(service: String, config: Config, key: Option<String>, dir: State<'_, DataDir>) -> Result<(), String> {
+    if !(service == ISLAND && config.base_url.is_empty()) {
+        base(&config.base_url)?;
+    }
+    let before = read_config(&dir, &service)?;
+    if !same_server(&before.base_url, &config.base_url) {
+        drop_key(&dir, &service)?;
+    }
+    let data = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
+    fs::write(file(&dir, &service, "json")?, data).map_err(|e| e.to_string())?;
+    if let Some(key) = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
+        fs::write(file(&dir, &service, "key")?, protect(&service, key.as_bytes())?).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn ai_remove_key(service: String, dir: State<'_, DataDir>) -> Result<(), String> {
+    drop_key(&dir, &service)
+}
+
 /// Список моделей заодно проверяет адрес и ключ.
 #[tauri::command]
-pub async fn ai_models(dir: State<'_, DataDir>) -> Result<Vec<String>, String> {
-    let service = Service::open(&dir)?;
+pub async fn ai_models(service: String, dir: State<'_, DataDir>) -> Result<Vec<String>, String> {
+    let service = Service::open(&dir, &service)?;
     let response = service
         .request(reqwest::Method::GET, "/models")
         .timeout(Duration::from_secs(30))
@@ -279,24 +335,45 @@ fn read_events(buffer: &mut Vec<u8>, chunk: &[u8]) -> Vec<String> {
 
 #[tauri::command]
 pub async fn ai_chat(
+    service: String,
     messages: Value,
     on_text: Channel<String>,
     dir: State<'_, DataDir>,
     generation: State<'_, Generation>,
 ) -> Result<(), String> {
-    let service = Service::open(&dir)?;
+    let service = Service::open(&dir, &service)?;
+    let messages = if service.free { without_images(messages) } else { Some(messages) };
+    let Some(messages) = messages else {
+        return Err("Бесплатный «Остров» картинок не видит. Подключите ему свой сервис или спросите другой ИИ".into());
+    };
     if service.config.model.is_empty() {
         return Err("Выберите модель в настройках ИИ".into());
     }
     let mine = generation.0.fetch_add(1, Ordering::SeqCst) + 1;
     let body = json!({ "model": service.config.model, "messages": messages, "stream": true });
-    let response = service
-        .request(reqwest::Method::POST, "/chat/completions")
-        .header("Content-Type", "application/json")
-        .body(serde_json::to_vec(&body).map_err(|e| e.to_string())?)
-        .send()
-        .await
-        .map_err(network)?;
+    let body = serde_json::to_vec(&body).map_err(|e| e.to_string())?;
+    let mut attempts = 0;
+    let response = loop {
+        let response = service
+            .request(reqwest::Method::POST, "/chat/completions")
+            .header("Content-Type", "application/json")
+            .body(body.clone())
+            .send()
+            .await
+            .map_err(network)?;
+        // Бесплатный сервис отвечает одной сети по одному разу: надо немного подождать.
+        if !service.free || response.status().as_u16() != 429 {
+            break response;
+        }
+        attempts += 1;
+        if attempts > 4 {
+            return Err("Бесплатный сервис сейчас занят. Повторите через минуту или подключите свой в настройках ИИ".into());
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        if generation.0.load(Ordering::SeqCst) != mine {
+            return Ok(());
+        }
+    };
     let mut stream = checked(response).await?.bytes_stream();
     let mut buffer = Vec::new();
     while let Some(chunk) = stream.next().await {
@@ -310,13 +387,29 @@ pub async fn ai_chat(
     Ok(())
 }
 
+/// Для модели, которая не видит картинок: из прежних сообщений они убираются, а
+/// если картинка в последнем вопросе, отвечать нечем — `None`.
+fn without_images(mut messages: Value) -> Option<Value> {
+    let list = messages.as_array_mut()?;
+    let last = list.len().checked_sub(1)?;
+    for (i, message) in list.iter_mut().enumerate() {
+        let Some(parts) = message["content"].as_array() else { continue };
+        if i == last {
+            return None;
+        }
+        let text: Vec<&str> = parts.iter().filter_map(|part| part["text"].as_str()).collect();
+        message["content"] = text.join("\n").into();
+    }
+    Some(messages)
+}
+
 #[tauri::command]
 pub fn ai_stop(generation: State<'_, Generation>) {
     generation.0.fetch_add(1, Ordering::SeqCst);
 }
 
 pub async fn transcribe(dir: &DataDir, wav: Vec<u8>) -> Result<String, String> {
-    let service = Service::open(dir)?;
+    let service = Service::open(dir, ISLAND)?;
     if service.config.speech_model.is_empty() {
         return Err("У этого сервиса не задана модель распознавания речи".into());
     }
@@ -355,6 +448,24 @@ mod tests {
     }
 
     #[test]
+    fn every_ai_keeps_its_own_files() {
+        let dir = DataDir("d".into());
+        assert_eq!(file(&dir, ISLAND, "key").unwrap(), PathBuf::from("d").join("ai.key"));
+        assert_eq!(file(&dir, "chatgpt", "key").unwrap(), PathBuf::from("d").join("ai-chatgpt.key"));
+        assert!(file(&dir, "../x", "key").is_err());
+    }
+
+    #[test]
+    fn old_pictures_do_not_stop_a_blind_model() {
+        let picture = json!({ "role": "user", "content": [{ "type": "text", "text": "что тут" }, { "type": "image_url" }] });
+        let plain = json!({ "role": "user", "content": "привет" });
+        assert!(without_images(json!([plain, picture])).is_none());
+        let kept = without_images(json!([picture, plain])).unwrap();
+        assert_eq!(kept[0]["content"], "что тут");
+        assert_eq!(kept[1]["content"], "привет");
+    }
+
+    #[test]
     fn plain_http_only_to_this_computer() {
         assert!(base("https://api.example.com/v1").is_ok());
         assert!(base("http://localhost:8080/v1").is_ok());
@@ -372,7 +483,7 @@ mod tests {
     // Linux-вариант с настоящей связкой ключей — в linux/ai.rs.
     #[cfg(windows)]
     fn secret_is_protected_and_returned() {
-        let sealed = protect(b"secret").unwrap();
+        let sealed = protect(ISLAND, b"secret").unwrap();
         assert_ne!(sealed, b"secret");
         assert_eq!(unprotect(&sealed).unwrap(), b"secret");
     }
