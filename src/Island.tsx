@@ -637,6 +637,8 @@ export function Island() {
           agent={live.agent}
           devices={live.devices}
           obs={obs}
+          replay={live.replay}
+          onError={setError}
           character={
             <Character
               kind={character}
@@ -749,6 +751,7 @@ export function Island() {
               {tab === "home" ? (
                 <Home
                   active={isOpen}
+                  replay={live.replay}
                   close={close}
                   onCommand={toggleCommand}
                   onRecord={() => {

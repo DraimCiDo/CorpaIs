@@ -4939,3 +4939,39 @@ button.pill-key:hover {
 .providers button {
   white-space: nowrap;
 }
+
+/* Запись ReplayLite */
+
+.replay-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px 7px 14px;
+}
+
+.replay-controls .body-text {
+  flex: 1;
+  margin-left: 6px;
+}
+
+.replay-controls button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+}
+
+.replay-controls button:hover:not(:disabled) {
+  background: var(--line);
+}
+
+.pill-key.is-replay {
+  color: #fff;
+  background: #c4302b;
+}
+
+button.pill-key.is-replay:hover {
+  background: #e0403a;
+}

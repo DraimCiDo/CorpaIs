@@ -1,7 +1,7 @@
 // Живые события: индикаторы пилюли, идущая загрузка и короткие карточки.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AGENT_NAMES, AgentEvent, Sessions, expire, foremost, nextExpiry, record } from "./agents";
-import { Ask, AskReply, Indicators, PhoneNotice, Volume, call, subscribe } from "./bridge";
+import { Ask, AskReply, Indicators, PhoneNotice, ReplayState, Volume, call, subscribe } from "./bridge";
 import { bytes, rgb } from "./format";
 import { addToShelf } from "./stores";
 import type { Settings } from "./settings";
@@ -64,6 +64,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
   const [download, setDownload] = useState<Downloading | null>(null);
   const [steam, setSteam] = useState<Downloading | null>(null);
   const [devices, setDevices] = useState<DeviceBattery[]>([]);
+  const [replay, setReplay] = useState<ReplayState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [sessions, setSessions] = useState<Sessions>({});
   const [asks, setAsks] = useState<Ask[]>([]);
@@ -174,7 +175,10 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     // Окно могло открыться, когда агент уже ждёт.
     void call("agent_asks").then((list) => setAsks(wants().evAgents && wants().agentAsk ? list : []));
 
+    void call("replay_state").then(setReplay);
+
     const stops = [
+      subscribe<ReplayState | null>("replay-state", setReplay),
       // Клавиша показывает полоску и тогда, когда громкость уже на краю.
       subscribe<Volume>("volume-key", (v) => {
         volumeSeen = `${v.level}:${v.muted}`;
@@ -264,5 +268,5 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
 
   const shownDevices = devices.filter((d) => !settings.hiddenDevices.includes(d.name));
 
-  return { indicators, download: download ?? steam, devices: shownDevices, agent: foremost(sessions), asks, answer, notice, show, dismiss: () => setNotice(null) };
+  return { indicators, replay, download: download ?? steam, devices: shownDevices, agent: foremost(sessions), asks, answer, notice, show, dismiss: () => setNotice(null) };
 }

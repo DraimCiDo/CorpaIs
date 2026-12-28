@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowBigUpDash, BatteryCharging, BatteryMedium, Check, Download, Inbox, MicOff } from "lucide-react";
-import { Battery, Indicators, Load, Track, call } from "./bridge";
+import { ArrowBigUpDash, BatteryCharging, BatteryMedium, Check, Clapperboard, Download, Inbox, MicOff } from "lucide-react";
+import { Battery, Indicators, Load, ReplayState, Track, call } from "./bridge";
 import { bytes } from "./format";
 import { AGENT_NAMES, AgentEvent } from "./agents";
 import { DeviceBattery, Downloading } from "./live";
@@ -27,6 +27,8 @@ type Props = {
   agent: AgentEvent | null;
   devices: DeviceBattery[];
   obs: ObsState;
+  replay: ReplayState | null;
+  onError: (message: string) => void;
   /** `null` на компьютерах без аккумулятора. */
   battery: Battery | null;
   /** Вместо пилюли стоит плеер: здесь остаётся только то, чего нет в нём самом. */
@@ -75,7 +77,7 @@ export function PrivacyDots({ settings, indicators }: Pick<Props, "settings" | "
 }
 
 /** Содержимое свёрнутого острова: музыка, события, часы, погода и заряд батареи. */
-export function Pill({ active, settings, track, player, indicators, download, weather, character, agent, devices, battery, obs, maxWidth, onSize }: Props) {
+export function Pill({ active, settings, track, player, indicators, download, weather, character, agent, devices, battery, obs, replay, onError, maxWidth, onSize }: Props) {
   const [now, setNow] = useState(() => new Date());
   const { timer } = useStore(scheduleStore);
   const files = useStore(shelfStore).length;
@@ -161,6 +163,12 @@ export function Pill({ active, settings, track, player, indicators, download, we
       {obs.recording && <span className="pill-chip is-live">REC</span>}
       {obs.streaming && <span className="pill-chip is-live">LIVE</span>}
       {/* Наведение на кнопки не раскрывает остров: иначе по ним не попасть. */}
+      {replay?.recording && (
+        <button className="pill-key is-replay" data-hold disabled={!replay.canSave} title="ReplayLite записывает. Нажмите, чтобы сохранить повтор" aria-label="Сохранить повтор"
+          onClick={() => void call("replay_control", { action: "save" }).catch((e) => onError(String(e)))}>
+          <Clapperboard size={14} />
+        </button>
+      )}
       {settings.pillLayout && indicators?.layout && (
         <button className="pill-key" data-hold title="Сменить раскладку" onClick={() => void call("next_layout").catch(() => {})}>
           <span key={indicators.layout}>{indicators.layout}</span>

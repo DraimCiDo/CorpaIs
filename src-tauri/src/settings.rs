@@ -113,6 +113,8 @@ pub struct Settings {
     pub ev_steam: bool,
     pub ev_replays: bool,
     pub replay_app: String,
+    /// Состояние записи ReplayLite и кнопки управления ею.
+    pub replay_control: bool,
     pub ev_vpn: bool,
     pub vpn_geo: bool,
     pub ev_agents: bool,
@@ -231,6 +233,7 @@ impl Default for Settings {
             ev_steam: true,
             ev_replays: true,
             replay_app: String::new(),
+            replay_control: true,
             ev_vpn: true,
             vpn_geo: false,
             ev_agents: true,

@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
-use std::thread;
+use std::sync::{Mutex, OnceLock};
+use std::thread::{self, Thread};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -20,6 +20,15 @@ const FRAMES: u32 = 10;
 const GIF_SECONDS: f64 = 15.0;
 
 static OWN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static WATCHER: OnceLock<Thread> = OnceLock::new();
+
+/// ReplayLite сообщил о новом клипе: папка проверяется сразу.
+#[cfg(windows)]
+pub fn look_now() {
+    if let Some(watcher) = WATCHER.get() {
+        watcher.unpark();
+    }
+}
 
 #[derive(Clone, Serialize)]
 struct Replay {
@@ -233,9 +242,10 @@ pub fn watch(app: AppHandle) {
         return;
     };
     thread::spawn(move || {
+        let _ = WATCHER.set(thread::current());
         let mut watched = Watched::default();
         loop {
-            thread::sleep(Duration::from_millis(1500));
+            thread::park_timeout(Duration::from_millis(1500));
             let (on, folder) = chosen(&app.state::<Current>());
             let Some(replay_app) = app_folder(&folder).filter(|_| on) else {
                 watched = Watched::default();

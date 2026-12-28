@@ -25,6 +25,7 @@ export const answers: Record<string, unknown> = {
     hotkeys: { toggle: "ctrl+alt+i", command: "alt+space" },
   },
   settings_save: [],
+  replay_state: null,
   system_24h: true,
   audio_devices: { outputs: [{ id: "1", name: "Динамики", default: true }], inputs: [{ id: "2", name: "Микрофон", default: true }] },
   app_volumes: [],

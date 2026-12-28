@@ -45,6 +45,7 @@ x11rb = { version = "0.13", features = ["xkb", "xtest", "xfixes"] }
 zbus = "5"
 
 [target.'cfg(windows)'.dependencies]
+tokio = { version = "1", features = ["io-util", "net", "sync"] }
 windows-capture = "2.0.1"
 windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
 winreg = "0.56"

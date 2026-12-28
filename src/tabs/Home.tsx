@@ -17,8 +17,9 @@ import {
   SquareDashedMousePointer,
   Video,
 } from "lucide-react";
-import { Clip, Player as PlayerInfo, Shortcut, call } from "../bridge";
+import { Clip, Player as PlayerInfo, ReplayState, Shortcut, call } from "../bridge";
 import { VolumeRow } from "../Mixer";
+import { ReplayControls } from "../ReplayControls";
 import { current, useSettings } from "../settings";
 import { stopTyping, typingProps } from "../typing";
 import { usePoll } from "../usePoll";
@@ -216,23 +217,25 @@ function Launcher({ active, onError }: { active: boolean; onError: (message: str
 
 type HomeProps = {
   active: boolean;
+  replay: ReplayState | null;
   close: () => void;
   onRecord: () => void;
   onCommand: () => void;
   onError: (message: string) => void;
 };
 
-export function Home({ active, close, onRecord, onCommand, onError }: HomeProps) {
+export function Home({ active, replay, close, onRecord, onCommand, onError }: HomeProps) {
   const { settings } = useSettings(false);
   const shown = (block: string) => !settings.hiddenBlocks.includes(block);
-  const left = shown("player") || shown("volume") || shown("recent");
+  const left = shown("player") || shown("volume") || shown("recent") || replay !== null;
 
   return (
     <div className={left ? "home" : "home no-left"}>
       {left && (
         <div className="home-left">
           {shown("player") && <Player active={active} />}
-          {shown("recent") && <Recent active={active} onError={onError} />}
+          {replay && <ReplayControls replay={replay} onError={onError} />}
+          {shown("recent") && !replay && <Recent active={active} onError={onError} />}
           {shown("volume") && <VolumeRow active={active} onError={onError} />}
         </div>
       )}

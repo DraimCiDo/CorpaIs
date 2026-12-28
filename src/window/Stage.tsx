@@ -116,7 +116,7 @@ export function Stage({ settings, mood, state, setState, track }: {
             <Pill
               active settings={settings} track={playing ? song : null} player={player} indicators={indicators}
               download={state === "download" && settings.evDownloads ? DOWNLOAD : null} weather={weather} agent={null}
-              devices={devices} battery={battery} obs={OFF} maxWidth={player ? wide - 40 : 960} onSize={measure}
+              devices={devices} battery={battery} obs={OFF} replay={null} onError={ignore} maxWidth={player ? wide - 40 : 960} onSize={measure}
               character={<Character kind={kind} size={characterSize(settings.characterLarge)} mood={playing && mood === "idle" ? "music" : mood} />}
             />
           )}
@@ -130,7 +130,7 @@ export function Stage({ settings, mood, state, setState, track }: {
                 </div>
               </header>
               <div className="content">
-                <Home active close={ignore} onRecord={ignore} onCommand={ignore} onError={ignore} />
+                <Home active replay={null} close={ignore} onRecord={ignore} onCommand={ignore} onError={ignore} />
               </div>
             </div>
           )}

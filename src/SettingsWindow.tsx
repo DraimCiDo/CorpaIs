@@ -592,7 +592,7 @@ function Devices({ hidden, change }: { hidden: string[]; change: (hidden: string
   );
 }
 
-type Flag = "evVolume" | "evSteam" | "evReplays" | "evLayout" | "evCaps" | "vpnGeo" | "volumeOnlyIsland" | "evCopy";
+type Flag = "evVolume" | "evSteam" | "evReplays" | "replayControl" | "evLayout" | "evCaps" | "vpnGeo" | "volumeOnlyIsland" | "evCopy";
 
 function Events({ settings, save }: PageProps) {
   const [folder, setFolder] = useState(settings.downloadFolder);
@@ -632,6 +632,7 @@ function Events({ settings, save }: PageProps) {
       {!linux && (
         <Card title="ReplayLite">
           {toggle("Повторы", "evReplays", "Карточка с новым клипом: обрезать, сделать GIF, перетащить в другое окно")}
+          {toggle("Управление записью", "replayControl", "Состояние записи в пилюле и кнопки на «Главной»: сохранить, метка, начать, остановить. Нужен ReplayLite 0.5.0 или новее")}
           <Row title="Папка программы" note="Пусто — установленная версия. Для portable укажите папку с ReplayLite.exe" wide>
             <input className="path" aria-label="Папка ReplayLite" defaultValue={settings.replayApp} onBlur={(e) => save({ replayApp: e.target.value.trim() })} />
           </Row>

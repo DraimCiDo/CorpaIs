@@ -29,6 +29,7 @@ mod power;
 #[cfg_attr(target_os = "linux", path = "linux/record.rs")]
 mod record;
 mod replay;
+mod replaylite;
 mod settings;
 mod speech;
 mod sound;
@@ -172,6 +173,8 @@ fn main() {
             record::record_stop,
             replay::replay_open,
             replay::replay_cut,
+            replaylite::replay_state,
+            replaylite::replay_control,
             ocr::ocr,
             island::front_window,
             island::set_window_visible,
@@ -226,6 +229,7 @@ fn main() {
             let saved = settings::load(&app.state::<data::DataDir>());
             app.manage(settings::Current(Mutex::new(saved.clone())));
             replay::watch(app.handle().clone());
+            replaylite::watch(app.handle().clone());
             phonelink::watch(app.handle().clone());
             #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;

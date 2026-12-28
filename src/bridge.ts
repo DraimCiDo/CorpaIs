@@ -36,6 +36,17 @@ export type Volume = { level: number; muted: boolean; device: string };
 export type Shortcut = { name: string; target: string; icon: string | null };
 export type FileInfo = { path: string; name: string; exists: boolean; size: number; icon: string | null };
 export type Reel = { duration: number; strip: string | null };
+/** Что сообщает ReplayLite; `null` — он не запущен. */
+export type ReplayState = {
+  recording: boolean;
+  waiting: boolean;
+  busy: boolean;
+  canSave: boolean;
+  game: string | null;
+  marks: number;
+  length: number;
+  status: string;
+};
 export type Found = { name: string; target: string };
 export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
 export type Device = { name: string; connected: boolean; battery: number | null };
@@ -134,6 +145,8 @@ type Commands = {
   record_stop: [undefined, string];
   replay_open: [{ path: string }, Reel];
   replay_cut: [{ path: string; from: number; to: number; gif: boolean }, string];
+  replay_state: [undefined, ReplayState | null];
+  replay_control: [{ action: "save" | "mark" | "start" | "stop" }, void];
   settings_get: [undefined, Settings];
   settings_save: [{ settings: Settings }, string[]];
   settings_open: [undefined, void];

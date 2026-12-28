@@ -55,6 +55,8 @@ export type Settings = {
   evSteam: boolean;
   evReplays: boolean;
   replayApp: string;
+  /** Состояние записи ReplayLite и кнопки управления ею. */
+  replayControl: boolean;
   evVpn: boolean;
   vpnGeo: boolean;
   evAgents: boolean;
@@ -163,6 +165,7 @@ export const DEFAULTS: Settings = {
   evSteam: true,
   evReplays: true,
   replayApp: "",
+  replayControl: true,
   evVpn: true,
   vpnGeo: false,
   evAgents: true,
