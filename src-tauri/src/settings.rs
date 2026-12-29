@@ -17,6 +17,7 @@ use crate::linux::{hotkeys, settings as os};
 
 use crate::data::DataDir;
 use crate::island;
+use crate::taskbar::{self, Dock};
 
 #[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -178,6 +179,18 @@ pub struct Settings {
     pub hidden_tabs: Vec<String>,
     /// ИИ, которые видны на вкладке «Чат», по порядку.
     pub chats: Vec<String>,
+    /// Отступ парящего острова от края экрана.
+    pub gap: u32,
+    /// «hover» — раскрывается под курсором, «click» — по щелчку.
+    pub open_on: String,
+    /// Всплывающие карточки; выключены — молчат все сразу.
+    pub popups: bool,
+    /// Подключение и отключение устройств Bluetooth.
+    pub ev_devices: bool,
+    /// Уведомления программ на вкладке и карточкой.
+    pub ev_notices: bool,
+    pub screen_time: bool,
+    pub dock: Dock,
     pub hotkeys: BTreeMap<String, String>,
 }
 
@@ -281,6 +294,13 @@ impl Default for Settings {
             auto_update: true,
             hidden_tabs: Vec::new(),
             chats: ["island", "chatgpt", "deepseek"].map(String::from).to_vec(),
+            gap: 6,
+            open_on: "hover".into(),
+            popups: true,
+            ev_devices: true,
+            ev_notices: false,
+            screen_time: true,
+            dock: Dock::default(),
             hotkeys: HOTKEYS
                 .iter()
                 .map(|(action, keys)| (action.to_string(), keys.to_string()))
@@ -293,6 +313,8 @@ impl Settings {
     /// Чинит значения из файла: чужие правки не должны ломать окно.
     fn sanitize(mut self) -> Self {
         self.scale = self.scale.clamp(80, 200);
+        self.gap = self.gap.min(40);
+        self.dock.sanitize();
         self.opacity_closed = self.opacity_closed.clamp(20, 100);
         self.opacity_open = self.opacity_open.clamp(20, 100);
         self.through_opacity = self.through_opacity.clamp(20, 100);
@@ -340,6 +362,9 @@ impl Settings {
         self
     }
 }
+
+/// По нему своя панель задач узнаёт единственное окно программы, которому нужна кнопка.
+pub const WINDOW_TITLE: &str = "CorpaIs — настройки";
 
 pub struct Current(pub Mutex<Settings>);
 
@@ -532,7 +557,7 @@ pub fn apply(app: &AppHandle, settings: &Settings) -> Result<Vec<String>, String
         .get_webview_window("island")
         .ok_or("окно острова не создано")?;
     place(&window, settings)?;
-    crate::volkeys::set_enabled(settings.ev_volume && settings.volume_only_island);
+    crate::volkeys::set_enabled(settings.popups && settings.ev_volume && settings.volume_only_island);
     window
         .set_content_protected(!settings.show_in_capture)
         .map_err(|e| e.to_string())?;
@@ -560,6 +585,7 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
     let data = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
     fs::write(app.state::<DataDir>().0.join("settings.json"), data).map_err(|e| e.to_string())?;
     app.emit("settings", &settings).map_err(|e| e.to_string())?;
+    taskbar::changed(&app);
     apply(&app, &settings)
 }
 
@@ -596,7 +622,7 @@ pub fn open_window(app: &AppHandle) -> Result<(), String> {
         return window.set_focus().map_err(|e| e.to_string());
     }
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
-        .title("CorpaIs — настройки")
+        .title(WINDOW_TITLE)
         .inner_size(1120.0, 780.0)
         .min_inner_size(720.0, 480.0)
         .center()

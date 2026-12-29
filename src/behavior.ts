@@ -58,3 +58,7 @@ export function hideReason(s: Settings, front: Front, music: boolean): HideReaso
 /** Можно ли вызвать спрятанный остров курсором у верхнего края. */
 export const canReveal = (reason: HideReason, s: Settings) =>
   reason !== null && (reason !== "fullscreen" || s.revealOverFullscreen);
+
+/** Ответ на действие самого человека: приходит и с выключенными карточками. */
+const ANSWERS = ["screenshot", "color", "qr", "ocr", "voice", "video", "mic"];
+export const isWanted = (kind: string, popups: boolean) => popups || ANSWERS.includes(kind);

@@ -1,6 +1,6 @@
 import { ReactNode, useContext, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
-import { Bot, ClipboardList, CloudSun, Eye, Keyboard, LayoutGrid, LucideIcon, Mic, Music, Power, RectangleHorizontal, RefreshCw, Search as SearchIcon, Shapes, Smile, Snowflake, Sparkles, X, Zap } from "lucide-react";
+import { Bot, ClipboardList, CloudSun, Eye, Keyboard, LayoutGrid, LucideIcon, Mic, Music, PanelBottom, Power, RectangleHorizontal, RefreshCw, Search as SearchIcon, Shapes, Smile, Snowflake, Sparkles, X, Zap } from "lucide-react";
 import { AGENT_NAMES } from "./agents";
 import { AgentId, AgentStatus, AiConfig, Devices, Player, SpeechStatus, Track, UpdateStatus, call } from "./bridge";
 import { CHARACTERS, Character, GROUPS, MOODS, Mood, hasBody } from "./Character";
@@ -18,6 +18,8 @@ import { placesStore } from "./weather";
 import Select from "./Select";
 import { linux } from "./platform";
 import { Card, Choice, Colors, Folder, Lines, Picks, Programs, Query, Row, Slider, Switch, Toggle, matches } from "./window/controls";
+import { onSettingsPage } from "./settingsPage";
+import { DockPage } from "./window/DockPage";
 import { PillPage } from "./window/PillPage";
 import { SAMPLE, Stage, StageState } from "./window/Stage";
 
@@ -100,6 +102,11 @@ function Look({ settings, save, peek }: PageProps) {
         <Row title="Положение вдоль верхнего края" note="0 — посередине, минус — левее, плюс — правее">
           <Slider label="Положение вдоль верхнего края" value={settings.offset} min={-50} max={50} unit="%" change={(offset) => save({ offset })} />
         </Row>
+        {settings.shape === "capsule" && (
+          <Row title="Отступ от края" note="Насколько низко парит капсула">
+            <Slider label="Отступ острова от края" value={settings.gap} min={0} max={30} unit="пкс" peek={(gap) => peek({ gap })} change={(gap) => save({ gap })} />
+          </Row>
+        )}
         <Switch title="Под панелью задач, если она сверху" note="Иначе поверх её кнопок" on={settings.underTaskbar} change={(underTaskbar) => save({ underTaskbar })} />
       </Card>
     </>
@@ -115,6 +122,9 @@ function Behavior({ settings, save }: PageProps) {
         <Switch title="Ускорение видеокартой" note="Выключите, если остров мигает или тормозит рядом с тяжёлыми программами. Действует после перезапуска" on={settings.gpu} change={(gpu) => save({ gpu })} />
       </Card>
       <Card title="Открытие">
+        <Row title="Раскрывать остров" note="Щелчком — не раскроется, если курсор просто прошёл мимо. Закрывается сам, когда курсор уйдёт">
+          <Choice value={settings.openOn} options={[["hover", "Наведением"], ["click", "Щелчком"]]} change={(openOn) => save({ openOn })} />
+        </Row>
         <Switch title="Сквозной режим" note="Свёрнутый остров пропускает клики и не раскрывается под курсором. Открывается клавишами" on={settings.through} change={(through) => save({ through })} />
         <Row title="Прозрачность в сквозном режиме">
           <Slider label="Прозрачность в сквозном режиме" value={100 - settings.throughOpacity} min={0} max={80} unit="%" change={(v) => save({ throughOpacity: 100 - v })} />
@@ -446,7 +456,8 @@ function WeatherPage({ settings, save, onError }: PageProps) {
 
 const TAB_NAMES = [
   ["clipboard", "Буфер"], ["shelf", "Телефон и полка"], ["text", "Текст"], ["chat", "Чат"],
-  ["note", "Заметка"], ["weather", "Погода"], ["controls", "Управление"],
+  ["note", "Заметка"], ["weather", "Погода"], ...(linux ? [] : [["notices", "Уведомления"]]), ["time", "Экранное время"],
+  ["tasks", "Диспетчер задач"], ["convert", "Преобразование файлов"], ["controls", "Управление"],
 ];
 
 const BLOCKS: [string, [string, string][]][] = [
@@ -592,7 +603,7 @@ function Devices({ hidden, change }: { hidden: string[]; change: (hidden: string
   );
 }
 
-type Flag = "evVolume" | "evSteam" | "evReplays" | "replayControl" | "evLayout" | "evCaps" | "vpnGeo" | "volumeOnlyIsland" | "evCopy";
+type Flag = "evVolume" | "evSteam" | "evReplays" | "replayControl" | "evLayout" | "evCaps" | "vpnGeo" | "volumeOnlyIsland" | "evCopy" | "evDevices" | "evNotices" | "screenTime";
 
 function Events({ settings, save }: PageProps) {
   const [folder, setFolder] = useState(settings.downloadFolder);
@@ -606,11 +617,14 @@ function Events({ settings, save }: PageProps) {
         <Row title="Сколько держится карточка" note="Напоминания и таймер ждут ответа всегда">
           <Choice value={settings.cardTime} options={[["short", "Короче"], ["normal", "Обычно"], ["long", "Дольше"]]} change={(cardTime) => save({ cardTime })} />
         </Row>
+        <Switch title="Всплывающие карточки" note="Выключено — остров молчит обо всём сразу. Напоминания, таймер, запросы ИИ-агентов и ошибки остаются" on={settings.popups} change={(popups) => save({ popups })} />
         {toggle("Громкость", "evVolume", "Полоска при изменении громкости")}
         {!linux && toggle("Только на острове", "volumeOnlyIsland", "Остров сам обрабатывает клавиши громкости, и полоска Windows не появляется")}
         {toggle("Скопированное", "evCopy", "Что попало в буфер обмена. Пароли из менеджеров паролей не показываются")}
         {toggle("Смена раскладки", "evLayout")}
         {toggle("Caps Lock", "evCaps", "Выключено — остров о нём не сообщает нигде")}
+        {toggle("Устройства", "evDevices", "Подключились наушники, мышь или геймпад")}
+        {!linux && toggle("Уведомления программ", "evNotices", "Мессенджеры, почта и остальные. Доступ к ним Windows спрашивает на вкладке «Уведомления»")}
         <Row title="Звук таймера и напоминаний">
           <span className="links">
             <Select label="Звук таймера" value={settings.timerSound} onChange={(sound) => save({ timerSound: sound as Settings["timerSound"] })}
@@ -654,6 +668,10 @@ function Events({ settings, save }: PageProps) {
         <Row title="Пароль сервера" note="Хранится в настройках на этом компьютере" wide>
           <input className="path" type="password" aria-label="Пароль OBS" autoComplete="off" defaultValue={settings.obsPassword} onBlur={(e) => save({ obsPassword: e.target.value })} />
         </Row>
+      </Card>
+
+      <Card title="Экранное время">
+        {toggle("Считать время в программах", "screenTime", "Записываются только имя программы и минуты, за 30 дней и только на этом компьютере")}
       </Card>
 
       <Card title="Сеть">
@@ -730,7 +748,7 @@ type Page = {
   body: (props: PageProps) => ReactNode;
   /** Каким показать остров на сцене. Нет — раздел обходится без неё. */
   stage?: StageState;
-  group: "Остров" | "События" | "Инструменты" | "Программа";
+  group: "Остров" | "Windows" | "События" | "Инструменты" | "Программа";
 };
 
 const PAGES: Page[] = [
@@ -739,6 +757,8 @@ const PAGES: Page[] = [
   { id: "characters", name: "Персонаж", icon: Smile, body: Characters, stage: "idle", group: "Остров" },
   { id: "holidays", name: "Праздники", icon: Snowflake, body: Holidays, stage: "idle", group: "Остров" },
   { id: "modules", name: "Вкладки и блоки", icon: LayoutGrid, body: Modules, stage: "open", group: "Остров" },
+  // Панель задач Linux принадлежит рабочей среде.
+  ...(linux ? [] : [{ id: "dock", name: "Панель задач", icon: PanelBottom, body: DockPage, group: "Windows" } satisfies Page]),
   { id: "music", name: "Музыка и звук", icon: Music, body: MusicPage, stage: "open", group: "События" },
   { id: "events", name: "Живые события", icon: Zap, body: Events, group: "События" },
   { id: "weather", name: "Погода", icon: CloudSun, body: WeatherPage, stage: "idle", group: "События" },
@@ -801,6 +821,7 @@ export function SettingsWindow() {
     setMood("idle");
     setStage(PAGES.find((p) => p.id === next)!.stage ?? "idle");
   };
+  useEffect(() => onSettingsPage((page) => PAGES.some((p) => p.id === page) && go(page)), []);
 
   const change: Save = (next) => {
     setDraft({});

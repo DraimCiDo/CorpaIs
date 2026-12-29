@@ -88,7 +88,7 @@ export function PhoneLink({ active, settings, save, onError }: Props) {
           <p className="dim">
             {refused
               ? "Windows не разрешила читать уведомления. Включите доступ в её настройках."
-              : "Сообщения и пропущенные звонки телефона появятся на острове. Windows спросит разрешение; уведомления других программ остров не показывает."}
+              : "Сообщения и пропущенные звонки телефона появятся на острове. Windows спросит разрешение; уведомления остальных программ — на отдельной вкладке."}
           </p>
           {refused ? (
             <button className="phone-main" onClick={() => void open("ms-settings:privacy-notifications").catch(fail)}>Настройки Windows</button>

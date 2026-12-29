@@ -1,12 +1,14 @@
 // Связь с Rust. В обычном браузере (npm run dev) вместо системы отвечают примеры из mock.ts,
 // чтобы интерфейс можно было смотреть без сборки приложения.
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { answers, mock } from "./mock";
 import type { Settings } from "./settings";
 import type { Front } from "./behavior";
+import type { Day } from "./screenTime";
 import type { ServiceId } from "./services";
+import type { DockState, Pin } from "./dock/groups";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -101,10 +103,53 @@ export type Ask = {
 };
 export type AskReply = { choice: "allow" | "deny" | "terminal" } | { choice: "answers"; answers: string[] };
 
-export type PhoneNotice = { id: number; title: string; text: string; time: number };
+export type PhoneNotice = { id: number; title: string; text: string; time: number; app: string; source: string };
 export type PhoneLink = { installed: boolean; allowed: boolean; notices: PhoneNotice[] };
 
+/** Значок программы рядом с часами. */
+export type TrayView = { key: string; id: string; tip: string; picture: string | null; promoted: boolean };
+/** Ряд своего Alt+Tab. `ratio` 0 — окно свёрнуто. */
+export type SwitcherView = { open: boolean; windows: { id: number; title: string; app: string; exe: string; ratio: number }[]; step: number };
+export type Recent = { name: string; path: string; time: number };
+export type Account = { name: string; picture: string | null; hibernate: boolean; folders: [name: string, target: string][] };
+
+export type AppNotices = { allowed: boolean; list: PhoneNotice[] };
+export type Member = { pid: number; name: string };
+/** Программа со всеми своими процессами. */
+export type Task = { name: string; path: string; cpu: number; memory: number; members: Member[]; vital: boolean };
+
 type Commands = {
+  notices: [undefined, AppNotices];
+  notices_remove: [{ ids: number[] }, void];
+  screen_time: [undefined, Day[]];
+  screen_time_clear: [undefined, void];
+  task_list: [undefined, Task[]];
+  task_end: [{ members: Member[] }, void];
+  convert: [{ path: string; to: string }, string];
+  convert_pick: [undefined, string[]];
+  convert_stop: [undefined, void];
+  dock_status: [undefined, { rival: string }];
+  dock_state: [undefined, DockState | null];
+  dock_region: [{ rects: Rect[] }, void];
+  dock_icon: [{ app: string; exe: string; window: number }, string | null];
+  dock_window: [{ id: number; action: "activate" | "minimize" | "close" }, void];
+  dock_tray: [undefined, TrayView[]];
+  dock_tray_click: [{ id: string; kind: "left" | "right" | "double" }, void];
+  dock_pin: [{ name: string; target: string }, Pin];
+  dock_windows_pins: [undefined, Pin[]];
+  dock_system: [{ what: "start" | "search" | "desktop" | "network" | "sound" | "clock" | "taskmgr" }, void];
+  dock_watch_outside: [{ on: boolean }, void];
+  start_toggle: [{ view: "start" | "search"; x: number; inset: number }, void];
+  start_view: [undefined, "start" | "search"];
+  start_hidden: [undefined, void];
+  recent_files: [undefined, Recent[]];
+  account: [undefined, Account];
+  wallpaper: [{ known: string }, { key: string; picture: string } | null];
+  apps_added: [undefined, Found[]];
+  switcher_view: [undefined, SwitcherView];
+  switcher_place: [{ places: { id: number; x: number; y: number; width: number; height: number; opacity: number }[] }, void];
+  switcher_mouse: [{ action: "pick" | "close" | "next" | "back" | "cancel"; id: number }, void];
+  all_apps: [undefined, Found[]];
   set_hit_area: [{ area: Rect }, void];
   set_typing: [{ on: boolean; giveBack: boolean }, void];
   load: [{ name: string }, string | null];
@@ -115,7 +160,7 @@ type Commands = {
   open_target: [{ target: string; admin: boolean }, void];
   reveal: [{ path: string }, void];
   run_console: [{ line: string }, void];
-  power_action: [{ action: "shutdown" | "restart" | "cancel" | "lock"; seconds: number }, void];
+  power_action: [{ action: "shutdown" | "restart" | "cancel" | "lock" | "hibernate" | "signout"; seconds: number }, void];
   beep: [{ sound: string }, void];
   switches: [undefined, Switches];
   set_radio: [{ kind: "wifi" | "bluetooth"; on: boolean }, void];
@@ -235,6 +280,12 @@ export function subscribe<T>(name: string, handler: (payload: T) => void): () =>
   const unlisten = listen<T>(name, (event) => handler(event.payload));
   return () => void unlisten.then((stop) => stop());
 }
+
+/** Событие остальным окнам программы. */
+export const announce = (name: string, payload?: unknown): void => {
+  if (inTauri) void emit(name, payload);
+  else local.dispatchEvent(new CustomEvent(name, { detail: payload }));
+};
 
 export function onCursor(handler: (cursor: Cursor) => void): () => void {
   if (inTauri) return subscribe("cursor", handler);

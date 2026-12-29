@@ -35,6 +35,8 @@ export type Result = {
   launches?: boolean;
   /** Срабатывает со второго нажатия Enter. */
   confirm?: boolean;
+  /** Программа или файл: по нему берётся значок. */
+  target?: string;
   /** Показывает QR-код вместо закрытия. */
   qr?: string;
 };
@@ -103,6 +105,9 @@ export function powerRequest(query: string): { action: "shutdown" | "restart"; s
   const delay = /^(час|минуту)$/i.test(text) ? { seconds: text.toLowerCase() === "час" ? 3600 : 60, label: "" } : parseDuration(text);
   return delay && !delay.label ? { action, seconds: delay.seconds } : null;
 }
+
+/** Все команды острова: для выбора в своём Поиске. */
+export const allCommands = (actions: Actions): Result[] => ownCommands(actions).map(([, result]) => result);
 
 /** То, что считается сразу, без обращения к системе. */
 export function instantResults(query: string, actions: Actions): Result[] {
@@ -175,7 +180,7 @@ export function instantResults(query: string, actions: Actions): Result[] {
   }
 
   const needle = text.toLowerCase();
-  results.push(...ownCommands(actions).filter(([keys]) => needle.length > 1 && keys.includes(needle)).map(([, r]) => r));
+  results.push(...ownCommands(actions).filter(([keys]) => needle.length > 1 && ` ${keys}`.includes(` ${needle}`)).map(([, r]) => r));
   return results;
 }
 
@@ -197,6 +202,7 @@ function currencyRates(): Promise<Record<string, number>> {
 
 const found = (kind: "app" | "file") => (item: Found): Result => ({
   id: item.target,
+  target: item.target,
   icon: kind === "app" ? AppWindow : File,
   title: item.name,
   hint: kind === "app" ? "Программа" : item.target,

@@ -63,9 +63,9 @@ pub fn file_info(paths: Vec<String>) -> Vec<FileInfo> {
 
 #[derive(Clone, Serialize)]
 pub struct Found {
-    name: String,
+    pub name: String,
     /// Что передать Windows для открытия.
-    target: String,
+    pub target: String,
 }
 
 #[derive(Default)]
@@ -222,6 +222,14 @@ pub fn find_apps(query: String, index: State<'_, Index>) -> Vec<Found> {
     cached(&index.apps, installed_apps, |items| matching(items, &query, 5))
 }
 
+/// Все программы для своего Пуска, по алфавиту.
+#[tauri::command(async)]
+pub fn all_apps(index: State<'_, Index>) -> Vec<Found> {
+    let mut apps = cached(&index.apps, installed_apps, <[Found]>::to_vec);
+    apps.sort_by_key(|a| a.name.to_lowercase());
+    apps
+}
+
 #[tauri::command(async)]
 pub fn find_files(
     query: String,
@@ -279,6 +287,8 @@ pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
         "shutdown" => ("shutdown", vec!["/s", "/t", &delay]),
         "restart" => ("shutdown", vec!["/r", "/t", &delay]),
         "cancel" => ("shutdown", vec!["/a"]),
+        "hibernate" => ("shutdown", vec!["/h"]),
+        "signout" => ("shutdown", vec!["/l"]),
         "lock" => ("rundll32", vec!["user32.dll,LockWorkStation"]),
         _ => return Err("Неизвестная команда".into()),
     };

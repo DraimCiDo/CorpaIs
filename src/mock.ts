@@ -25,6 +25,55 @@ export const answers: Record<string, unknown> = {
     hotkeys: { toggle: "ctrl+alt+i", command: "alt+space" },
   },
   settings_save: [],
+  notices: { allowed: true, list: [
+    { id: 1, app: "Telegram", source: "tg", title: "Мама", text: "Купи, пожалуйста, хлеба", time: minutes(3) },
+    { id: 2, app: "Telegram", source: "tg", title: "Рабочий чат", text: "Созвон переносим на 16:00, ссылка та же", time: minutes(12) },
+    { id: 3, app: "Почта", source: "mail", title: "Счёт за декабрь", text: "Новое письмо", time: minutes(75) },
+  ] },
+  notices_remove: null,
+  screen_time: Array.from({ length: 7 }, (_, i) => {
+    const day = new Date();
+    day.setDate(day.getDate() - i);
+    const part = [1, 0.8, 1.2, 0.5, 0.9, 0.3, 0.7][i];
+    return {
+      day: [day.getFullYear(), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0")].join("-"),
+      programs: [["Visual Studio Code", 9200], ["Браузер", 6100], ["Telegram", 2400], ["Проводник", 700], ["Музыка", 300]].map(([name, s]) => ({ name, path: `C:\\${name}.exe`, seconds: Math.round(Number(s) * part) })),
+    };
+  }),
+  task_list: [["Браузер", 12.4, 1900, 14], ["Visual Studio Code", 3.1, 1200, 9], ["Telegram", 0.4, 310, 1], ["Проводник", 0.2, 180, 1], ["dwm", 1.5, 140, 1]].map(([name, cpu, mb, n]) => ({
+    name, path: `C:\\${name}.exe`, cpu, memory: Number(mb) * 1_048_576, vital: name === "dwm",
+    members: Array.from({ length: Number(n) }, (_, i) => ({ pid: i + 100, name: `${name}.exe` })),
+  })),
+  convert_pick: ["C:\\Видео\\клип.mp4", "C:\\Видео\\урок.mkv"],
+  convert: "C:\\Видео\\клип.wav",
+  dock_status: { rival: "" },
+  dock_state: {
+    covered: [false], fullscreen: [false],
+    windows: [
+      { id: 1, title: "Документы — Проводник", app: "Microsoft.Windows.Explorer", exe: "C:\\Windows\\explorer.exe", name: "Проводник", screen: 0, active: false, flashing: false, minimized: false },
+      { id: 2, title: "main.rs — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: true, flashing: false, minimized: false },
+      { id: 3, title: "README.md — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: false, flashing: false, minimized: false },
+      { id: 4, title: "Мама: перезвони", app: "", exe: "C:\\Apps\\Telegram.exe", name: "Telegram", screen: 0, active: false, flashing: true, minimized: true },
+    ],
+  },
+  dock_tray: [
+    { key: "steam.exe|1", id: "1", tip: "Steam", picture: null, promoted: true },
+    { key: "telegram.exe|1", id: "2", tip: "Telegram", picture: null, promoted: true },
+    { key: "nv.exe|1", id: "3", tip: "Параметры NVIDIA", picture: null, promoted: false },
+  ],
+  dock_pin: { name: "Программа", target: "app", app: "", exe: "" },
+  dock_windows_pins: [],
+  start_view: "start",
+  recent_files: [
+    { name: "Отчёт за декабрь.docx", path: "C:\\Docs\\Отчёт за декабрь.docx", time: minutes(12) },
+    { name: "смета.xlsx", path: "C:\\Docs\\смета.xlsx", time: minutes(95) },
+    { name: "отпуск.jpg", path: "C:\\Docs\\отпуск.jpg", time: minutes(3000) },
+  ],
+  account: { name: "Пользователь", picture: null, hibernate: true, folders: [["Документы", "a"], ["Загрузки", "b"], ["Изображения", "c"], ["Музыка", "d"]] },
+  wallpaper: null,
+  switcher_view: { open: true, step: 1, windows: [["Документы", 1.4], ["main.rs — CorpaIs", 1.6], ["Мама: перезвони", 0], ["Музыка", 1.2]].map(([title, ratio], i) => ({ id: i + 1, title, app: "", exe: `C:\\Apps\\${i}.exe`, ratio })) },
+  apps_added: ["Карты", "Рисование", "Погода"].map((name) => ({ name, target: `shell:AppsFolder\\${name}` })),
+  all_apps: ["Блокнот", "Браузер", "Калькулятор", "Почта", "Steam", "Telegram"].map((name) => ({ name, target: `shell:AppsFolder\\${name}` })),
   replay_state: null,
   system_24h: true,
   audio_devices: { outputs: [{ id: "1", name: "Динамики", default: true }], inputs: [{ id: "2", name: "Микрофон", default: true }] },
@@ -37,7 +86,7 @@ export const answers: Record<string, unknown> = {
   monitors: ["1 · 2560×1440"],
   phone_status: null,
   phone_link: { installed: true, allowed: true, notices: [
-    { id: 1, title: "Мама", text: "Купи, пожалуйста, хлеба", time: minutes(3) },
+    { id: 1, app: "", source: "", title: "Мама", text: "Купи, пожалуйста, хлеба", time: minutes(3) },
     { id: 2, title: "Банк", text: "Покупка 450 ₽", time: minutes(48) },
   ] },
   phone_link_ask: true,

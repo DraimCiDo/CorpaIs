@@ -1,0 +1,619 @@
+/* Свои Пуск и Поиск: отдельные плитки, между которыми виден рабочий стол. */
+.start-window {
+  position: fixed;
+  inset: 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  opacity: 0;
+  transform: translateY(18px) scale(0.985);
+  transition: opacity 0.12s, transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.start-window.is-top {
+  flex-direction: column-reverse;
+}
+
+.start-window.is-top,
+.start-window.is-search {
+  transform: translateY(-18px) scale(0.985);
+}
+
+.start-window.is-search {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.start-window.is-shown {
+  opacity: 1;
+  transform: none;
+}
+
+.start-isle {
+  min-width: 0;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--solid) var(--glass), transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.start-window button {
+  color: var(--text);
+}
+
+.start-window h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.start-window ::-webkit-scrollbar {
+  display: none;
+}
+
+.start-window h3 {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+/* Тело Пуска. */
+.start-isles {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: 150px minmax(0, 1fr) / minmax(0, 1fr) 262px;
+  gap: 12px;
+}
+
+.start-isles.is-one {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+/* На низком экране картинка уступает место программам. */
+@media (max-height: 500px) {
+  .start-hero,
+  .start-now {
+    display: none !important;
+  }
+
+  .start-isles {
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+.start-hero,
+.start-now {
+  display: flex;
+  flex-direction: column;
+  background-position: center;
+  background-size: cover;
+}
+
+.start-hero {
+  justify-content: space-between;
+  padding: 18px 22px;
+  background-image: linear-gradient(120deg, #17324d, #2f6f7d 60%, #7fb7ad);
+  color: #fff;
+  text-shadow: 0 1px 6px #0008;
+}
+
+.start-hero b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.start-hero strong {
+  font-size: 52px;
+  font-weight: 250;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.start-hero span::first-letter {
+  text-transform: uppercase;
+}
+
+.start-now {
+  justify-content: flex-end;
+  padding: 14px 16px;
+  color: #fff;
+  background-color: #1b1b24;
+}
+
+.start-now.is-quiet {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background-color: color-mix(in srgb, var(--solid) var(--glass), transparent);
+  color: var(--dim);
+}
+
+.start-now > b {
+  font-size: 14px;
+}
+
+.start-now > .line {
+  text-shadow: 0 1px 4px #000a;
+}
+
+.start-now div {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.start-now button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ffffff2e;
+  color: #fff;
+}
+
+.start-now .is-main {
+  background: var(--tone);
+  color: #111;
+}
+
+.start-main,
+.start-aside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 12px;
+}
+
+.start-main > header,
+.start-aside > header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 4px 0 10px;
+}
+
+.is-one .start-main > header {
+  justify-content: flex-start;
+  gap: 12px;
+  padding-left: 0;
+}
+
+.start-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--card);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.start-window .start-clear {
+  padding: 4px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.start-scroll,
+.start-all,
+.start-found {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+/* Плитки программ. */
+.start-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.start-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 92px;
+  padding: 5px 4px;
+  font-size: 12px;
+}
+
+.start-tile {
+  --tone: var(--text);
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--tone) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 42%, transparent);
+  transition: transform 0.15s, background 0.15s;
+}
+
+.start-app:hover .start-tile {
+  transform: scale(1.06);
+  background: color-mix(in srgb, var(--tone) 38%, transparent);
+}
+
+.start-app:active .start-tile {
+  transform: scale(0.95);
+}
+
+.start-tile.is-small {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.start-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 12px;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.start-empty {
+  padding: 14px 10px;
+  color: var(--dim);
+}
+
+/* Недавние файлы и папки. */
+.start-recent button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 13px;
+  text-align: left;
+}
+
+.start-names {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.start-names b,
+.start-found b {
+  font-weight: 500;
+}
+
+.start-names small,
+.start-found small {
+  color: var(--dim);
+}
+
+.start-folders {
+  flex: none;
+  display: flex;
+  justify-content: space-around;
+  margin-top: 8px;
+  padding: 10px 6px;
+  border-radius: 18px;
+  background: var(--panel);
+}
+
+.start-window .start-folders button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: #fff;
+}
+
+.start-recent button:hover,
+.start-all button:hover,
+.start-menu button:hover,
+.start-card.is-account button:hover,
+.start-hint:hover,
+.start-clear:hover {
+  background: var(--card);
+}
+
+.start-round:hover,
+.start-chip:hover,
+.start-folders button:hover,
+.start-now button:hover,
+.start-card.is-power button:hover span {
+  filter: brightness(1.2);
+}
+
+/* Строка поиска и круглые кнопки. */
+.start-line {
+  flex: none;
+  display: flex;
+  gap: 12px;
+}
+
+.is-search .start-line {
+  gap: 8px;
+}
+
+.start-round {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+
+.start-round img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+.start-field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 18px;
+  border-radius: 24px;
+  color: var(--dim);
+}
+
+.start-window .start-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.is-search .start-field input {
+  font-size: 17px;
+}
+
+.start-window .start-kind {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #111;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Остров под строкой Поиска растёт вместе с находками. */
+.start-drop {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px;
+}
+
+.start-drop .start-recent {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.start-strip {
+  padding: 12px 10px 4px;
+}
+
+.start-strip h2 {
+  padding: 0 8px 6px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.start-strip div {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.start-found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start-found button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px 0 8px;
+  border-radius: 14px;
+  text-align: left;
+  font-size: 14px;
+}
+
+.start-found b {
+  flex: 1;
+  min-width: 40%;
+}
+
+.start-window .start-found .is-selected,
+.start-window .start-found .is-selected small {
+  background: var(--accent);
+  color: #111;
+}
+
+.start-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+}
+
+.start-qr {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+
+.start-qr img {
+  border-radius: 16px;
+}
+
+.start-all button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 12px;
+}
+
+.start-lazy {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.start-window .start-error {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 76px;
+  padding: 10px 16px;
+  background: var(--solid);
+  color: #ff8a8a;
+  transform: translateX(-50%);
+}
+
+/* Круглая кнопка вырастает в карточку из своего угла. */
+.start-dim {
+  position: absolute;
+  z-index: 1;
+  inset: 12px;
+  border-radius: 26px;
+  background: #0007;
+}
+
+.start-card {
+  position: absolute;
+  z-index: 2;
+  bottom: 12px;
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px #0006;
+  animation: start-grow 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.is-top .start-card {
+  top: 12px;
+  bottom: auto;
+}
+
+@keyframes start-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+.start-card.is-power {
+  right: 12px;
+  display: flex;
+  gap: 6px;
+  transform-origin: right bottom;
+}
+
+.start-card.is-power button {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 86px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.start-card.is-power span {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.start-card.is-account {
+  left: 12px;
+  width: 250px;
+  transform-origin: left bottom;
+}
+
+.is-top .start-card.is-power {
+  transform-origin: right top;
+}
+
+.is-top .start-card.is-account {
+  transform-origin: left top;
+}
+
+.start-card.is-account header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 12px;
+  font-size: 15px;
+}
+
+.start-card.is-account img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.start-menu {
+  position: absolute;
+  z-index: 3;
+  min-width: 210px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px #0006;
+}
+
+.start-card.is-account button,
+.start-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  text-align: left;
+}

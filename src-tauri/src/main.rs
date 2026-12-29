@@ -5,6 +5,7 @@ mod ai;
 mod audio;
 mod capture;
 mod clipboard;
+mod convert;
 mod data;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
@@ -26,16 +27,20 @@ mod periph;
 mod phone;
 mod phonelink;
 mod power;
+mod programs;
 #[cfg_attr(target_os = "linux", path = "linux/record.rs")]
 mod record;
 mod replay;
 mod replaylite;
+mod screentime;
 mod settings;
 mod speech;
 mod sound;
 mod steam;
 #[cfg_attr(target_os = "linux", path = "linux/system.rs")]
 mod system;
+#[cfg_attr(target_os = "linux", path = "linux/taskbar.rs")]
+mod taskbar;
 mod update;
 mod voice;
 mod volkeys;
@@ -74,6 +79,11 @@ fn action_of(args: &[String]) -> Option<&str> {
 fn main() {
     // Вызов из хука ИИ-агента: передать событие или запрос острову и выйти, не открывая окон.
     if agents::handle_hook_call() {
+        return;
+    }
+    // Вторая копия, которая вернёт панель задач Windows, если первая упадёт.
+    #[cfg(windows)]
+    if taskbar::shell::handle_watchdog_call() {
         return;
     }
     #[cfg(windows)]
@@ -204,6 +214,58 @@ fn main() {
             phone::phone_share,
             update::update_check,
             update::update_install,
+            #[cfg(windows)]
+            taskbar::dock_status,
+            #[cfg(windows)]
+            taskbar::dock_state,
+            #[cfg(windows)]
+            taskbar::dock_region,
+            #[cfg(windows)]
+            taskbar::dock_icon,
+            #[cfg(windows)]
+            taskbar::dock_window,
+            #[cfg(windows)]
+            taskbar::dock_tray,
+            #[cfg(windows)]
+            taskbar::dock_tray_click,
+            #[cfg(windows)]
+            taskbar::dock_pin,
+            #[cfg(windows)]
+            taskbar::dock_windows_pins,
+            #[cfg(windows)]
+            taskbar::dock_system,
+            #[cfg(windows)]
+            taskbar::dock_watch_outside,
+            #[cfg(windows)]
+            taskbar::start_toggle,
+            #[cfg(windows)]
+            taskbar::start_hidden,
+            #[cfg(windows)]
+            taskbar::start_view,
+            #[cfg(windows)]
+            taskbar::start::recent_files,
+            #[cfg(windows)]
+            taskbar::start::account,
+            #[cfg(windows)]
+            taskbar::start::wallpaper,
+            #[cfg(windows)]
+            taskbar::start::apps_added,
+            #[cfg(windows)]
+            taskbar::switcher::switcher_view,
+            #[cfg(windows)]
+            taskbar::switcher::switcher_place,
+            #[cfg(windows)]
+            taskbar::switcher::switcher_mouse,
+            files::all_apps,
+            phonelink::notices,
+            phonelink::notices_remove,
+            programs::task_list,
+            programs::task_end,
+            screentime::screen_time,
+            screentime::screen_time_clear,
+            convert::convert,
+            convert::convert_pick,
+            convert::convert_stop,
         ])
         .setup(|app| {
             // Переменная позволяет держать данные в другой папке (переносной запуск, проверки).
@@ -231,6 +293,8 @@ fn main() {
             replay::watch(app.handle().clone());
             replaylite::watch(app.handle().clone());
             phonelink::watch(app.handle().clone());
+            screentime::watch(app.handle().clone());
+            app.manage(programs::Tasks::default());
             #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
             #[cfg(target_os = "linux")]
@@ -278,17 +342,23 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
+            taskbar::start(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("не удалось запустить CorpaIs")
         .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                screentime::save(app);
+            }
             #[cfg(target_os = "linux")]
             if let tauri::RunEvent::Exit = event {
                 app.state::<record::Recorder>().finish();
                 linux::front::stop();
             }
             #[cfg(windows)]
-            let _ = (app, event);
+            if let tauri::RunEvent::Exit = event {
+                taskbar::stop(app);
+            }
         });
 }

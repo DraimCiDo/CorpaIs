@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { DockWindow, Pin, chooseIcon, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram } from "./groups";
+
+const pin = (name: string, app = "", exe = ""): Pin => ({ name, target: name, app, exe });
+const win = (id: number, change: Partial<DockWindow> = {}): DockWindow => ({ id, title: `Окно ${id}`, app: "", exe: "", name: "", screen: 0, active: false, flashing: false, minimized: false, ...change });
+
+describe("кнопки панели", () => {
+  it("окна встают к своим закреплениям, остальные — после них", () => {
+    const groups = groupWindows(
+      [pin("Проводник", "Microsoft.Windows.Explorer"), pin("Discord", "", "C:\\D\\Update.exe")],
+      [win(1, { exe: "C:\\N\\notepad.exe" }), win(2, { app: "Microsoft.Windows.Explorer" }), win(3, { exe: "C:\\D\\app-1.0.9\\Discord.exe" }), win(4, { exe: "c:\\n\\Notepad.exe" })],
+    );
+    expect(groups.map((g) => g.windows.map((w) => w.id))).toEqual([[2], [3], [1, 4]]);
+  });
+
+  it("сайт-программа не попадает к браузеру", () => {
+    const groups = groupWindows([pin("Chrome", "", "C:\\chrome.exe")], [win(1, { app: "Chrome._crx_abc", exe: "C:\\chrome.exe" })]);
+    expect(groups[0].windows).toEqual([]);
+    expect(groups).toHaveLength(2);
+  });
+
+  it("узнаёт программу по папке версии и помощнику", () => {
+    expect(sameProgram("C:\\S\\steam.exe", "C:\\S\\bin\\cef\\steamwebhelper.exe")).toBe(true);
+    expect(sameProgram("C:\\S\\steam.exe", "C:\\S\\game\\game.exe")).toBe(false);
+    expect(sameProgram("C:\\D\\app-1.0\\D.exe", "C:\\D\\app-2.0\\D.exe")).toBe(true);
+    expect(sameProgram("", "")).toBe(false);
+  });
+
+  it("щелчок открывает, сворачивает или предлагает выбор", () => {
+    expect(clickAction({ windows: [] })).toEqual({ do: "launch" });
+    expect(clickAction({ windows: [win(1, { active: true })] })).toEqual({ do: "minimize", id: 1 });
+    expect(clickAction({ windows: [win(1, { active: true, minimized: true })] })).toEqual({ do: "activate", id: 1 });
+    expect(clickAction({ windows: [win(1), win(2)] })).toEqual({ do: "choose" });
+    expect(numberAction({ windows: [win(1), win(2, { active: true })] })).toEqual({ do: "activate", id: 1 });
+  });
+
+  it("средняя кнопка не закрывает всё сразу", () => {
+    expect(middleAction({ windows: [win(1), win(2)] }, true)).toEqual({ do: "choose" });
+    expect(middleAction({ windows: [win(1), win(2, { active: true })] }, true)).toEqual({ do: "close", id: 2 });
+    expect(middleAction({ windows: [win(1)] }, false)).toEqual({ do: "launch" });
+  });
+
+  it("перестановка и имена", () => {
+    expect(move(["а", "б", "в"], 0, 2)).toEqual(["б", "в", "а"]);
+    expect(nameOf({ pin: null, app: "", exe: "C:\\x\\Code.exe", windows: [] }, new Map())).toBe("Code");
+    expect(nameOf({ pin: null, app: "Some.App", exe: "", windows: [] }, new Map([["some.app", "Калькулятор"]]))).toBe("Калькулятор");
+    expect(nameOf({ pin: null, app: "", exe: "C:\\S\\steamwebhelper.exe", windows: [win(1, { name: "Steam" })] }, new Map())).toBe("Steam");
+  });
+});
+
+describe("значки у часов", () => {
+  it("выбор человека важнее выбора Windows, а совпавший не хранится", () => {
+    const icon = { key: "a", promoted: false };
+    expect(isShown(icon, [], [])).toBe(false);
+    const on = chooseIcon(icon, true, [], []);
+    expect(on).toEqual({ trayShown: ["a"], trayHidden: [] });
+    expect(isShown(icon, on.trayShown, on.trayHidden)).toBe(true);
+    expect(chooseIcon(icon, false, ["a"], [])).toEqual({ trayShown: [], trayHidden: [] });
+    expect(chooseIcon({ key: "b", promoted: true }, false, [], [])).toEqual({ trayShown: [], trayHidden: ["b"] });
+  });
+});
+
+it("календарь начинается с понедельника", () => {
+  const cells = monthDays(2026, 11);
+  expect(cells[0]).toBeNull();
+  expect(cells[1]).toBe(1);
+  expect(cells.length % 7).toBe(0);
+});

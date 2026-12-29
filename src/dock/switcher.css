@@ -1,0 +1,83 @@
+/* Свой Alt+Tab. */
+.switcher {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000a;
+  animation: switcher-in 0.12s;
+}
+
+@keyframes switcher-in {
+  from {
+    background: #0000;
+  }
+}
+
+.switcher > p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.switcher-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--tone) 12%, #18181d);
+  box-shadow: inset 0 0 0 1px #ffffff2e;
+  color: #fff;
+  visibility: hidden;
+  transform-origin: 0 0;
+}
+
+.switcher-card.is-selected {
+  z-index: 1;
+  background: color-mix(in srgb, var(--tone) 24%, #18181d);
+  box-shadow: inset 0 0 0 3px var(--tone), 0 0 70px color-mix(in srgb, var(--tone) 45%, transparent);
+}
+
+.switcher-card header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 12px 0 16px;
+  font-size: 16px;
+}
+
+.switcher-card b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.switcher-card button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.switcher-card button:hover {
+  background: #fff3;
+}
+
+.switcher-away {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  margin: 0 12px 12px;
+  border-radius: 12px;
+  background: #0004;
+  color: #fff9;
+}
