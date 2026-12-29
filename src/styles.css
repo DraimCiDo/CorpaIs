@@ -171,6 +171,28 @@ button:disabled {
   font-weight: 600;
 }
 
+.is-crowded .tabs,
+.is-crowded .tools {
+  gap: 0;
+}
+
+/* Поля кнопки уже значка с отступом: вкладок много, а строка одна. */
+.is-crowded .tab,
+.is-crowded .tool {
+  min-width: 0;
+  width: 33px;
+  padding: 0;
+}
+
+.is-crowded .tab:has(.badge),
+.is-crowded .tab.is-active {
+  width: auto;
+}
+
+.is-crowded .tab.is-active {
+  padding: 0 11px;
+}
+
 .tool.is-on {
   color: var(--text);
   background: var(--card);

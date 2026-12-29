@@ -31,7 +31,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos,
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
+    GetWindowThreadProcessId, IsWindowVisible, IsZoomed, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
 };
 
 #[cfg(target_os = "linux")]
@@ -224,8 +224,9 @@ fn front(own: HWND, zoom: f64) -> Option<Front> {
             return Some(found);
         }
         let m = info.rcMonitor;
-        found.fullscreen =
-            area.left <= m.left && area.top <= m.top && area.right >= m.right && area.bottom >= m.bottom;
+        // Без панели задач развёрнутое окно тоже занимает весь монитор, но это не игра.
+        found.fullscreen = !crate::taskbar::windows::is_plain_maximized(window)
+            && area.left <= m.left && area.top <= m.top && area.right >= m.right && area.bottom >= m.bottom;
         // Свёрнутый остров: полоса около 150 точек в обе стороны от середины окна.
         let scale = f64::from(GetDpiForWindow(own)) / 96.0 * zoom;
         let middle = (island.left + island.right) / 2;
@@ -243,8 +244,20 @@ pub fn watch_front(window: WebviewWindow) {
         let mut monitors = window.available_monitors().map(|m| m.len()).unwrap_or(1);
         let mut yielded = false;
         let mut ticks = 0u32;
+        #[cfg(windows)]
+        let mut shape = (0, false);
         loop {
             thread::sleep(Duration::from_millis(400));
+            // О развороте окна на весь экран Windows отдельно не сообщает.
+            #[cfg(windows)]
+            {
+                let front = unsafe { GetForegroundWindow() };
+                let now = (front.0 as isize, unsafe { IsZoomed(front) }.as_bool());
+                if now != shape {
+                    shape = now;
+                    crate::taskbar::windows::nudge();
+                }
+            }
             if let Some(next) = current_front(&window) {
                 let give_way = next.fullscreen && crate::settings::yields_hotkeys(window.app_handle());
                 if give_way != yielded {

@@ -1,7 +1,8 @@
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CornerDownLeft, Search } from "lucide-react";
 import QRCode from "qrcode";
-import { Result, askResult, instantResults, searchResults, webResult } from "./commands";
+import type { Result } from "./commands";
+import { useSearch } from "./useSearch";
 import { startTyping, typingProps } from "./typing";
 
 type Props = {
@@ -16,7 +17,6 @@ type Props = {
 export function CommandBar({ initial = "", close, openTab, onError }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(initial);
-  const [found, setFound] = useState<{ query: string; first: Result[]; rest: Result[] }>({ query: "", first: [], rest: [] });
   const [selected, setSelected] = useState(0);
   const [armed, setArmed] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
@@ -27,27 +27,9 @@ export function CommandBar({ initial = "", close, openTab, onError }: Props) {
     setSelected(0);
     setArmed(null);
     setQr(null);
-    let stale = false;
-    const timer = setTimeout(() => {
-      searchResults(query)
-        .then((next) => !stale && setFound({ query, ...next }))
-        .catch((e) => !stale && onError(String(e)));
-    }, 120);
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
-  }, [query, onError]);
+  }, [query]);
 
-  const current = found.query === query ? found : { first: [], rest: [] };
-  const text = query.trim();
-  const results = [
-    ...current.first,
-    ...instantResults(query, { openTab }),
-    ...current.rest,
-  ].slice(0, 6);
-  // Вопрос ИИ и поиск есть всегда и не вытесняются находками.
-  if (text && !text.startsWith(">")) results.push(askResult(text, { openTab }), webResult(text));
+  const results = useSearch(query, openTab, onError);
 
   const run = async (result: Result, admin: boolean, folder: boolean) => {
     if (result.confirm && armed !== result.id) return setArmed(result.id);

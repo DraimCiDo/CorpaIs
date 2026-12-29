@@ -2,6 +2,46 @@
 import { useEffect, useState } from "react";
 import { isLight, setSystemClock } from "./behavior";
 import { call, subscribe } from "./bridge";
+import type { Pin } from "./dock/groups";
+
+export type DockSettings = {
+  enabled: boolean;
+  /** Парит над краем или прижата к нему. */
+  shape: "island" | "edge";
+  width: "fit" | "full";
+  edge: "bottom" | "top";
+  offset: number;
+  gap: number;
+  size: number;
+  icon: number;
+  opacity: number;
+  autoHide: "off" | "maximized" | "always";
+  screens: "primary" | "all";
+  ownWindows: boolean;
+  tray: "off" | "primary" | "all";
+  trayShown: string[];
+  trayHidden: string[];
+  start: boolean;
+  startLook: "windows" | "accent" | "island" | "dots" | "custom";
+  startImage: string;
+  startOpens: "own" | "windows";
+  search: boolean;
+  searchOpens: "own" | "windows";
+  winKey: boolean;
+  network: boolean;
+  sound: boolean;
+  battery: boolean;
+  layout: boolean;
+  clock: boolean;
+  showDesktop: boolean;
+  altTab: boolean;
+  zoom: boolean;
+  middleCloses: boolean;
+  pins: Pin[];
+  startPins: Pin[];
+  recent: boolean;
+  imported: boolean;
+};
 
 export type Settings = {
   autostart: boolean;
@@ -108,6 +148,15 @@ export type Settings = {
   volumeDevice: string;
   micDevice: string;
   edgeSpectrum: boolean;
+  /** Отступ парящего острова от края. */
+  gap: number;
+  openOn: "hover" | "click";
+  /** Всплывающие карточки: выключены — молчат все. */
+  popups: boolean;
+  evDevices: boolean;
+  evNotices: boolean;
+  screenTime: boolean;
+  dock: DockSettings;
   hotkeys: Record<string, string>;
 };
 
@@ -115,6 +164,44 @@ export type Settings = {
 let latest: Settings | null = null;
 const remember = (s: Settings) => (latest = s);
 export const current = (): Settings => latest ?? DEFAULTS;
+
+export const DOCK: DockSettings = {
+  enabled: false,
+  shape: "island",
+  width: "fit",
+  edge: "bottom",
+  offset: 0,
+  gap: 8,
+  size: 48,
+  icon: 100,
+  opacity: 88,
+  autoHide: "maximized",
+  screens: "primary",
+  ownWindows: false,
+  tray: "primary",
+  trayShown: [],
+  trayHidden: [],
+  start: true,
+  startLook: "windows",
+  startImage: "",
+  startOpens: "own",
+  search: true,
+  searchOpens: "own",
+  winKey: true,
+  network: true,
+  sound: true,
+  battery: true,
+  layout: true,
+  clock: true,
+  showDesktop: false,
+  altTab: false,
+  zoom: true,
+  middleCloses: true,
+  pins: [],
+  startPins: [],
+  recent: true,
+  imported: false,
+};
 
 export const DEFAULTS: Settings = {
   autostart: false,
@@ -214,6 +301,13 @@ export const DEFAULTS: Settings = {
   volumeDevice: "",
   micDevice: "",
   edgeSpectrum: false,
+  gap: 6,
+  openOn: "hover",
+  popups: true,
+  evDevices: true,
+  evNotices: false,
+  screenTime: true,
+  dock: DOCK,
   hotkeys: {},
 };
 

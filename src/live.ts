@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AGENT_NAMES, AgentEvent, Sessions, expire, foremost, nextExpiry, record } from "./agents";
 import { Ask, AskReply, Indicators, PhoneNotice, ReplayState, Volume, call, subscribe } from "./bridge";
+import { isWanted } from "./behavior";
 import { bytes, rgb } from "./format";
 import { addToShelf } from "./stores";
 import type { Settings } from "./settings";
@@ -94,7 +95,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     const check = () =>
       call("update_check").then(
         ({ available }) => {
-          if (!available || available.version === announced.current) return;
+          if (!available || available.version === announced.current || !latest.current.popups) return;
           announced.current = available.version;
           setNotice({
             id: Date.now(),
@@ -127,6 +128,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     // Снимок, цвет и текст с экрана тоже попадают в буфер: их карточка важнее «Скопировано».
     let important = 0;
     const show = (next: Omit<Notice, "id" | "time">, time = 6000) => {
+      if (!isWanted(next.kind, wants().popups)) return;
       if (!["copied", "volume", "lang"].includes(next.kind)) important = Date.now();
       setNotice({ ...next, id: Date.now(), time: time * SPEED[wants().cardTime] });
     };
@@ -135,7 +137,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       show({ kind: "volume", title: v.muted ? "Звук выключен" : `Громкость ${v.level}`, note: v.device, value: String(v.muted ? 0 : v.level) }, 1500);
     // Громкость могли изменить и не через остров: об этом тоже сообщается.
     const volumeWatch = setInterval(() => {
-      if (!wants().evVolume) return void (volumeSeen = null);
+      if (!wants().evVolume || !wants().popups) return void (volumeSeen = null);
       void call("volume").then((v) => {
         if (!v) return;
         const now = `${v.level}:${v.muted}`;
@@ -192,7 +194,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       }),
       subscribe<DeviceBattery[]>("device-batteries", setDevices),
       subscribe<DeviceBattery>("device-connected", (device) => {
-        if (wants().batteryMode !== "off" && !wants().hiddenDevices.includes(device.name)) show({ kind: "battery", title: device.name, note: `Подключено · ${device.level} %` }, 5000);
+        if (wants().evDevices && !wants().hiddenDevices.includes(device.name)) show({ kind: "battery", title: device.name, note: `Подключено · ${device.level} %` }, 5000);
       }),
       subscribe<{ name: string; size: number; path: string }>("downloaded", (file) => {
         if (wants().evDownloads) show({ kind: "downloaded", title: "Загружено", note: `${file.name} · ${bytes(file.size)}`, value: file.path });
@@ -243,6 +245,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
         }, 120);
       }),
       subscribe<PhoneNotice>("phone-notice", ({ title, text }) => show({ kind: "phone", title, note: text }, 7000)),
+      subscribe<PhoneNotice>("app-notice", ({ app, title, text }) => show({ kind: "phone", title: app && app !== title ? `${app}: ${title}` : title, note: text }, 6000)),
       subscribe<string>("phone-file", (path) => {
         addToShelf([path]);
         show({ kind: "phone", title: "Файл с телефона", note: fileName(path), value: path });
@@ -262,7 +265,9 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
   }, []);
 
   const show = useCallback(
-    (next: Omit<Notice, "id">) => setNotice({ ...next, id: Date.now() }),
+    (next: Omit<Notice, "id">) => {
+      if (isWanted(next.kind, latest.current.popups)) setNotice({ ...next, id: Date.now() });
+    },
     [],
   );
 

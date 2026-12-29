@@ -8,7 +8,7 @@ import { DeviceBattery, Downloading } from "../live";
 import { MiniPlayer, PLAYER, PLAYER_WIDE } from "../MiniPlayer";
 import { Pill } from "../Pill";
 import { Settings, holidayNow } from "../settings";
-import { CAPSULE_GAP, islandPath } from "../shape";
+import { islandPath } from "../shape";
 import { Home } from "../tabs/Home";
 import { TABS } from "../tabs/list";
 import { useForecast } from "../weather";
@@ -81,8 +81,9 @@ export function Stage({ settings, mood, state, setState, track }: {
     : player ? { width: wide, height: PLAYER.height + (pill.height && pill.height + 8), radius: PLAYER.radius }
     : { width: Math.max(150, pill.width), height: Math.max(large ? 52 : 38, pill.height), radius: 18 };
 
+  const tabs = TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id));
   const capsule = settings.shape === "capsule";
-  const top = capsule ? CAPSULE_GAP : 0;
+  const top = capsule ? settings.gap : 0;
   const liquid = !open && !player && (settings.character === "liquid" || (hasBody(settings.character) && settings.liquidUnder));
   const [phase, setPhase] = useState(0);
   useEffect(() => {
@@ -106,7 +107,7 @@ export function Stage({ settings, mood, state, setState, track }: {
         style={{ transform: `scale(${zoom})`, "--accent": settings.accent, ...(color ? { "--bg": color } : {}) } as React.CSSProperties}
       >
         <svg className="stage-shape" style={{ opacity: (open ? settings.opacityOpen : settings.opacityClosed) / 100 }} width={size.width + 40} height={size.height + 20 + top} aria-hidden>
-          <path d={islandPath({ center: size.width / 2 + 20, ...size, pullX: 0, pull: 0, capsule, wave: liquid ? phase : undefined })} />
+          <path d={islandPath({ center: size.width / 2 + 20, ...size, pullX: 0, pull: 0, gap: top, wave: liquid ? phase : undefined })} />
         </svg>
         <div className="stage-content" style={{ width: size.width, height: size.height, top }}>
           {player && (
@@ -122,9 +123,9 @@ export function Stage({ settings, mood, state, setState, track }: {
           )}
           {open && (
             <div className="panel stage-panel" style={{ height: size.height }}>
-              <header className="bar">
+              <header className={tabs.length > 8 ? "bar is-crowded" : "bar"}>
                 <div className="tabs">
-                  {TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id)).map(({ id, label, icon: Icon }) => (
+                  {tabs.map(({ id, label, icon: Icon }) => (
                     <span key={id} className={id === "home" ? "tab is-active" : "tab"}><Icon size={18} />{id === "home" && <span>{label}</span>}</span>
                   ))}
                 </div>

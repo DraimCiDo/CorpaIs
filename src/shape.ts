@@ -7,8 +7,8 @@ export type Shape = {
   width: number;
   height: number;
   radius: number;
-  /** «capsule»: не вырез от края, а отдельная пилюля под ним. */
-  capsule?: boolean;
+  /** Отступ от края: больше нуля — отдельная пилюля под ним, а не вырез. */
+  gap?: number;
   /** x курсора и сила притяжения края (в пикселях). */
   pullX: number;
   pull: number;
@@ -21,19 +21,16 @@ export type Shape = {
 const EAR = 14;
 const STEP = 6;
 
-/** Отступ капсулы от края экрана. */
-export const CAPSULE_GAP = 6;
-
-export function islandPath({ center, width, height, radius, pullX, pull, capsule, spikes, wave: phase }: Shape): string {
+export function islandPath({ center, width, height, radius, pullX, pull, gap = 0, spikes, wave: phase }: Shape): string {
   const left = center - width / 2;
   const right = center + width / 2;
   // Тот же отрезок, что и у цветной линии, чтобы она лежала точно по краю.
   const spikeFrom = left + radius;
   const spikeTo = right - radius;
   const depth = (x: number) => (spikes ? spikeDepth(x, spikeFrom, spikeTo, spikes) : 0);
-  if (capsule) {
+  if (gap > 0) {
     const r = Math.min(radius, height / 2, width / 2);
-    const top = CAPSULE_GAP;
+    const top = gap;
     const bottom = top + height;
     return (
       `M ${left + r} ${top} L ${right - r} ${top} Q ${right} ${top} ${right} ${top + r}` +

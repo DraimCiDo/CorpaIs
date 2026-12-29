@@ -28,7 +28,7 @@ import { NoticeCard } from "./NoticeCard";
 import { Controls } from "./tabs/Controls";
 import { Pill, PrivacyDots } from "./Pill";
 import { tick } from "./schedule";
-import { CAPSULE_GAP, islandPath } from "./shape";
+import { islandPath } from "./shape";
 import { spikeDepth } from "./wave";
 import { useStore } from "./store";
 import { addToShelf, scheduleStore, shelfStore } from "./stores";
@@ -41,6 +41,10 @@ import { fileName, linux } from "./platform";
 
 const Chat = lazy(() => import("./tabs/Chat").then((m) => ({ default: m.Chat })));
 const Note = lazy(() => import("./tabs/Note").then((m) => ({ default: m.Note })));
+const Notices = lazy(() => import("./tabs/Notices").then((m) => ({ default: m.Notices })));
+const ScreenTime = lazy(() => import("./tabs/ScreenTime").then((m) => ({ default: m.ScreenTime })));
+const Tasks = lazy(() => import("./tabs/Tasks").then((m) => ({ default: m.Tasks })));
+const Convert = lazy(() => import("./tabs/Convert").then((m) => ({ default: m.Convert })));
 const TextTools = lazy(() => import("./tabs/TextTools").then((m) => ({ default: m.TextTools })));
 
 /** Должно совпадать с шириной окна в tauri.conf.json. */
@@ -112,6 +116,8 @@ export function Island() {
   const [pinned, setPinned] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
   const [textVisited, setTextVisited] = useState(false);
+  const [convertVisited, setConvertVisited] = useState(false);
+  const [toConvert, setToConvert] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [spoken, setSpoken] = useState("");
   const [trimming, setTrimming] = useState("");
@@ -219,7 +225,7 @@ export function Island() {
     }, () => {});
     return () => { cancelled = true; };
   }, [waveArt]);
-  const gap = settings.shape === "capsule" ? CAPSULE_GAP : 0;
+  const gap = settings.shape === "capsule" ? settings.gap : 0;
   const festive = holidayNow(settings, new Date());
   useEffect(() => void call("snow_set", { on: festive && settings.screenSnow && !front.fullscreen }), [festive, settings.screenSnow, front.fullscreen]);
 
@@ -245,8 +251,8 @@ export function Island() {
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
   const ripple = (liquid && view === "closed" && !hidden && !gap) || view === "ask";
   const lampsRef = useRef<HTMLDivElement>(null);
-  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, capsule: gap > 0, liquid, ripple });
-  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, capsule: gap > 0, liquid, ripple };
+  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab });
+  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -272,6 +278,7 @@ export function Island() {
     stopTyping();
     setCommand(false);
     if (id === "text") setTextVisited(true);
+    if (id === "convert") setConvertVisited(true);
     setTab(id as TabId);
     setOpen(true);
   }, []);
@@ -304,14 +311,14 @@ export function Island() {
           ? { bands: bands.current, phase: phase.current, byFrequency: latestSettings.current.settings.edgeSpectrum }
           : undefined;
       pathRef.current?.setAttribute("d", islandPath({
-        center: CENTER, ...m, pullX: c.x, capsule: state.current.capsule, spikes,
+        center: CENTER, ...m, pullX: c.x, gap: state.current.gap, spikes,
         // Под музыку край занят шипами, собственная рябь стихает.
         wave: state.current.ripple && !spikes ? now / 700 : undefined,
       }));
       waveRef.current?.setAttribute("d", spikes
         ? wavePath({
             center: CENTER, width: m.width, radius: m.radius, ...spikes,
-            bottom: m.height + (state.current.capsule ? CAPSULE_GAP : 0),
+            bottom: m.height + state.current.gap,
           })
         : "");
       // Лампочки висят на крае и качаются вместе с ним.
@@ -497,7 +504,8 @@ export function Island() {
         }
         // Кнопки в пилюле нажимаются, не раскрывая остров.
         const holding = view === "closed" && inside && document.elementFromPoint(c.x, c.y)?.closest("[data-hold]");
-        if (view === "closed") plan(inside && !passing && !holding ? true : null);
+        const byHover = latestSettings.current.settings.openOn === "hover";
+        if (view === "closed") plan(byHover && inside && !passing && !holding ? true : null);
         // Плеер под курсором не раскрывается: в нём нажимают кнопки.
         // Пока человек печатает, уход курсора остров не закрывает.
         else if (view === "open") plan(!inside && !pinned && !isTyping() ? false : null);
@@ -552,15 +560,22 @@ export function Island() {
         const { settings, save } = latestSettings.current;
         void save({ autoHide: !settings.autoHide });
       }),
+      // Из своего Поиска в «Пуске».
+      subscribe<string>("open-tab", (id) => {
+        plan(null);
+        openTab(id);
+      }),
       subscribe("record", () => void recorders.toggleRecording()),
       onFileDrag((event) => {
         if (isDraggingOut()) return;
         plan(null);
         setCarrying(event.type !== "drop");
         setCommand(false);
-        setTab("shelf");
+        // Открытое «Преобразование» забирает файлы себе, иначе они ложатся на полку.
+        const converting = state.current.view === "open" && state.current.tab === "convert";
+        if (!converting) setTab("shelf");
         setOpen(true);
-        if (event.type === "drop") addToShelf(event.paths);
+        if (event.type === "drop") converting ? setToConvert(event.paths) : addToShelf(event.paths);
       }),
     ];
 
@@ -580,6 +595,7 @@ export function Island() {
   const away = { "--away": `${-size.height - 24}px` } as CSSProperties;
 
   const isOpen = view === "open";
+  const tabs = TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id));
   const fade =
     (resting ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
       : view === "open" || view === "command" ? settings.opacityOpen
@@ -599,7 +615,7 @@ export function Island() {
             <stop offset="1" stopColor={`color-mix(in srgb, var(--bg), ${waveColor || "var(--accent)"} 24%)`} />
           </linearGradient>
         </defs>
-        <path ref={pathRef} style={view === "player" ? { fill: "url(#player-tint)" } : undefined} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, capsule: gap > 0 })} />
+        <path ref={pathRef} style={view === "player" ? { fill: "url(#player-tint)" } : undefined} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, gap })} />
       </svg>
       <svg className="shape" width={WINDOW_WIDTH} height={460}>
         <path ref={waveRef} className={view !== "ask" && (hidden || !waving) ? "wave-line is-hidden" : "wave-line"} style={{ stroke: view === "ask" ? ASK_COLOR : waveColor || "var(--accent)" }} />
@@ -617,7 +633,8 @@ export function Island() {
         className={`body island-faded is-${view}${hidden ? " is-hidden" : ""}`}
         style={{ width: SIZES.closed.width, height: SIZES.closed.height, top: gap, "--fade": fade, "--cover": waveColor || "var(--accent)", ...away } as CSSProperties}
         onClick={(e) => {
-          if (view === "player" && !(e.target as Element).closest("button")) setOpen(true);
+          const byClick = view === "player" || (view === "closed" && settings.openOn === "click");
+          if (byClick && !passing && !(e.target as Element).closest("button, [data-hold]")) setOpen(true);
         }}
         onWheel={(e) => {
           // Колесо над свёрнутым островом меняет громкость.
@@ -700,9 +717,9 @@ export function Island() {
         {view === "command" && <CommandBar initial={spoken} close={closeCommand} openTab={openTab} onError={setError} />}
 
         <div className="panel" style={{ height: openHeight }} inert={!isOpen}>
-          <header className="bar">
+          <header className={tabs.length > 8 ? "bar is-crowded" : "bar"}>
             <nav className="tabs">
-              {TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id)).map(({ id, label, icon: Icon }) => (
+              {tabs.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   className={id === tab ? "tab is-active" : "tab"}
@@ -712,6 +729,7 @@ export function Island() {
                   onClick={() => {
                     stopTyping();
                     if (id === "text") setTextVisited(true);
+    if (id === "convert") setConvertVisited(true);
                     setTab(id);
                   }}
                 >
@@ -770,12 +788,21 @@ export function Island() {
                 <Note active={isOpen} onError={setError} />
               ) : tab === "weather" ? (
                 <Weather onError={setError} />
+              ) : tab === "notices" ? (
+                <Notices active={isOpen} settings={settings} save={save} onError={setError} />
+              ) : tab === "time" ? (
+                <ScreenTime active={isOpen} settings={settings} save={save} onError={setError} />
+              ) : tab === "tasks" ? (
+                <Tasks active={isOpen} onError={setError} />
               ) : tab === "controls" ? (
                 <Controls active={isOpen} onError={setError} />
               ) : null}
               {/* Вкладка не размонтируется, чтобы набранный текст не пропадал. */}
               <div className="keep" hidden={tab !== "text"}>
                 {textVisited && <TextTools onError={setError} />}
+              </div>
+              <div className="keep" hidden={tab !== "convert"}>
+                {convertVisited && <Convert incoming={toConvert} taken={() => setToConvert([])} show={() => openTab("convert")} onError={setError} />}
               </div>
             </Suspense>
           </main>

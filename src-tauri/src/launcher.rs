@@ -21,7 +21,7 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW, SIIGBF,
-    SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY,
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -101,24 +101,37 @@ fn is_link(target: &str) -> bool {
 
 #[cfg(windows)]
 /// Значок файла так, как его показывает Проводник.
-fn icon(path: &str) -> Option<String> {
-    shell_image(path, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+pub fn icon(path: &str) -> Option<String> {
+    shell_image(path, 64, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
 }
 
 #[cfg(windows)]
 /// Миниатюра содержимого, а если её нет — значок.
 pub fn preview(path: &str) -> Option<String> {
-    shell_image(path, SIIGBF_BIGGERSIZEOK)
+    shell_image(path, 64, SIIGBF_BIGGERSIZEOK)
 }
 
 #[cfg(windows)]
-fn shell_image(path: &str, flags: SIIGBF) -> Option<String> {
+/// Уменьшенная картинка из файла, не значок.
+pub fn picture(path: &str, size: i32) -> Option<String> {
+    shell_image(path, size, SIIGBF_THUMBNAILONLY)
+}
+
+#[cfg(windows)]
+fn shell_image(path: &str, size: i32, flags: SIIGBF) -> Option<String> {
+    // Свой поток: в общем другая команда могла включить режим COM, в котором
+    // оболочка вместо значка игры отдаёт пустой лист.
+    std::thread::scope(|scope| scope.spawn(|| read_image(path, size, flags)).join().ok().flatten())
+}
+
+#[cfg(windows)]
+fn read_image(path: &str, size: i32, flags: SIIGBF) -> Option<String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let factory: IShellItemImageFactory =
             SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
         let bitmap = factory
-            .GetImage(SIZE { cx: 64, cy: 64 }, flags)
+            .GetImage(SIZE { cx: size, cy: size }, flags)
             .ok()?;
         let png = bitmap_png(bitmap);
         let _ = DeleteObject(bitmap.into());

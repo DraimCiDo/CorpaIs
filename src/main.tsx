@@ -10,6 +10,9 @@ async function mount() {
   const View =
     label === "capture" ? (await import("./Capture")).Capture
     : label === "settings" ? (await import("./SettingsWindow")).SettingsWindow
+    : label.startsWith("dock") ? (await import("./dock/Dock")).Dock
+    : label === "start" ? (await import("./dock/StartMenu")).StartMenu
+    : label === "switcher" ? (await import("./dock/Switcher")).Switcher
     : label === "snow" ? (await import("./ScreenSnow")).ScreenSnow
     : (await import("./Island")).Island;
 

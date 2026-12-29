@@ -64,9 +64,10 @@ pub async fn update_install(app: AppHandle, recorder: State<'_, Recorder>) -> Re
         .await
         .map_err(|e| e.to_string())?
         .ok_or("Новой версии нет")?;
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|e| format!("Не удалось обновить: {e}"))?;
+    let failed = |e| format!("Не удалось обновить: {e}");
+    let installer = update.download(|_, _| {}, || {}).await.map_err(failed)?;
+    // Установщик закрывает программу сразу: панель Windows возвращается до него.
+    crate::taskbar::stop(&app);
+    update.install(installer).map_err(failed)?;
     app.restart();
 }

@@ -1,4 +1,4 @@
-//! «Связь с Windows»: уведомления телефона, которые показывает это приложение.
+//! Уведомления Windows: телефона (из «Связи с Windows») и всех программ.
 //!
 //! Открытого доступа к звонкам и переписке у «Связи с Windows» нет. Её уведомления
 //! читаются штатным способом Windows и только с разрешения человека: Windows
@@ -14,6 +14,15 @@ pub struct Notice {
     text: String,
     /// Миллисекунды с 1970 года.
     time: i64,
+    /// Чьё оно: имя для людей и то, чем программа открывается.
+    app: String,
+    source: String,
+}
+
+#[derive(Serialize)]
+pub struct Notices {
+    allowed: bool,
+    list: Vec<Notice>,
 }
 
 #[derive(Serialize)]
@@ -50,6 +59,8 @@ mod windows_link {
     use crate::settings::Current;
 
     const FAMILY: &str = "Microsoft.YourPhone_8wekyb3d8bbwe";
+    /// Свои сообщения остров и так показывает сам.
+    const OWN: &str = "dev.corpais.island";
     /// Между 1601 и 1970 годами, в сотнях наносекунд.
     const EPOCH: i64 = 116_444_736_000_000_000;
 
@@ -68,11 +79,18 @@ mod windows_link {
         Ok(UserNotificationListener::Current()?.RequestAccessAsync()?.join()? == Access::Allowed)
     }
 
-    fn read(item: &UserNotification) -> Result<Option<Notice>> {
-        // Уведомления остальных программ острову не нужны: дальше они не читаются.
-        if !item.AppInfo()?.AppUserModelId()?.to_string().starts_with(FAMILY) {
+    pub fn is_phone(source: &str) -> bool {
+        source.starts_with(FAMILY)
+    }
+
+    fn read(item: &UserNotification, all: bool) -> Result<Option<Notice>> {
+        let info = item.AppInfo()?;
+        let source = info.AppUserModelId()?.to_string();
+        // Уведомления остальных программ, пока их не просили, дальше не читаются.
+        if (!all && !is_phone(&source)) || source == OWN {
             return Ok(None);
         }
+        let app = info.DisplayInfo().and_then(|i| i.DisplayName()).map(|n| n.to_string()).unwrap_or_default();
         let binding = item
             .Notification()?
             .Visual()?
@@ -83,49 +101,61 @@ mod windows_link {
             .filter_map(|line| line.Text().ok().map(|t| t.to_string()))
             .collect();
         let time = (item.CreationTime()?.UniversalTime - EPOCH) / 10_000;
-        Ok(split(lines).map(|(title, text)| Notice { id: item.Id().unwrap_or(0), title, text, time }))
+        Ok(split(lines).map(|(title, text)| Notice { id: item.Id().unwrap_or(0), title, text, time, app, source }))
     }
 
     /// Свежие сверху.
-    pub fn notices() -> Result<Vec<Notice>> {
+    pub fn notices(all: bool) -> Result<Vec<Notice>> {
         let list = UserNotificationListener::Current()?
             .GetNotificationsAsync(NotificationKinds::Toast)?
             .join()?;
         let mut found: Vec<Notice> = list
             .into_iter()
-            .filter_map(|item| read(&item).ok().flatten())
+            .filter_map(|item| read(&item, all).ok().flatten())
             .collect();
         found.sort_by_key(|n| std::cmp::Reverse(n.time));
-        found.truncate(30);
+        found.truncate(if all { 60 } else { 30 });
         Ok(found)
     }
 
-    fn wanted(app: &AppHandle) -> bool {
-        app.state::<Current>().0.lock().is_ok_and(|s| s.phone_notices)
+    pub fn remove(ids: &[u32]) -> Result<()> {
+        let listener = UserNotificationListener::Current()?;
+        for id in ids {
+            // Его могли уже убрать в самой Windows.
+            let _ = listener.RemoveNotification(*id);
+        }
+        Ok(())
+    }
+
+    /// Нужны ли уведомления телефона и остальных программ.
+    fn wanted(app: &AppHandle) -> (bool, bool) {
+        app.state::<Current>().0.lock().map_or((false, false), |s| (s.phone_notices, s.ev_notices))
     }
 
     pub fn watch(app: AppHandle) {
         thread::spawn(move || {
             // `None` — ещё не смотрели: накопившееся не показывается как новое.
-            let mut seen: Option<HashSet<u32>> = None;
+            let mut seen: Option<(bool, HashSet<u32>)> = None;
             loop {
                 thread::sleep(Duration::from_secs(2));
-                if !wanted(&app) || !installed() || !allowed() {
+                let (phone, all) = wanted(&app);
+                if !(phone && installed() || all) || !allowed() {
                     seen = None;
                     continue;
                 }
-                let Ok(found) = notices() else { continue };
+                let Ok(found) = notices(all) else { continue };
                 let ids: HashSet<u32> = found.iter().map(|n| n.id).collect();
-                if let Some(seen) = &seen {
+                if let Some((_, old)) = seen.as_ref().filter(|(before, _)| *before == all) {
                     // Старые вперёд: на острове останется самое свежее.
-                    for notice in found.iter().rev().filter(|n| !seen.contains(&n.id)) {
-                        let _ = app.emit("phone-notice", notice);
+                    for notice in found.iter().rev().filter(|n| !old.contains(&n.id)) {
+                        let name = if is_phone(&notice.source) { "phone-notice" } else { "app-notice" };
+                        let _ = app.emit(name, notice);
                     }
-                    if *seen != ids {
-                        let _ = app.emit("phone-notices", &found);
+                    if *old != ids && phone {
+                        let _ = app.emit("phone-notices", found.iter().filter(|n| is_phone(&n.source)).collect::<Vec<_>>());
                     }
                 }
-                seen = Some(ids);
+                seen = Some((all, ids));
             }
         });
     }
@@ -144,11 +174,35 @@ pub fn phone_link() -> PhoneLink {
     #[cfg(windows)]
     {
         let (installed, allowed) = (windows_link::installed(), windows_link::allowed());
-        let notices = if installed && allowed { windows_link::notices().unwrap_or_default() } else { Vec::new() };
+        let notices = if installed && allowed { windows_link::notices(false).unwrap_or_default() } else { Vec::new() };
         PhoneLink { installed, allowed, notices }
     }
     #[cfg(not(windows))]
     PhoneLink { installed: false, allowed: false, notices: Vec::new() }
+}
+
+/// Уведомления всех программ: для вкладки острова.
+#[tauri::command(async)]
+pub fn notices() -> Notices {
+    #[cfg(windows)]
+    {
+        let allowed = windows_link::allowed();
+        Notices { allowed, list: if allowed { windows_link::notices(true).unwrap_or_default() } else { Vec::new() } }
+    }
+    #[cfg(not(windows))]
+    Notices { allowed: false, list: Vec::new() }
+}
+
+/// Убирает уведомления и с острова, и из центра уведомлений Windows.
+#[tauri::command(async)]
+pub fn notices_remove(ids: Vec<u32>) -> Result<(), String> {
+    #[cfg(windows)]
+    return windows_link::remove(&ids).map_err(|e| e.message().to_string());
+    #[cfg(not(windows))]
+    {
+        let _ = ids;
+        Ok(())
+    }
 }
 
 /// Просит у Windows доступ к уведомлениям. Вызывается только кнопкой.
