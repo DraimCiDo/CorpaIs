@@ -39,6 +39,9 @@ pub struct Task {
     members: Vec<Member>,
     /// Без него Windows не проживёт: завершить нельзя.
     vital: bool,
+    /// «app» — открытая программа, «background» — работает незаметно, «system» —
+    /// часть системы. Пусто — неизвестно.
+    kind: &'static str,
 }
 
 const VITAL: [&str; 14] = [
@@ -65,6 +68,7 @@ fn gather(list: Vec<Process>, before: Option<(f64, &HashMap<u32, f64>)>, cores: 
             memory: 0,
             members: Vec::new(),
             vital: is_vital(&process.name),
+            kind: "",
         });
         task.cpu += cpu;
         task.memory += process.memory;
@@ -103,8 +107,9 @@ pub fn task_list(tasks: State<'_, Tasks>) -> Result<Vec<Task>, String> {
     let busy: HashMap<u32, f64> = list.iter().map(|p| (p.pid, p.busy)).collect();
     let before = last.as_ref().map(|(at, old)| (now.duration_since(*at).as_secs_f64().max(0.001), old));
     let cores = std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64);
-    let found = gather(list, before, cores, |p| if p.path.is_empty() { stem(&p.name) } else { title(&p.path) });
+    let mut found = gather(list, before, cores, |p| if p.path.is_empty() { stem(&p.name) } else { title(&p.path) });
     *last = Some((now, busy));
+    system::sort_out(&mut found);
     Ok(found)
 }
 
@@ -137,7 +142,11 @@ pub fn running(names: &[&str]) -> Option<String> {
 
 #[cfg(windows)]
 mod system {
-    use windows::core::{w, HSTRING, PCWSTR};
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use windows::core::{w, GUID, HSTRING, PCWSTR};
     use windows::Win32::Foundation::{CloseHandle, FILETIME};
     use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -149,8 +158,12 @@ mod system {
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
     use windows::core::PWSTR;
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
-    use super::Process;
+    use super::{Process, Task};
+    use crate::taskbar::windows as list;
 
     fn seconds(time: FILETIME) -> f64 {
         ((u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)) as f64 / 1e7
@@ -200,6 +213,67 @@ mod system {
         process
     }
 
+    /// Открытые программы: те, у кого есть окно, и те, кто живёт значком у часов.
+    pub fn sort_out(tasks: &mut [Task]) {
+        let open: HashSet<String> =
+            list::tasks().into_iter().map(|w| list::owner(w).1.to_lowercase()).filter(|p| !p.is_empty()).collect();
+        let tray = in_tray();
+        let own = std::env::var("WINDIR").unwrap_or_default().to_lowercase() + "\\";
+        for task in tasks {
+            task.kind = kind_of(&task.path.to_lowercase(), task.vital, &open, &tray, &own);
+        }
+    }
+
+    fn kind_of(path: &str, vital: bool, open: &HashSet<String>, tray: &HashSet<String>, own: &str) -> &'static str {
+        if !vital && open.contains(path) {
+            "app"
+        } else if vital || path.is_empty() || path.starts_with(own) {
+            "system"
+        } else if tray.contains(path) {
+            "app"
+        } else {
+            "background"
+        }
+    }
+
+    /// Программы, которые Windows хоть раз видела значком рядом с часами.
+    fn in_tray() -> HashSet<String> {
+        static KNOWN: Mutex<Option<(Instant, HashSet<String>)>> = Mutex::new(None);
+        let Ok(mut known) = KNOWN.lock() else { return HashSet::new() };
+        if let Some((at, list)) = known.as_ref() {
+            if at.elapsed() < Duration::from_secs(30) {
+                return list.clone();
+            }
+        }
+        let list: HashSet<String> = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Control Panel\NotifyIconSettings")
+            .map(|root| {
+                root.enum_keys()
+                    .flatten()
+                    .filter_map(|id| root.open_subkey(id).ok()?.get_value::<String, _>("ExecutablePath").ok())
+                    .map(|path| real_path(&path).to_lowercase())
+                    .collect()
+            })
+            .unwrap_or_default();
+        *known = Some((Instant::now(), list.clone()));
+        list
+    }
+
+    /// Начало пути Windows записывает номером известной папки.
+    fn real_path(path: &str) -> String {
+        let folder = || {
+            let (id, rest) = path.strip_prefix('{')?.split_once('}')?;
+            let id = GUID::from_u128(u128::from_str_radix(&id.replace('-', ""), 16).ok()?);
+            unsafe {
+                let found = SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None).ok()?;
+                let text = found.to_string().ok();
+                CoTaskMemFree(Some(found.0.cast()));
+                Some(text? + rest)
+            }
+        };
+        folder().unwrap_or_else(|| path.into())
+    }
+
     pub fn end(pid: u32) -> Result<(), String> {
         unsafe {
             let handle = OpenProcess(PROCESS_TERMINATE, false, pid)
@@ -207,6 +281,31 @@ mod system {
             let done = TerminateProcess(handle, 1).map_err(|e| e.message());
             let _ = CloseHandle(handle);
             done
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn open_programs_come_apart_from_the_rest() {
+            let set = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+            let (open, tray) = (set(&["c:\\windows\\explorer.exe", "c:\\a.exe"]), set(&["c:\\steam.exe", "c:\\windows\\tray.exe"]));
+            let kind = |path, vital| kind_of(path, vital, &open, &tray, "c:\\windows\\");
+            assert_eq!(kind("c:\\a.exe", false), "app");
+            assert_eq!(kind("c:\\steam.exe", false), "app");
+            assert_eq!(kind("c:\\windows\\explorer.exe", false), "app");
+            assert_eq!(kind("c:\\windows\\tray.exe", false), "system");
+            assert_eq!(kind("", false), "system");
+            assert_eq!(kind("c:\\b.exe", false), "background");
+        }
+
+        #[test]
+        fn known_folders_become_paths() {
+            let path = real_path("{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\x.exe");
+            assert!(path.to_lowercase().ends_with("windows\\x.exe"), "{path}");
+            assert_eq!(real_path("C:\\x.exe"), "C:\\x.exe");
         }
     }
 
@@ -246,7 +345,10 @@ mod system {
 mod system {
     use std::fs;
 
-    use super::Process;
+    use super::{Process, Task};
+
+    /// Чьи окна открыты, рабочая среда не говорит: список остаётся общим.
+    pub fn sort_out(_: &mut [Task]) {}
 
     /// Тактов в секунде и байт в странице: в Linux на обычных компьютерах они такие всегда.
     const TICKS: f64 = 100.0;

@@ -24,6 +24,28 @@ export type DockSettings = {
   start: boolean;
   startLook: "windows" | "accent" | "island" | "dots" | "custom";
   startImage: string;
+  /** Цвета кнопок и самих окон; пусто — обычный. */
+  startTint: string;
+  searchTint: string;
+  startColor: string;
+  searchColor: string;
+  startSize: number;
+  startIcon: number;
+  startColumns: number;
+  startPlain: boolean;
+  startNames: boolean;
+  startFirst: "pins" | "all";
+  startApps: "list" | "grid";
+  startHero: boolean;
+  startPlayer: boolean;
+  startAside: boolean;
+  startFresh: boolean;
+  searchWidth: number;
+  searchTop: number;
+  searchCount: number;
+  searchIcon: number;
+  searchButtons: boolean;
+  searchStrip: boolean;
   startOpens: "own" | "windows";
   search: boolean;
   searchOpens: "own" | "windows";
@@ -35,6 +57,16 @@ export type DockSettings = {
   clock: boolean;
   showDesktop: boolean;
   altTab: boolean;
+  altLook: "row" | "grid" | "list" | "icons";
+  altSize: number;
+  altDim: number;
+  altTone: "app" | "accent";
+  altMinimized: boolean;
+  altOwnScreen: boolean;
+  altDelay: number;
+  /** Окна одной программы: живые картинки или список. */
+  groupLook: "pictures" | "list";
+  groupHover: boolean;
   zoom: boolean;
   middleCloses: boolean;
   pins: Pin[];
@@ -61,6 +93,8 @@ export type Settings = {
   holiday: "off" | "always" | "dates";
   holidayFrom: string;
   holidayTo: string;
+  /** Где праздник: на острове, на панели задач или везде. */
+  holidayPlace: "island" | "dock" | "both";
   snow: boolean;
   snowCap: boolean;
   garland: "off" | "blink" | "wave" | "music";
@@ -184,6 +218,27 @@ export const DOCK: DockSettings = {
   start: true,
   startLook: "windows",
   startImage: "",
+  startTint: "",
+  searchTint: "",
+  startColor: "",
+  searchColor: "",
+  startSize: 100,
+  startIcon: 100,
+  startColumns: 5,
+  startPlain: false,
+  startNames: true,
+  startFirst: "pins",
+  startApps: "list",
+  startHero: true,
+  startPlayer: true,
+  startAside: true,
+  startFresh: true,
+  searchWidth: 560,
+  searchTop: 20,
+  searchCount: 9,
+  searchIcon: 100,
+  searchButtons: true,
+  searchStrip: true,
   startOpens: "own",
   search: true,
   searchOpens: "own",
@@ -195,6 +250,15 @@ export const DOCK: DockSettings = {
   clock: true,
   showDesktop: false,
   altTab: false,
+  altLook: "row",
+  altSize: 100,
+  altDim: 67,
+  altTone: "app",
+  altMinimized: true,
+  altOwnScreen: false,
+  altDelay: 90,
+  groupLook: "pictures",
+  groupHover: false,
   zoom: true,
   middleCloses: true,
   pins: [],
@@ -221,6 +285,7 @@ export const DEFAULTS: Settings = {
   holiday: "off",
   holidayFrom: "12-15",
   holidayTo: "01-15",
+  holidayPlace: "island",
   snow: true,
   snowCap: true,
   garland: "blink",

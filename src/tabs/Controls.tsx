@@ -13,8 +13,7 @@ import {
   Sun,
   Wifi,
 } from "lucide-react";
-import { Battery, Device, Load, Screen, Switches, call } from "../bridge";
-import { bytes } from "../format";
+import { Battery, Device, Screen, Switches, call } from "../bridge";
 import { deviceIcon } from "../deviceIcons";
 import { usePoll } from "../usePoll";
 
@@ -40,20 +39,9 @@ function Tile({ icon: Icon, title, note, on, onToggle, extra }: {
   );
 }
 
-function Meter({ label, value }: { label: string; value: number | null }) {
-  return (
-    <div className="meter">
-      <strong>{value === null ? "—" : `${value} %`}</strong>
-      <span className="track"><i style={{ width: `${value ?? 0}%` }} /></span>
-      <span className="dim">{label}</span>
-    </div>
-  );
-}
-
 export function Controls({ active, onError }: Props) {
   const [switches, setSwitches] = useState<Switches | null>(null);
   const [battery, setBattery] = useState<Battery | null>(null);
-  const [load, setLoad] = useState<Load | null>(null);
   const [screens, setScreens] = useState<Screen[]>([]);
   const [devices, setDevices] = useState<Device[] | "loading" | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
@@ -63,7 +51,6 @@ export function Controls({ active, onError }: Props) {
 
   usePoll(async () => setSwitches(await call("switches")), 3000, active);
   usePoll(async () => setBattery(await call("battery")), 20_000, active);
-  usePoll(async () => setLoad(await call("load_meter")), 1500, active);
 
   useEffect(() => {
     if (!active) {
@@ -241,16 +228,6 @@ export function Controls({ active, onError }: Props) {
         </div>
       ) : (
         <div className="meters">
-          <div className="card load">
-            <Meter label="Процессор" value={load?.cpu ?? null} />
-            <Meter label="Память" value={load?.memory ?? null} />
-            <Meter label="Видеокарта" value={load?.gpu ?? null} />
-            <div className="meter">
-              <strong>↓ {bytes(load?.down ?? 0)}/с</strong>
-              <span>↑ {bytes(load?.up ?? 0)}/с</span>
-              <span className="dim">Сеть</span>
-            </div>
-          </div>
           <div className="card brightness">
             <Sun size={18} />
             {screens.length === 0 ? (

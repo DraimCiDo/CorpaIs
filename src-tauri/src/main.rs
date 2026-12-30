@@ -93,6 +93,9 @@ fn main() {
     #[cfg(target_os = "linux")]
     linux::prepare_environment();
     tauri::Builder::default()
+        // Иначе, пока впереди своё окно, Windows не отдаёт нажатия перехвату клавиш:
+        // Alt+Tab и Win достались бы ей.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         // Второй запуск не создаёт второй остров.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             run_hotkey(app, action_of(&args).unwrap_or("toggle").to_string());
@@ -253,7 +256,8 @@ fn main() {
             #[cfg(windows)]
             taskbar::switcher::switcher_view,
             #[cfg(windows)]
-            taskbar::switcher::switcher_place,
+            taskbar::pictures::pictures_place,
+            taskbar::pictures::pictures_ratio,
             #[cfg(windows)]
             taskbar::switcher::switcher_mouse,
             files::all_apps,

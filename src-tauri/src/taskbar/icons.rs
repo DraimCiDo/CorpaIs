@@ -178,7 +178,8 @@ pub fn identify(target: &str) -> (String, String) {
                 .unwrap_or_default()
                 .to_string();
         }
-        (app, property(&item, &PKEY_LINK_TARGET))
+        // У Проводника вместо пути стоит его название.
+        (app, Some(property(&item, &PKEY_LINK_TARGET)).filter(|path| path.contains('\\')).unwrap_or_default())
     }
 }
 

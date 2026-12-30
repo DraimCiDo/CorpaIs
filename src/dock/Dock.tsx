@@ -4,11 +4,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BatteryCharging, BatteryMedium, ChevronDown, ChevronUp, EthernetPort, MicOff, Pin as PinIcon, PinOff, Search, Settings2, SquareActivity, Volume1, Volume2, VolumeX, Wifi, WifiOff, X } from "lucide-react";
 import { formatClock } from "../behavior";
 import { Battery, Indicators, Rect, Switches, TrayView, Volume, call, inTauri, subscribe } from "../bridge";
-import { DockSettings, Settings, useSettings } from "../settings";
+import { DockSettings, Settings, holidayNow, useSettings } from "../settings";
 import { openSettings } from "../settingsPage";
 import { usePoll } from "../usePoll";
 import { AppIcon } from "./AppIcon";
 import { ClockPanel } from "./ClockPanel";
+import { DockHoliday } from "./DockHoliday";
+import { WindowCards } from "./WindowCards";
 import { Action, DockState, Group, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
 import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
@@ -20,7 +22,9 @@ const NOTHING: DockState = { windows: [], covered: [], fullscreen: [] };
 const SLIDE = 220;
 
 type Popup =
-  | { kind: "windows" | "app"; key: string; x: number }
+  | { kind: "app"; key: string; x: number }
+  /** `hover` — открыт наведением и сам закроется. `at` — выбранное окно. */
+  | { kind: "windows"; key: string; x: number; at: number; hover: boolean }
   | { kind: "tray" | "clock" | "sound" | "bar"; x: number };
 
 const middleOf = (element: Element) => {
@@ -88,6 +92,7 @@ export function Dock() {
 
   // Курсор: без фокуса окно всё равно получает его движение внутри своей области.
   const leaving = useRef(0);
+  const peeking = useRef(0);
   const enter = () => {
     clearTimeout(leaving.current);
     leaving.current = window.setTimeout(() => setHovered(true), hidden ? 90 : 0);
@@ -95,13 +100,32 @@ export function Dock() {
   const leave = () => {
     clearTimeout(leaving.current);
     setTip(null);
-    leaving.current = window.setTimeout(() => setHovered(false), 450);
+    clearTimeout(peeking.current);
+    leaving.current = window.setTimeout(() => {
+      setHovered(false);
+      setPopup((p) => (p?.kind === "windows" && p.hover ? null : p));
+    }, 450);
   };
 
+  const festive = settings.holidayPlace !== "island" && holidayNow(settings, new Date());
   // Область, где окно принимает мышь: панель, открытый список и подсказка.
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const sent = useRef("");
+  // Просьбы уходят по одной: обогнавшая прошлую оставила бы старый вырез.
+  const region = useRef<{ busy: boolean; next: Rect[] | null }>({ busy: false, next: null });
+  const cutOut = useCallback(async (rects: Rect[]) => {
+    const line = region.current;
+    line.next = rects;
+    if (line.busy) return;
+    line.busy = true;
+    while (line.next) {
+      const next = line.next;
+      line.next = null;
+      await call("dock_region", { rects: next }).catch(console.error);
+    }
+    line.busy = false;
+  }, []);
   const measure = useCallback(() => {
     if (!root.current || !bar.current) return;
     const area = bar.current.getBoundingClientRect();
@@ -112,20 +136,21 @@ export function Dock() {
       rects.push({ x: left, y: dock.edge === "top" ? 0 : window.innerHeight - 2, width: area.width, height: 2 });
     } else {
       // Запас на увеличенный значок и тень.
-      const over = hovered && dock.zoom ? 22 : 6;
+      const side = festive ? 10 : 6;
+      const over = hovered && dock.zoom ? 22 : side;
       const top = dock.edge === "top" ? 0 : bar.current.offsetTop - over;
       const bottom = dock.edge === "top" ? bar.current.offsetTop + bar.current.offsetHeight + over : window.innerHeight;
-      rects.push({ x: left - 6, y: top, width: area.width + 12, height: bottom - top });
-      for (const element of root.current.querySelectorAll("[data-hit]")) {
-        const { x, y, width, height } = element.getBoundingClientRect();
-        rects.push({ x: x - 4, y: y - 4, width: width + 8, height: height + 8 });
+      rects.push({ x: left - side, y: top, width: area.width + 2 * side, height: bottom - top });
+      // Тоже по вёрстке: пока карточка появляется, она ещё не на своём месте.
+      for (const { offsetLeft, offsetTop, offsetWidth, offsetHeight } of root.current.querySelectorAll<HTMLElement>("[data-hit]")) {
+        rects.push({ x: offsetLeft - offsetWidth / 2 - 6, y: offsetTop - 6, width: offsetWidth + 12, height: offsetHeight + 12 });
       }
     }
     const next = JSON.stringify(rects);
     if (next === sent.current) return;
     sent.current = next;
-    void call("dock_region", { rects });
-  }, [away, hovered, dock.zoom, dock.edge]);
+    void cutOut(rects);
+  }, [away, hovered, festive, dock.zoom, dock.edge]);
   useLayoutEffect(measure);
   useEffect(() => {
     const watcher = new ResizeObserver(measure);
@@ -141,13 +166,40 @@ export function Dock() {
     void call("open_target", { target: group.pin?.target ?? (group.app ? `shell:AppsFolder\\${group.app}` : group.exe), admin: false })
       .catch(() => group.exe ? call("open_target", { target: group.exe, admin: false }) : Promise.reject(new Error("Не удалось открыть")))
       .catch(fail);
+  const chooser = (group: Group, x: number, hover = false): Popup =>
+    ({ kind: "windows", key: group.key, x, hover, at: Math.max(0, group.windows.findIndex((w) => w.active)) });
+  /** Колесо над программой или её окнами выбирает окно, нажатие колеса его открывает. */
+  const rolled = useRef(0);
+  const roll = (group: Group, delta: number, x: number) => {
+    if (!group.windows.length) return;
+    rolled.current += delta;
+    if (Math.abs(rolled.current) < 60) return;
+    const by = Math.sign(rolled.current);
+    rolled.current = 0;
+    clearTimeout(peeking.current);
+    setTip(null);
+    setPopup((p) => (p?.kind === "windows" && p.key === group.key ? { ...p, at: (p.at + by + group.windows.length) % group.windows.length } : group.windows.length > 1 ? chooser(group, x) : p));
+  };
+  const peek = (group: Group, element: Element) => {
+    clearTimeout(peeking.current);
+    if (!group.windows.length || dragged) return;
+    const x = middleOf(element);
+    // Открытое наведением переходит к соседней программе сразу.
+    if (popup?.kind === "windows" && popup.hover) return setPopup(chooser(group, x, true));
+    if (!dock.groupHover || popup) return;
+    peeking.current = window.setTimeout(() => {
+      setTip(null);
+      setPopup((p) => p ?? chooser(group, x, true));
+    }, 380);
+  };
   const act = (group: Group, action: Action, x: number) => {
+    clearTimeout(peeking.current);
     setTip(null);
     if (action.do === "launch") {
       setPopup(null);
       launch(group);
     } else if (action.do === "choose") {
-      setPopup((p) => (p?.kind === "windows" && p.key === group.key ? null : { kind: "windows", key: group.key, x }));
+      setPopup((p) => (p?.kind === "windows" && p.key === group.key && !p.hover ? null : chooser(group, x)));
     } else {
       setPopup(null);
       void call("dock_window", { id: action.id, action: action.do });
@@ -242,6 +294,12 @@ export function Dock() {
   } as CSSProperties;
   const opened = popup && "key" in popup ? groups.find((g) => g.key === popup.key) : undefined;
 
+  // Последнее окно закрыли прямо отсюда: показывать больше нечего.
+  const gathered = popup?.kind === "windows" && !opened?.windows.length;
+  useEffect(() => {
+    if (gathered) setPopup(null);
+  }, [gathered]);
+
   return (
     <div
       ref={root}
@@ -259,15 +317,16 @@ export function Dock() {
           toggle({ kind: "bar", x: e.clientX });
         }}
       >
+        {festive && !away && !gone && <DockHoliday dock={dock} settings={settings} />}
         <div className="dock-apps">
           {dock.start && (
             <button className="dock-button" data-open="start" aria-label="Пуск" aria-pressed={started} {...hint("Пуск")} onClick={() => openStart("start")}>
-              <StartLogo look={dock.startLook} image={dock.startImage} size={Math.round((dock.size * 0.46 * dock.icon) / 100)} />
+              <StartLogo look={dock.startLook} tint={dock.startTint} image={dock.startImage} size={Math.round((dock.size * 0.46 * dock.icon) / 100)} />
             </button>
           )}
           {dock.search && (
             <button className="dock-button" data-open="search" aria-label="Поиск" {...hint("Поиск")} onClick={() => openStart("search")}>
-              <Search size={Math.round((dock.size * 0.4 * dock.icon) / 100)} />
+              <Search size={Math.round((dock.size * 0.4 * dock.icon) / 100)} color={dock.searchTint || undefined} />
             </button>
           )}
           {(dock.start || dock.search) && groups.length > 0 && <i className="dock-line" />}
@@ -282,7 +341,15 @@ export function Dock() {
                 <button
                   className={`dock-button dock-app${active ? " is-active" : ""}${flashing ? " is-calling" : ""}${dragged && dragged.at === i ? " is-dragged" : ""}`}
                   aria-label={name}
-                  {...hint(group.windows.length === 1 ? group.windows[0].title || name : name)}
+                  onPointerEnter={(e) => {
+                    hint(group.windows.length === 1 ? group.windows[0].title || name : name).onPointerEnter(e);
+                    peek(group, e.currentTarget);
+                  }}
+                  onPointerLeave={() => {
+                    setTip(null);
+                    clearTimeout(peeking.current);
+                  }}
+                  onWheel={(e) => roll(group, e.deltaY || e.deltaX, middleOf(e.currentTarget))}
                   onPointerDown={(e) => {
                     press.current = e.button === 0 ? { x: e.clientX, at: group.pin ? i : -1, moved: false } : null;
                   }}
@@ -293,7 +360,11 @@ export function Dock() {
                     if (press.current?.moved) return;
                     act(group, e.shiftKey ? { do: "launch" } : clickAction(group), middleOf(e.currentTarget));
                   }}
-                  onAuxClick={(e) => e.button === 1 && act(group, middleAction(group, dock.middleCloses), middleOf(e.currentTarget))}
+                  onAuxClick={(e) => {
+                    if (e.button !== 1) return;
+                    const chosen = popup?.kind === "windows" && popup.key === group.key ? group.windows[popup.at] : undefined;
+                    act(group, chosen ? { do: "activate", id: chosen.id } : middleAction(group, dock.middleCloses), middleOf(e.currentTarget));
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -330,9 +401,9 @@ export function Dock() {
         {dock.showDesktop && <button className="dock-desktop" aria-label="Показать рабочий стол" {...hint("Показать рабочий стол")} onClick={() => void call("dock_system", { what: "desktop" }).catch(fail)} />}
       </div>
 
-      {(failure || tip) && !hidden && <Float x={failure ? window.innerWidth * (0.5 + dock.offset / 200) : tip!.x} className="dock-tip">{failure || tip!.text}</Float>}
+      {(failure || tip) && !hidden && <Float x={failure ? window.innerWidth * (0.5 + dock.offset / 200) : tip!.x} className="dock-tip" placed={measure}>{failure || tip!.text}</Float>}
       {popup && !failure && (
-        <Float x={popup.x} className={`dock-popup is-${popup.kind}`}>
+        <Float key={popup.kind} x={popup.x} className={`dock-popup is-${popup.kind}`} placed={measure}>
           {popup.kind === "tray" && <div className="dock-more">{moreIcons.map(trayButton)}</div>}
           {popup.kind === "clock" && <ClockPanel />}
           {popup.kind === "sound" && <SoundPanel onError={fail} />}
@@ -342,15 +413,17 @@ export function Dock() {
               {item(<Settings2 size={16} />, () => openSettings("dock"), "Настройки панели")}
             </>
           )}
-          {opened && popup.kind === "windows" && opened.windows.map((w) => (
-            <span key={w.id} className="dock-window">
-              <button className={w.active ? "is-active" : undefined} onClick={() => act(opened, { do: "activate", id: w.id }, popup.x)}>
-                <AppIcon app={opened.app} exe={opened.exe} window={w.id} size={18} />
-                <span className="line">{w.title || nameOf(opened, names)}</span>
-              </button>
-              <button aria-label={`Закрыть: ${w.title}`} onClick={() => void call("dock_window", { id: w.id, action: "close" })}><X size={14} /></button>
-            </span>
-          ))}
+          {opened && popup.kind === "windows" && (
+            <div
+              onWheel={(e) => roll(opened, e.deltaY || e.deltaX, popup.x)}
+              // Иначе нажатие колеса включило бы прокрутку браузера.
+              onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+              onAuxClick={(e) => e.button === 1 && opened.windows[popup.at] && act(opened, { do: "activate", id: opened.windows[popup.at].id }, popup.x)}
+            >
+              <WindowCards look={dock.groupLook} windows={opened.windows} app={opened.app} exe={opened.exe} name={nameOf(opened, names)}
+                at={popup.at} setAt={(at) => setPopup({ ...popup, at })} open={(id) => act(opened, { do: "activate", id }, popup.x)} />
+            </div>
+          )}
           {opened && popup.kind === "app" && (
             <>
               {item(<AppIcon app={opened.app} exe={opened.exe} window={opened.windows[0]?.id} size={18} />, () => launch(opened), nameOf(opened, names))}
@@ -392,13 +465,26 @@ export function Dock() {
 }
 
 /** Карточка над панелью: у края экрана сдвигается, чтобы поместиться. */
-function Float({ x, className, children }: { x: number; className: string; children: ReactNode }) {
+function Float({ x, className, placed, children }: { x: number; className: string; placed: () => void; children: ReactNode }) {
   const card = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState(x);
-  useLayoutEffect(() => {
+  const place = () => {
     const half = card.current!.offsetWidth / 2 + 8;
     setLeft(Math.round(Math.max(half, Math.min(window.innerWidth - half, x))));
-  });
+  };
+  const latest = useRef({ place, placed });
+  latest.current = { place, placed };
+  useLayoutEffect(place);
+  // Вырез окна идёт следом за карточкой, иначе её край срежет.
+  useLayoutEffect(placed, [left, placed]);
+  useEffect(() => {
+    const watcher = new ResizeObserver(() => {
+      latest.current.place();
+      latest.current.placed();
+    });
+    watcher.observe(card.current!);
+    return () => watcher.disconnect();
+  }, []);
   return <div ref={card} data-hit className={className} style={{ left }}>{children}</div>;
 }
 

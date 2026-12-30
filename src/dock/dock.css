@@ -9,6 +9,7 @@
   position: absolute;
   left: calc(var(--gap) + (100% - 2 * var(--gap)) * var(--along));
   bottom: var(--gap);
+  isolation: isolate;
   height: var(--dock);
   max-width: calc(100% - 2 * var(--gap));
   translate: calc(var(--along) * -100%) 0;
@@ -52,6 +53,28 @@
 
 .dock-root.is-away.is-top .dock-bar {
   transform: translateY(calc(-100% - var(--gap) - 4px));
+}
+
+.dock-holiday {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dock-holiday i {
+  position: absolute;
+}
+
+.dock-snow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.dock-holiday {
+  border-radius: inherit;
 }
 
 .dock-apps,
@@ -280,6 +303,86 @@
   from { opacity: 0; transform: translateY(8px); }
 }
 
+.dock-popup.is-windows {
+  max-width: min(100vw - 16px, 780px);
+  overflow: hidden;
+}
+
+/* Окна программы живыми картинками: сами картинки поверх рисует Windows. */
+.dock-cards {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dock-cards section {
+  flex: none;
+  padding: 6px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.dock-cards .is-chosen,
+.dock-lines .is-chosen {
+  background: var(--card);
+}
+
+.dock-cards .is-chosen {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.dock-cards header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  margin-bottom: 5px;
+  padding-left: 3px;
+  font-size: 12px;
+}
+
+.dock-cards header .line {
+  flex: 1;
+  width: 0;
+}
+
+.dock-cards header button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--text);
+}
+
+.dock-cards header button:hover {
+  background: #e5484d;
+  color: #fff;
+}
+
+.dock-cards section > div {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  color: var(--dim);
+}
+
+.dock-cards section > div:not([data-live]) {
+  background: var(--panel);
+}
+
+.dock-lines {
+  max-width: 340px;
+  max-height: 420px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
 .dock-popup.is-tray {
   min-width: 0;
 }
@@ -314,7 +417,7 @@
 
 .dock-item:hover,
 .dock-window:hover,
-.dock-window .is-active {
+.dock-window.is-chosen {
   background: var(--panel);
 }
 

@@ -226,8 +226,9 @@ export function Island() {
     return () => { cancelled = true; };
   }, [waveArt]);
   const gap = settings.shape === "capsule" ? settings.gap : 0;
-  const festive = holidayNow(settings, new Date());
-  useEffect(() => void call("snow_set", { on: festive && settings.screenSnow && !front.fullscreen }), [festive, settings.screenSnow, front.fullscreen]);
+  const holiday = holidayNow(settings, new Date());
+  const festive = holiday && settings.holidayPlace !== "dock";
+  useEffect(() => void call("snow_set", { on: holiday && settings.screenSnow && !front.fullscreen }), [holiday, settings.screenSnow, front.fullscreen]);
 
   // Короткая радость после удачного действия.
   const lastNotice = live.notice?.id;
@@ -571,11 +572,14 @@ export function Island() {
         plan(null);
         setCarrying(event.type !== "drop");
         setCommand(false);
-        // Открытое «Преобразование» забирает файлы себе, иначе они ложатся на полку.
-        const converting = state.current.view === "open" && state.current.tab === "convert";
-        if (!converting) setTab("shelf");
+        // Файл ложится на полку или идёт в «Преобразование», если его открывали
+        // последним. Другую из них выбирают, проведя файлом над её значком.
+        const over = document.elementFromPoint(event.x, event.y)?.closest<HTMLElement>("[data-tab]")?.dataset.tab;
+        const wanted = over === "convert" || over === "shelf" ? over : state.current.tab === "convert" ? "convert" : "shelf";
+        if (wanted === "convert") setConvertVisited(true);
+        setTab(wanted);
         setOpen(true);
-        if (event.type === "drop") converting ? setToConvert(event.paths) : addToShelf(event.paths);
+        if (event.type === "drop") wanted === "convert" ? setToConvert(event.paths) : addToShelf(event.paths);
       }),
     ];
 
@@ -722,6 +726,7 @@ export function Island() {
               {tabs.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
+                  data-tab={id}
                   className={id === tab ? "tab is-active" : "tab"}
                   title={label}
                   aria-label={label}

@@ -44,7 +44,13 @@ export function sameProgram(pin: string, exe: string): boolean {
     : root === running[0] && (file === "update.exe" || file === running[1]);
 }
 
+/** Окна папок Windows называет по-разному, а ярлык Проводника — одним именем. */
+const EXPLORER = "microsoft.windows.explorer";
+const isExplorer = ({ app, exe }: Pick<Pin, "app" | "exe">) =>
+  lower(app) === EXPLORER || (/\\explorer\.exe$/i.test(exe) && (!app || /explorer(\.exe)?$/i.test(app)));
+
 export function matches(pin: Pin, window: Pick<DockWindow, "app" | "exe">): boolean {
+  if (isExplorer(pin) || isExplorer(window)) return isExplorer(pin) && isExplorer(window);
   if (pin.app && window.app) return lower(pin.app) === lower(window.app);
   // Сайт, установленный как программа, запущен браузером, но это не браузер.
   if (window.app.includes("_crx_")) return false;
@@ -56,7 +62,7 @@ export function groupWindows(pins: Pin[], windows: DockWindow[]): Group[] {
   for (const window of windows) {
     const exact = groups.find((g) => g.pin?.app && lower(g.pin.app) === lower(window.app));
     const pinned = exact ?? groups.find((g) => g.pin && matches(g.pin, window));
-    const key = lower(window.app || window.exe || String(window.id));
+    const key = isExplorer(window) ? EXPLORER : lower(window.app || window.exe || String(window.id));
     const group = pinned ?? groups.find((g) => !g.pin && g.key === key);
     if (group) group.windows.push(window);
     else groups.push({ key, pin: null, app: window.app, exe: window.exe, windows: [window] });

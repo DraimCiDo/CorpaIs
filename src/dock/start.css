@@ -7,6 +7,7 @@
   flex-direction: column;
   gap: 12px;
   font-size: 13px;
+  color: var(--text);
   opacity: 0;
   transform: translateY(18px) scale(0.985);
   transition: opacity 0.12s, transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
@@ -214,7 +215,7 @@
 /* Плитки программ. */
 .start-tiles {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
 }
 
 .start-app {
@@ -223,8 +224,8 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: 92px;
-  padding: 5px 4px;
+  min-height: calc(58px * var(--zoom) + 14px);
+  padding: 5px 4px 9px;
   font-size: 12px;
 }
 
@@ -233,12 +234,17 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 58px;
-  height: 58px;
-  border-radius: 17px;
+  width: calc(58px * var(--zoom));
+  height: calc(58px * var(--zoom));
+  border-radius: calc(17px * var(--zoom));
   background: color-mix(in srgb, var(--tone) 24%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 42%, transparent);
   transition: transform 0.15s, background 0.15s;
+}
+
+.is-plain .start-tile:not(.is-small) {
+  background: none;
+  box-shadow: none;
 }
 
 .start-app:hover .start-tile {
@@ -326,7 +332,7 @@
 }
 
 .start-recent button:hover,
-.start-all button:hover,
+.start-all button:not(.start-app):hover,
 .start-menu button:hover,
 .start-card.is-account button:hover,
 .start-hint:hover,
@@ -447,7 +453,7 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  height: 44px;
+  height: calc(44px * max(1, var(--zoom)));
   padding: 0 14px 0 8px;
   border-radius: 14px;
   text-align: left;
@@ -469,8 +475,8 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: calc(32px * max(1, var(--zoom)));
+  height: calc(32px * max(1, var(--zoom)));
 }
 
 .start-qr {
@@ -483,7 +489,7 @@
   border-radius: 16px;
 }
 
-.start-all button {
+.start-all button:not(.start-app) {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -496,8 +502,6 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
 }
 
 .start-window .start-error {
@@ -616,4 +620,16 @@
   border-radius: 10px;
   font-size: 13px;
   text-align: left;
+}
+
+.start-move {
+  display: flex;
+}
+
+.start-window .start-move button:last-child {
+  justify-content: flex-end;
+}
+
+.start-move button:disabled {
+  opacity: 0.35;
 }

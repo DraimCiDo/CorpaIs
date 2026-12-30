@@ -1,23 +1,16 @@
 // Свой диспетчер задач: нагрузка, список программ и завершение.
 import { useState } from "react";
-import { ArrowDown, SquareActivity } from "lucide-react";
+import { ArrowDown, ChevronRight, SquareActivity } from "lucide-react";
 import { Load, Task, call } from "../bridge";
 import { AppIcon } from "../dock/AppIcon";
 import { bytes } from "../format";
 import { linux } from "../platform";
+import { Sort, groupTasks, sortTasks } from "../tasks";
 import { typingProps } from "../typing";
 import { usePoll } from "../usePoll";
 import "./tools.css";
 
-type Sort = "cpu" | "memory";
 type Props = { active: boolean; onError: (message: string) => void };
-
-export function sortTasks(tasks: Task[], sort: Sort, query: string): Task[] {
-  const wanted = query.trim().toLowerCase();
-  return tasks
-    .filter((t) => t.name.toLowerCase().includes(wanted) || t.members.some((m) => m.name.toLowerCase().includes(wanted)))
-    .sort((a, b) => b[sort] - a[sort] || b.memory - a.memory);
-}
 
 const Meter = ({ name, value, note }: { name: string; value: number | null; note?: string }) => value === null ? null : (
   <span className="card task-meter"><small className="dim">{name}</small><b>{note ?? `${value} %`}</b><i style={{ width: `${value}%` }} /></span>
@@ -29,6 +22,7 @@ export function Tasks({ active, onError }: Props) {
   const [sort, setSort] = useState<Sort>("cpu");
   const [query, setQuery] = useState("");
   const [armed, setArmed] = useState("");
+  const [open, setOpen] = useState<Task["kind"][]>(["app", ""]);
   const refresh = async () => {
     const [list, meter] = await Promise.all([call("task_list"), call("load_meter")]);
     setTasks(list);
@@ -44,6 +38,18 @@ export function Tasks({ active, onError }: Props) {
     setArmed("");
     call("task_end", { members: task.members }).then(refresh).catch((e) => onError(String(e)));
   };
+  const row = (task: Task) => {
+    const key = task.path || task.name;
+    return (
+      <li key={key} title={task.path} onPointerLeave={() => armed === key && setArmed("")}>
+        <AppIcon app="" exe={task.path} size={20} />
+        <span className="line">{task.name}{task.members.length > 1 && <small className="dim"> {task.members.length}</small>}</span>
+        <span className={task.cpu >= 10 ? "is-hot" : undefined}>{task.cpu.toFixed(1)} %</span>
+        <span>{bytes(task.memory)}</span>
+        <button disabled={task.vital} className={armed === key ? "is-armed" : undefined} onClick={() => end(task)}>{task.vital ? "Системный" : armed === key ? "Точно?" : "Завершить"}</button>
+      </li>
+    );
+  };
   return (
     <div className="tool-page">
       <header className="task-meters">
@@ -58,20 +64,24 @@ export function Tasks({ active, onError }: Props) {
         <button aria-pressed={sort === "memory"} onClick={() => setSort("memory")}>{sort === "memory" && <ArrowDown size={13} />}Память</button>
         {!linux && <button title="Диспетчер задач Windows" aria-label="Диспетчер задач Windows" onClick={() => void call("open_target", { target: "taskmgr.exe", admin: false }).catch((e) => onError(String(e)))}><SquareActivity size={15} /></button>}
       </div>
-      <ul className="tool-scroll task-list">
-        {sortTasks(tasks, sort, query).slice(0, 60).map((task) => {
-          const key = task.path || task.name;
+      <div className="tool-scroll task-list">
+        {groupTasks(sortTasks(tasks, sort, query)).map((group) => {
+          // Найденное видно, в какой бы части оно ни было.
+          const shown = open.includes(group.id) || Boolean(query.trim());
           return (
-            <li key={key} title={task.path} onPointerLeave={() => armed === key && setArmed("")}>
-              <AppIcon app="" exe={task.path} size={20} />
-              <span className="line">{task.name}{task.members.length > 1 && <small className="dim"> {task.members.length}</small>}</span>
-              <span className={task.cpu >= 10 ? "is-hot" : undefined}>{task.cpu.toFixed(1)} %</span>
-              <span>{bytes(task.memory)}</span>
-              <button disabled={task.vital} className={armed === key ? "is-armed" : undefined} onClick={() => end(task)}>{task.vital ? "Системный" : armed === key ? "Точно?" : "Завершить"}</button>
-            </li>
+            <section key={group.id}>
+              {group.title && (
+                <button className="task-group" aria-expanded={shown} onClick={() => setOpen((list) => (list.includes(group.id) ? list.filter((g) => g !== group.id) : [...list, group.id]))}>
+                  <ChevronRight size={14} /><b>{group.title}</b><small className="dim">{group.tasks.length}</small>
+                  <span>{group.tasks.reduce((sum, t) => sum + t.cpu, 0).toFixed(1)} %</span>
+                  <span>{bytes(group.tasks.reduce((sum, t) => sum + t.memory, 0))}</span><i />
+                </button>
+              )}
+              {shown && <ul>{group.tasks.map(row)}</ul>}
+            </section>
           );
         })}
-      </ul>
+      </div>
     </div>
   );
 }
