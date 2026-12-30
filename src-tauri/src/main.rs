@@ -257,6 +257,7 @@ fn main() {
             taskbar::switcher::switcher_view,
             #[cfg(windows)]
             taskbar::pictures::pictures_place,
+            #[cfg(windows)]
             taskbar::pictures::pictures_ratio,
             #[cfg(windows)]
             taskbar::switcher::switcher_mouse,
