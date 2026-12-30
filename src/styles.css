@@ -1243,8 +1243,6 @@ kbd {
 
 .meters {
   display: grid;
-  grid-template-columns: 1fr 230px;
-  gap: 8px;
   min-height: 0;
 }
 

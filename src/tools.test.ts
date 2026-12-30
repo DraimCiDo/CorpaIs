@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
 import { isWanted } from "./behavior";
+import type { Task } from "./bridge";
+import { dockLamps } from "./garland";
+import { groupTasks, sortTasks } from "./tasks";
 import { commonTargets, kindOf, targetsOf } from "./convert";
 import { change, duration, lastWeek, totalOf } from "./screenTime";
 
@@ -30,4 +33,19 @@ it("выключенные карточки оставляют ответы на
   expect(isWanted("volume", false)).toBe(false);
   expect(isWanted("screenshot", false)).toBe(true);
   expect(isWanted("volume", true)).toBe(true);
+});
+
+it("в диспетчере сначала открытые программы", () => {
+  const task = (name: string, kind: Task["kind"], memory: number): Task => ({ name, kind, memory, path: name, cpu: 0, members: [], vital: false });
+  const list = [task("svchost", "system", 9), task("Steam", "app", 5), task("служба", "background", 7), task("Firefox", "app", 8)];
+  expect(groupTasks(sortTasks(list, "memory", "")).map((g) => g.tasks.map((t) => t.name))).toEqual([["Firefox", "Steam"], ["служба"], ["svchost"]]);
+  expect(groupTasks([task("bash", "", 1)])).toHaveLength(1);
+});
+
+it("гирлянда прижатой панели висит только на свободных сторонах", () => {
+  const bottom = dockLamps(600, 48, 17, { shape: "edge", edge: "bottom", width: "full" });
+  expect(bottom.length).toBeGreaterThan(10);
+  expect(bottom.every((l) => l.y === 0 && l.angle === 180)).toBe(true);
+  expect(dockLamps(600, 48, 17, { shape: "edge", edge: "top", width: "full" }).every((l) => l.y === 48)).toBe(true);
+  expect(dockLamps(600, 48, 17, { shape: "island", edge: "bottom", width: "fit" }).some((l) => l.y === 0)).toBe(true);
 });

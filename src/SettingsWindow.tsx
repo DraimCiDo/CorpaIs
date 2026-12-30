@@ -21,6 +21,7 @@ import { Card, Choice, Colors, Folder, Lines, Picks, Programs, Query, Row, Slide
 import { onSettingsPage } from "./settingsPage";
 import { DockPage } from "./window/DockPage";
 import { PillPage } from "./window/PillPage";
+import { DockScene, DockView, viewOf } from "./window/DockScene";
 import { SAMPLE, Stage, StageState } from "./window/Stage";
 
 export type Save = (change: Partial<Settings>) => void;
@@ -253,9 +254,14 @@ function Holidays({ settings, save }: PageProps) {
   return (
     <>
       <Card>
-        <Row title="Новый год на острове" note="Снег и гирлянда: по датам, всегда или никогда">
+        <Row title="Новый год" note="Снег и гирлянда: по датам, всегда или никогда">
           <Choice value={settings.holiday} options={[["dates", "По датам"], ["always", "Всегда"], ["off", "Нет"]]} change={(holiday) => save({ holiday })} />
         </Row>
+        {!linux && (
+          <Row title="Где показывать" note="На панели задач — когда включена своя панель">
+            <Choice value={settings.holidayPlace} options={[["island", "Остров"], ["dock", "Панель задач"], ["both", "Везде"]]} change={(holidayPlace) => save({ holidayPlace })} />
+          </Row>
+        )}
         <Row title="С" note="Каждый год, обе даты включительно">
           <DayPicker label="Начало" value={settings.holidayFrom} change={(holidayFrom) => save({ holidayFrom })} />
         </Row>
@@ -264,7 +270,7 @@ function Holidays({ settings, save }: PageProps) {
         </Row>
       </Card>
       <Card title="Что показывать">
-        <Switch title="Снег из-под острова" on={settings.snow} change={(snow) => save({ snow })} />
+        <Switch title="Снег" note="Идёт из-под острова, а на панели задач — внутри неё" on={settings.snow} change={(snow) => save({ snow })} />
         <Switch title="Шапка снега" note="Только у формы «Капсула»: на вырезе снегу лежать не на чем" on={settings.snowCap} change={(snowCap) => save({ snowCap })} />
         <Row title="Гирлянда" note="«Под музыку» мигает чаще, пока что-то играет" wide>
           <Choice value={settings.garland} options={[["off", "Нет"], ["blink", "Мигает"], ["wave", "Волна"], ["music", "Под музыку"]]} change={(garland) => save({ garland })} />
@@ -794,6 +800,7 @@ export function SettingsWindow() {
   const [draft, setDraft] = useState<Partial<Settings>>({});
   const [mood, setMood] = useState<Mood>("idle");
   const [stage, setStage] = useState<StageState>("music");
+  const [dockView, setDockView] = useState<DockView>("dock");
   const [error, setError] = useState("");
   const [version, setVersion] = useState("");
   const { track } = useTrack(2000);
@@ -823,8 +830,13 @@ export function SettingsWindow() {
   };
   useEffect(() => onSettingsPage((page) => PAGES.some((p) => p.id === page) && go(page)), []);
 
+  const watchDock = (next: Partial<Settings>) => {
+    const view = next.dock && viewOf({ ...settings, ...draft }.dock, next.dock);
+    if (view) setDockView(view);
+  };
   const change: Save = (next) => {
     setDraft({});
+    watchDock(next);
     // Вид выбирают, глядя на него.
     if (next.pillMusic || next.characterMusic !== undefined) setStage("music");
     if (next.downloadStyle) setStage("download");
@@ -835,6 +847,7 @@ export function SettingsWindow() {
     settings, mood, setMood, go,
     save: change,
     peek: (next) => {
+      watchDock(next);
       if (next.opacityOpen !== undefined) setStage("open");
       if (next.opacityClosed !== undefined && stage === "open") setStage("idle");
       setDraft((d) => ({ ...d, ...next }));
@@ -877,6 +890,7 @@ export function SettingsWindow() {
         {!wanted && page.stage && (
           <Stage settings={{ ...settings, ...draft }} mood={mood} state={stage} setState={setStage} track={props.track} />
         )}
+        {!wanted && id === "dock" && <DockScene settings={{ ...settings, ...draft }} view={dockView} setView={setDockView} />}
         <div className="settings-page" key={wanted ? "search" : id}>
           <div className={wanted ? "page-width is-search" : "page-width"}>
             {error && <p className="error" role="alert">{error}</p>}

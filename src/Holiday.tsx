@@ -3,16 +3,16 @@ import { CSSProperties, Ref, memo } from "react";
 import { garland } from "./garland";
 import type { Settings } from "./settings";
 
-const COLORS = ["#ff4d4d", "#ffc83d", "#3ddc84", "#4aa8ff", "#e06bff"];
+export const COLORS = ["#ff4d4d", "#ffc83d", "#3ddc84", "#4aa8ff", "#e06bff"];
 
 /** Разброс без случайности: снежинка с тем же номером всегда падает одинаково. */
-const spread = (i: number, salt: number) => {
+export const spread = (i: number, salt: number) => {
   const v = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;
   return v - Math.floor(v);
 };
 
 /** Сугробы вдоль верхнего края капсулы. */
-function capPath(width: number): string {
+export function capPath(width: number): string {
   const from = 12;
   const to = width - 12;
   let d = `M ${from - 4} 7`;

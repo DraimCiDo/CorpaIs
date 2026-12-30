@@ -41,7 +41,7 @@ export const answers: Record<string, unknown> = {
     };
   }),
   task_list: [["Браузер", 12.4, 1900, 14], ["Visual Studio Code", 3.1, 1200, 9], ["Telegram", 0.4, 310, 1], ["Проводник", 0.2, 180, 1], ["dwm", 1.5, 140, 1]].map(([name, cpu, mb, n]) => ({
-    name, path: `C:\\${name}.exe`, cpu, memory: Number(mb) * 1_048_576, vital: name === "dwm",
+    name, path: `C:\\${name}.exe`, cpu, memory: Number(mb) * 1_048_576, vital: name === "dwm", kind: name === "dwm" ? "system" : name === "Visual Studio Code" ? "background" : "app",
     members: Array.from({ length: Number(n) }, (_, i) => ({ pid: i + 100, name: `${name}.exe` })),
   })),
   convert_pick: ["C:\\Видео\\клип.mp4", "C:\\Видео\\урок.mkv"],
@@ -63,6 +63,7 @@ export const answers: Record<string, unknown> = {
   ],
   dock_pin: { name: "Программа", target: "app", app: "", exe: "" },
   dock_windows_pins: [],
+  pictures_ratio: [1.6, 1.2, 0.8, 1.78],
   start_view: "start",
   recent_files: [
     { name: "Отчёт за декабрь.docx", path: "C:\\Docs\\Отчёт за декабрь.docx", time: minutes(12) },

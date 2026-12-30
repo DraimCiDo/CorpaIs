@@ -73,6 +73,8 @@ pub struct Settings {
     /// «MM-DD», обе даты включительно.
     pub holiday_from: String,
     pub holiday_to: String,
+    /// Где праздник: «island», «dock» или «both».
+    pub holiday_place: String,
     pub snow: bool,
     pub snow_cap: bool,
     /// «off», «blink», «wave» или «music».
@@ -214,6 +216,7 @@ impl Default for Settings {
             holiday: "off".into(),
             holiday_from: "12-15".into(),
             holiday_to: "01-15".into(),
+            holiday_place: "island".into(),
             snow: true,
             snow_cap: true,
             garland: "blink".into(),

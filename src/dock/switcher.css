@@ -3,7 +3,7 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: #000a;
+  background: rgb(0 0 0 / var(--dim));
   animation: switcher-in 0.12s;
 }
 
@@ -80,4 +80,113 @@
   border-radius: 12px;
   background: #0004;
   color: #fff9;
+}
+
+.switcher-card.is-small {
+  border-radius: 16px;
+}
+
+.switcher-card.is-small header {
+  gap: 9px;
+  height: 40px;
+  padding: 0 7px 0 12px;
+  font-size: 13px;
+}
+
+.switcher-card.is-small button {
+  width: 26px;
+  height: 26px;
+}
+
+.switcher-card.is-small .switcher-away {
+  margin: 0 8px 8px;
+}
+
+.switcher-list,
+.switcher-icons {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  padding: 14px;
+  border-radius: 26px;
+  background: #18181df5;
+  box-shadow: inset 0 0 0 1px #ffffff2e;
+  color: #fff;
+}
+
+.switcher-list {
+  display: flex;
+  gap: 14px;
+  max-width: 94vw;
+  height: min(86vh, calc(460px * var(--k)));
+}
+
+.switcher-list ul {
+  width: calc(350px * var(--k));
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  list-style: none;
+}
+
+.switcher-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: calc(46px * var(--k));
+  padding: 0 14px;
+  border-radius: 13px;
+  font-size: calc(14px * var(--k));
+}
+
+.switcher-list li:hover {
+  background: #ffffff12;
+}
+
+.switcher-list .is-selected,
+.switcher-list .is-selected:hover,
+.switcher-icons .is-selected {
+  background: color-mix(in srgb, var(--tone) 38%, #18181d);
+  box-shadow: inset 0 0 0 2px var(--tone);
+}
+
+.switcher-list > div {
+  display: flex;
+  width: calc(620px * var(--k));
+  min-width: 0;
+}
+
+.switcher-list .switcher-away {
+  margin: 0;
+}
+
+.switcher-icons {
+  max-width: 92vw;
+}
+
+.switcher-icons div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.switcher-icons button {
+  display: grid;
+  place-items: center;
+  width: calc(88px * var(--k));
+  height: calc(88px * var(--k));
+  border-radius: 20px;
+}
+
+.switcher-icons b {
+  display: block;
+  /* Длинное название не раздвигает ряд значков. */
+  width: 0;
+  min-width: 100%;
+  margin-top: 10px;
+  font-weight: 500;
+  text-align: center;
 }

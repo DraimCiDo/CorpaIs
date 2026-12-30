@@ -1,5 +1,7 @@
 // Где висят лампочки гирлянды: по всему краю капсулы или по свободным сторонам выреза.
 
+import type { DockSettings } from "./settings";
+
 export type Lamp = {
   x: number;
   y: number;
@@ -56,4 +58,12 @@ export function garland(width: number, height: number, radius: number, gap: numb
     if (pieces[piece].length > 0) lamps.push(pieces[piece].at(Math.min(d, pieces[piece].length)));
   }
   return lamps;
+}
+
+/** Лампочки панели. У прижатой к краю экрана они идут только по свободным сторонам. */
+export function dockLamps(width: number, height: number, radius: number, { shape, edge, width: along }: Pick<DockSettings, "shape" | "edge" | "width">): Lamp[] {
+  if (shape === "island") return garland(width, height, radius, 1, 22).map((l) => ({ ...l, y: l.y - 1 }));
+  const full = along === "full";
+  const lamps = garland(width, height, full ? 0 : 16, 0, 22).filter((l) => !full || (l.x > 2 && l.x < width - 2));
+  return edge === "top" ? lamps : lamps.map((l) => ({ ...l, y: height - l.y, angle: 180 - l.angle }));
 }

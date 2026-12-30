@@ -1,24 +1,25 @@
 // Свои Пуск и Поиск: одно окно, два вида.
 import { CSSProperties, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, ArrowLeft, ChevronRight, Clock3, Download, FileText, Files, Folder, Image, LayoutGrid, Lock, LogOut, Moon, Music, Music2, Pause, Pin as PinIcon, PinOff, Play, Power, RotateCcw, Search, Settings, Settings2, ShieldAlert, SkipBack, SkipForward, UserRound, Video, X, Zap } from "lucide-react";
+import { AppWindow, ArrowLeft, ChevronLeft, ChevronRight, Clock3, Download, FileText, Files, Folder, Image, LayoutGrid, Lock, LogOut, Moon, Music, Music2, Pause, Pin as PinIcon, PinOff, Play, Power, RotateCcw, Search, Settings, Settings2, ShieldAlert, SkipBack, SkipForward, UserRound, Video, X, Zap } from "lucide-react";
 import QRCode from "qrcode";
 import { Account, Found, Recent, announce, call, subscribe } from "../bridge";
 import type { Result } from "../commands";
 import { DockSettings, useSettings } from "../settings";
 import { openSettings } from "../settingsPage";
-import { formatClock } from "../behavior";
+import { formatClock, isLight } from "../behavior";
 import { Kind, useSearch } from "../useSearch";
 import { useTrack } from "../useTrack";
 import { coverColor } from "../wave";
 import { ago } from "../tabs/PhoneLink";
 import { AppIcon, iconSource, toneOf } from "./AppIcon";
-import type { Pin } from "./groups";
+import { Pin, move } from "./groups";
 import "./start.css";
 
 type View = "start" | "search";
 type Card = "power" | "account";
 type Menu = { app: Found; x: number; y: number };
 
+const WHOLE = { gridColumn: "1 / -1" };
 const greeting = (hour: number) => (hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер");
 
 /** Буква раздела в списке всех программ. */
@@ -43,6 +44,8 @@ export function StartMenu() {
   const { settings, save } = useSettings();
   const dock = settings.dock;
   const change = (next: Partial<DockSettings>) => void save({ dock: { ...dock, ...next } });
+  const latest = useRef(dock);
+  latest.current = dock;
   const input = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>("start");
   const [shown, setShown] = useState(false);
@@ -76,7 +79,7 @@ export function StartMenu() {
       setView(next === "search" ? "search" : "start");
       setQuery("");
       setKind(null);
-      setAll(false);
+      setAll(latest.current.startFirst === "all");
       setError("");
       setShown(true);
       setTimeout(() => input.current?.focus(), 30);
@@ -103,7 +106,7 @@ export function StartMenu() {
   }, [query, kind]);
 
   const openTab = useCallback((tab: string) => announce("open-tab", tab), []);
-  const results = useSearch(query, openTab, fail, view === "search" ? 9 : 8, kind);
+  const results = useSearch(query, openTab, fail, view === "search" ? dock.searchCount : 8, kind);
   const listed = query || kind === "commands";
 
   const run = async (result: Result, admin = false, folder = false) => {
@@ -129,7 +132,7 @@ export function StartMenu() {
         setCard(null);
       } else if (query) setQuery("");
       else if (kind) setKind(null);
-      else if (all) setAll(false);
+      else if (all && dock.startFirst === "pins") setAll(false);
       else hide();
     } else if (e.key === "Backspace" && !query && kind) {
       setKind(null);
@@ -168,8 +171,11 @@ export function StartMenu() {
     setSince(Date.now());
   };
   // Поставленное недавно стоит третьим рядом, пока для него есть место.
-  const fresh = pins.length <= 10 ? added.filter((app) => !pinned(app.target)) : [];
+  const fresh = dock.startFresh && pins.length <= 2 * dock.startColumns ? added.filter((app) => !pinned(app.target)) : [];
 
+  // Значки находок: у Поиска свой размер, у Пуска — как у его плиток.
+  const zoom = (view === "search" ? dock.searchIcon : dock.startIcon) / 100;
+  const tile = { zoom, names: view === "search" || dock.startNames };
   const chosen = KINDS.find(([id]) => id === kind);
   const field = (
     <label className="start-field start-isle">
@@ -191,7 +197,7 @@ export function StartMenu() {
             onClick={() => void run(result)}
             onContextMenu={result.target?.startsWith("shell:") ? context({ name: result.title, target: result.target }) : undefined}
           >
-            <span className="start-icon">{result.target ? <LazyIcon target={result.target} /> : <result.icon size={20} />}</span>
+            <span className="start-icon">{result.target ? <LazyIcon target={result.target} size={Math.round(24 * zoom)} /> : <result.icon size={Math.round(20 * zoom)} />}</span>
             <b className="line">{result.title}</b>
             <small className="line">{armed === result.id ? "Нажмите ещё раз" : result.hint}</small>
           </button>
@@ -199,16 +205,24 @@ export function StartMenu() {
       ))}
     </ul>
   ) : <p className="start-empty">Ничего не нашлось</p>;
+  const tiled = view === "start" && dock.startApps === "grid";
   const everyApp = (
     <div className="start-all">
       {sections.map(([letter, list]) => (
         <div key={letter}>
           <h3>{letter}</h3>
-          {list.map((app) => (
-            <button key={app.target} onClick={() => open(app.target)} onContextMenu={context(app)}>
-              <LazyIcon target={app.target} /><span className="line">{app.name}</span>
-            </button>
-          ))}
+          <div className={tiled ? "start-tiles" : undefined}>
+            {list.map((app) => tiled ? (
+              <button key={app.target} className="start-app" title={app.name} onClick={() => open(app.target)} onContextMenu={context(app)}>
+                <span className="start-tile"><LazyIcon target={app.target} size={Math.round(34 * zoom)} /></span>
+                {dock.startNames && <span className="start-name">{app.name}</span>}
+              </button>
+            ) : (
+              <button key={app.target} onClick={() => open(app.target)} onContextMenu={context(app)}>
+                <LazyIcon target={app.target} size={Math.round(24 * zoom)} /><span className="line">{app.name}</span>
+              </button>
+            ))}
+          </div>
         </div>
       ))}
     </div>
@@ -228,20 +242,20 @@ export function StartMenu() {
     <>
       <div className="start-line">
         {field}
-        {!query && !kind && KINDS.map(([id, title, Icon]) => (
+        {dock.searchButtons && !query && !kind && KINDS.map(([id, title, Icon]) => (
           <button key={id} className="start-round start-isle" aria-label={title} title={title} onClick={() => { setKind(id); input.current?.focus(); }}><Icon size={18} /></button>
         ))}
       </div>
       {listed ? <section className="start-isle start-drop">{found}</section>
         : kind === "apps" ? <section className="start-isle start-drop">{everyApp}</section>
           : kind === "files" ? <section className="start-isle start-drop">{fileList}</section>
-            : files.length || pins.length ? (
+            : dock.searchStrip && (files.length || pins.length) ? (
               <section className="start-isle start-strip">
                 <h2>{files.length ? "Недавно открытые" : "Закреплённые"}</h2>
                 <div>
                   {files.length
-                    ? files.slice(0, 7).map((f) => <Tile key={f.path} name={f.name} app="" exe={f.path} onClick={() => open(f.path)} />)
-                    : pins.slice(0, 7).map((p) => <PinTile key={p.target} pin={p} open={open} context={context} />)}
+                    ? files.slice(0, 7).map((f) => <Tile look={tile} key={f.path} name={f.name} app="" exe={f.path} onClick={() => open(f.path)} />)
+                    : pins.slice(0, 7).map((p) => <PinTile look={tile} key={p.target} pin={p} open={open} context={context} />)}
                 </div>
               </section>
             ) : null}
@@ -254,31 +268,34 @@ export function StartMenu() {
   };
   const start = (
     <>
-      <div className={`start-isles${query || all ? " is-one" : ""}`}>
+      <div className={`start-isles${query || all ? " is-one" : ""}`} style={query || all ? undefined : {
+        gridTemplateColumns: `minmax(0, 1fr)${dock.startAside || (dock.startHero && dock.startPlayer) ? " 262px" : ""}`,
+        gridTemplateRows: `${dock.startHero || dock.startPlayer ? "150px " : ""}minmax(0, 1fr)`,
+      }}>
         {query ? <section className="start-isle start-main">{found}</section> : all ? (
           <section className="start-isle start-main">
-            <header><button className="start-chip" onClick={() => setAll(false)}><ArrowLeft size={14} />Назад</button><h2>Все программы</h2></header>
+            <header><button className="start-chip" onClick={() => setAll(false)}><ArrowLeft size={14} />{dock.startFirst === "all" ? "Закреплённые" : "Назад"}</button><h2>Все программы</h2></header>
             {everyApp}
           </section>
         ) : (
           <>
-            <Hero name={account?.name ?? ""} picture={wallpaper.picture} time={(now) => formatClock(now, settings.timeFormat, false)} />
-            <Now active={shown} />
-            <section className="start-isle start-main">
+            {dock.startHero && <Hero whole={!dock.startPlayer} name={account?.name ?? ""} picture={wallpaper.picture} time={(now) => formatClock(now, settings.timeFormat, false)} />}
+            {dock.startPlayer && <Now whole={!dock.startHero} active={shown} />}
+            <section className="start-isle start-main" style={dock.startAside ? undefined : WHOLE}>
               <header><h2>Закреплённые</h2><button className="start-chip" onClick={() => setAll(true)}>Все программы<ChevronRight size={14} /></button></header>
               <div className="start-scroll">
-                {pins.length ? <div className="start-tiles">{pins.map((p) => <PinTile key={p.target} pin={p} open={open} context={context} />)}</div> : (
+                {pins.length ? <div className="start-tiles">{pins.map((p) => <PinTile look={tile} key={p.target} pin={p} open={open} context={context} />)}</div> : (
                   <button className="start-hint" onClick={() => setAll(true)}><LayoutGrid size={18} />Откройте «Все программы» и закрепите нужное правой кнопкой</button>
                 )}
                 {fresh.length > 0 && (
                   <>
                     <h3>Недавно добавленные</h3>
-                    <div className="start-tiles">{fresh.map((app) => <PinTile key={app.target} pin={{ ...app, app: "", exe: "" }} open={open} context={context} />)}</div>
+                    <div className="start-tiles">{fresh.map((app) => <PinTile look={tile} key={app.target} pin={{ ...app, app: "", exe: "" }} open={open} context={context} />)}</div>
                   </>
                 )}
               </div>
             </section>
-            <section className="start-isle start-aside">
+            {dock.startAside && <section className="start-isle start-aside">
               <header><h2>Недавние</h2>{files.length > 0 && <button className="start-clear" onClick={clear}>Очистить</button>}</header>
               <div className="start-scroll">{dock.recent ? fileList : <p className="start-empty">Недавние файлы выключены в настройках</p>}</div>
               <div className="start-folders">
@@ -287,7 +304,7 @@ export function StartMenu() {
                   return <button key={target} title={name} aria-label={name} style={{ background: color }} onClick={() => open(target)}><Icon size={17} /></button>;
                 })}
               </div>
-            </section>
+            </section>}
           </>
         )}
       </div>
@@ -321,10 +338,16 @@ export function StartMenu() {
     </>
   );
 
+  const place = menu ? pins.findIndex((p) => p.target === menu.app.target) : -1;
+  const color = view === "search" ? dock.searchColor : dock.startColor;
   return (
     <div
-      className={`start-window is-${view} is-${dock.edge}${shown ? " is-shown" : ""}`}
-      style={{ "--glass": `${Math.max(dock.opacity, 80)}%` } as CSSProperties}
+      className={`start-window is-${view} is-${dock.edge}${shown ? " is-shown" : ""}${dock.startPlain ? " is-plain" : ""}`}
+      data-theme={color ? (isLight(color) ? "light" : "dark") : undefined}
+      style={{
+        "--glass": `${Math.max(dock.opacity, 80)}%`, "--cols": dock.startColumns, "--zoom": zoom,
+        ...(color && { "--solid": color, "--bg": color }),
+      } as CSSProperties}
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
@@ -339,6 +362,12 @@ export function StartMenu() {
       {menu && (
         <div className="start-menu" style={{ left: menu.x, top: menu.y }} onClick={() => setMenu(null)}>
           <button onClick={() => void pinStart(menu.app).catch(fail)}>{pinned(menu.app.target) ? <PinOff size={16} /> : <PinIcon size={16} />}{pinned(menu.app.target) ? "Убрать из Пуска" : "Закрепить в Пуске"}</button>
+          {view === "start" && !all && !query && place >= 0 && (
+            <span className="start-move">
+              <button disabled={place === 0} onClick={() => change({ startPins: move(pins, place, place - 1) })}><ChevronLeft size={16} />Левее</button>
+              <button disabled={place === pins.length - 1} onClick={() => change({ startPins: move(pins, place, place + 1) })}>Правее<ChevronRight size={16} /></button>
+            </span>
+          )}
           <button onClick={() => void pinDock(menu.app).catch(fail)}>{dock.pins.some((p) => p.target === menu.app.target) ? <PinOff size={16} /> : <PinIcon size={16} />}{dock.pins.some((p) => p.target === menu.app.target) ? "Убрать с панели задач" : "Закрепить на панели задач"}</button>
           <button onClick={() => open(menu.app.target, true)}><ShieldAlert size={16} />Запустить от имени администратора</button>
         </div>
@@ -347,14 +376,14 @@ export function StartMenu() {
   );
 }
 
-function Hero({ name, picture, time }: { name: string; picture: string; time: (now: Date) => string }) {
+function Hero({ whole, name, picture, time }: { whole: boolean; name: string; picture: string; time: (now: Date) => string }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 5000);
     return () => clearInterval(timer);
   }, []);
   return (
-    <section className="start-isle start-hero" style={picture ? { backgroundImage: `linear-gradient(90deg, #000a, #0003 70%), url("${picture}")` } : undefined}>
+    <section className="start-isle start-hero" style={{ ...(whole && WHOLE), ...(picture && { backgroundImage: `linear-gradient(90deg, #000a, #0003 70%), url("${picture}")` }) }}>
       <b>{greeting(now.getHours())}{name && `, ${name}`}</b>
       <strong>{time(now)}</strong>
       <span>{now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span>
@@ -363,7 +392,7 @@ function Hero({ name, picture, time }: { name: string; picture: string; time: (n
 }
 
 /** Что играет. Плеер спрашивается, только пока Пуск открыт. */
-function Now({ active }: { active: boolean }) {
+function Now({ whole, active }: { whole: boolean; active: boolean }) {
   const { track, refresh } = useTrack(2000, active);
   const [color, setColor] = useState("");
   const art = track?.art ?? "";
@@ -374,9 +403,9 @@ function Now({ active }: { active: boolean }) {
     return () => void (stale = true);
   }, [art]);
   const control = (action: "toggle" | "next" | "previous") => () => void call("media_control", { action }).then(() => setTimeout(() => void refresh(), 350), console.error);
-  if (!track) return <section className="start-isle start-now is-quiet"><Music2 size={22} /><span>Сейчас ничего не играет</span></section>;
+  if (!track) return <section className="start-isle start-now is-quiet" style={whole ? WHOLE : undefined}><Music2 size={22} /><span>Сейчас ничего не играет</span></section>;
   return (
-    <section className="start-isle start-now" style={{ "--tone": color || "var(--accent)", ...(art && { backgroundImage: `linear-gradient(#0003, #000c), url("${art}")` }) } as CSSProperties}>
+    <section className="start-isle start-now" style={{ ...(whole && WHOLE), "--tone": color || "var(--accent)", ...(art && { backgroundImage: `linear-gradient(#0003, #000c), url("${art}")` }) } as CSSProperties}>
       <b className="line">{track.title}</b>
       <span className="line">{track.artist}</span>
       <div>
@@ -388,7 +417,9 @@ function Now({ active }: { active: boolean }) {
   );
 }
 
-function Tile({ name, app, exe, onClick, onContextMenu }: { name: string; app: string; exe: string; onClick: () => void; onContextMenu?: (e: React.MouseEvent) => void }) {
+type TileLook = { zoom: number; names: boolean };
+
+function Tile({ name, app, exe, look, onClick, onContextMenu }: { name: string; app: string; exe: string; look: TileLook; onClick: () => void; onContextMenu?: (e: React.MouseEvent) => void }) {
   const [tone, setTone] = useState("");
   useEffect(() => {
     let stale = false;
@@ -397,15 +428,15 @@ function Tile({ name, app, exe, onClick, onContextMenu }: { name: string; app: s
   }, [app, exe]);
   return (
     <button className="start-app" title={name} onClick={onClick} onContextMenu={onContextMenu}>
-      <span className="start-tile" style={tone ? ({ "--tone": tone } as CSSProperties) : undefined}><AppIcon app={app} exe={exe} size={34} /></span>
-      <span className="start-name">{name}</span>
+      <span className="start-tile" style={tone ? ({ "--tone": tone } as CSSProperties) : undefined}><AppIcon app={app} exe={exe} size={Math.round(34 * look.zoom)} /></span>
+      {look.names && <span className="start-name">{name}</span>}
     </button>
   );
 }
 
-function PinTile({ pin, open, context }: { pin: Pin; open: (target: string) => void; context: (app: Found) => (e: React.MouseEvent) => void }) {
+function PinTile({ pin, look, open, context }: { pin: Pin; look: TileLook; open: (target: string) => void; context: (app: Found) => (e: React.MouseEvent) => void }) {
   const [app, exe] = pin.app || pin.exe ? [pin.app, pin.exe] : iconSource(pin.target);
-  return <Tile name={pin.name} app={app} exe={exe} onClick={() => open(pin.target)} onContextMenu={context(pin)} />;
+  return <Tile look={look} name={pin.name} app={app} exe={exe} onClick={() => open(pin.target)} onContextMenu={context(pin)} />;
 }
 
 const Round = ({ title, color, icon: Icon, onClick }: { title: string; color: string; icon: typeof Lock; onClick: () => void }) => (
@@ -413,7 +444,7 @@ const Round = ({ title, color, icon: Icon, onClick }: { title: string; color: st
 );
 
 /** Программ сотни: значок спрашивается, только когда строка показалась. */
-function LazyIcon({ target }: { target: string }) {
+function LazyIcon({ target, size }: { target: string; size: number }) {
   const place = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
@@ -422,5 +453,5 @@ function LazyIcon({ target }: { target: string }) {
     return () => watcher.disconnect();
   }, []);
   const [app, exe] = iconSource(target);
-  return <span ref={place} className="start-lazy">{seen && <AppIcon app={app} exe={exe} size={24} />}</span>;
+  return <span ref={place} className="start-lazy" style={{ width: size, height: size }}>{seen && <AppIcon app={app} exe={exe} size={size} />}</span>;
 }

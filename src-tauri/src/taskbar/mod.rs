@@ -7,6 +7,7 @@
 pub mod config;
 mod icons;
 mod keys;
+pub mod pictures;
 pub mod shell;
 pub mod start;
 pub mod switcher;
@@ -236,7 +237,7 @@ fn arrange(app: &AppHandle, running: &mut Running, dock: &Dock) -> Result<(), St
 
 /// Приводит панель в соответствие с настройками. Звать не из потока событий.
 pub fn refresh(app: &AppHandle) {
-    let switcher = switcher::apply(app, dock(app).is_some_and(|d| d.alt_tab));
+    let switcher = dock(app).map_or(Ok(()), |dock| switcher::apply(app, &dock));
     for error in [sync(app), switcher].into_iter().filter_map(Result::err) {
         let _ = app.emit("failure", error);
     }
@@ -298,6 +299,9 @@ fn halt(app: &AppHandle, running: &mut Option<Running>) -> Result<(), String> {
     shell::restore(&data(app));
     was.watchdog = None;
     for (_, window) in docks(app) {
+        if let Some(own) = handle(&window) {
+            pictures::forget(own.0 as isize);
+        }
         let _ = window.destroy();
     }
     if let Some(window) = app.get_webview_window("start") {
@@ -493,10 +497,18 @@ pub fn start_toggle(view: String, x: f64, inset: f64, window: WebviewWindow) -> 
     let index: usize = window.label().trim_start_matches("dock-").parse().unwrap_or(0);
     let screens = windows::screens();
     let screen = screens.get(index).or(screens.first()).ok_or("Нет монитора")?;
-    let (width, height) = if view == "search" { (584.0, 464.0) } else { (804.0, 602.0) };
+    // Поля в 12 точек вокруг плиток прозрачные.
+    let (width, height) = if view == "search" {
+        let row = 44.0 * (f64::from(settings.search_icon) / 100.0).max(1.0);
+        (f64::from(settings.search_width) + 24.0, 96.0 + row * f64::from(settings.search_count))
+    } else {
+        let size = f64::from(settings.start_size) / 100.0;
+        (780.0 * size + 24.0, 578.0 * size + 24.0)
+    };
     let px = |v: f64| (v * screen.scale).round() as i32;
     let area = screen.rect;
-    let height = px(height).min(area.bottom - area.top - px(inset));
+    let above = if view == "search" { (area.bottom - area.top) * settings.search_top as i32 / 100 } else { 0 };
+    let height = px(height).min(area.bottom - area.top - px(inset).max(above));
     let left = if view == "search" {
         (area.left + area.right - px(width)) / 2
     } else {
@@ -504,7 +516,7 @@ pub fn start_toggle(view: String, x: f64, inset: f64, window: WebviewWindow) -> 
     };
     let top = if view == "search" {
         // Поиск — в верхней части экрана, где бы ни стояла панель.
-        area.top + (area.bottom - area.top) / 5
+        area.top + (area.bottom - area.top) * settings.search_top as i32 / 100
     } else if settings.edge == "top" { area.top + px(inset) } else { area.bottom - px(inset) - height };
     let own = handle(&panel).ok_or("Нет окна")?;
     panel.emit_to("start", "start-show", &view).map_err(|e| e.to_string())?;

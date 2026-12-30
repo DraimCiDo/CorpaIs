@@ -94,7 +94,7 @@ export function Stage({ settings, mood, state, setState, track }: {
 
   // Снизу остаётся место для переключателя, а крупный остров ужимается под сцену.
   const zoom = Math.min(settings.scale / 100, (room.width - 48) / size.width, (room.height - 62) / (size.height + top));
-  const festive = settings.holiday !== "off" && !open;
+  const festive = settings.holiday !== "off" && settings.holidayPlace !== "dock" && !open;
   const weather = settings.pillTemperature && !settings.hiddenBlocks.includes("weather") ? forecast : null;
   const kind = (playing && settings.characterMusic) || settings.character;
 

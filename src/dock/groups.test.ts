@@ -13,6 +13,16 @@ describe("кнопки панели", () => {
     expect(groups.map((g) => g.windows.map((w) => w.id))).toEqual([[2], [3], [1, 4]]);
   });
 
+  it("все окна папок встают к закреплённому Проводнику", () => {
+    const exe = "C:\\Windows\\explorer.exe";
+    const groups = groupWindows(
+      [pin("File Explorer", "Microsoft.Windows.Explorer", "File Explorer")],
+      [win(1, { exe }), win(2, { app: "Microsoft.Windows.Explorer", exe }), win(3, { app: "Microsoft.Windows.ControlPanel", exe })],
+    );
+    expect(groups.map((g) => g.windows.map((w) => w.id))).toEqual([[1, 2], [3]]);
+    expect(groupWindows([], [win(1, { exe }), win(2, { app: "Microsoft.Windows.Explorer", exe })])).toHaveLength(1);
+  });
+
   it("сайт-программа не попадает к браузеру", () => {
     const groups = groupWindows([pin("Chrome", "", "C:\\chrome.exe")], [win(1, { app: "Chrome._crx_abc", exe: "C:\\chrome.exe" })]);
     expect(groups[0].windows).toEqual([]);

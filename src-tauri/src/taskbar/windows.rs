@@ -534,12 +534,20 @@ pub fn claim_foreground() {
 pub fn activate(window: HWND) {
     claim_foreground();
     unsafe {
-        if IsIconic(window).as_bool() {
+        let was_away = IsIconic(window).as_bool();
+        if was_away {
             let _ = ShowWindowAsync(window, SW_RESTORE);
         }
         if !SetForegroundWindow(window).as_bool() || GetForegroundWindow() != window {
             thread::sleep(Duration::from_millis(30));
             if GetForegroundWindow() != window {
+                SwitchToThisWindow(window, true);
+            }
+        }
+        // Окно администратора чужую просьбу развернуться не слышит, а Windows — да.
+        if was_away {
+            thread::sleep(Duration::from_millis(60));
+            if IsIconic(window).as_bool() {
                 SwitchToThisWindow(window, true);
             }
         }

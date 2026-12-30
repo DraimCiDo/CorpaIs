@@ -2,8 +2,8 @@
 //! Устройство — из PixelPerch (MIT), см. THIRD_PARTY.md.
 //!
 //! Перехват клавиш живёт в своём потоке и только передаёт, что нажали. Окно
-//! переключателя рисует карточки, а картинки окон поверх них — сама Windows
-//! (миниатюры DWM). Фокуса оно не берёт.
+//! переключателя рисует карточки, а живые картинки поверх них — `pictures`.
+//! Фокуса оно не берёт, кроме одного случая: см. `on_front`.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,32 +11,41 @@ use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{
-    DwmGetWindowAttribute, DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
-    DWMWA_EXTENDED_FRAME_BOUNDS, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
-    DWM_TNP_RECTSOURCE, DWM_TNP_VISIBLE,
-};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
 };
+use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_LCONTROL, VK_LEFT, VK_LMENU,
     VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowRect, IsIconic, PostThreadMessageW,
-    SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
-    WM_QUIT, WM_SYSKEYDOWN,
+    CallNextHookEx, GetForegroundWindow, GetMessageW, IsIconic, IsWindowVisible, PostThreadMessageW,
+    SetForegroundWindow, SetWindowsHookExW, UnhookWindowsHookEx, EVENT_SYSTEM_FOREGROUND, KBDLLHOOKSTRUCT,
+    LLKHF_ALTDOWN, MSG, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
 };
 
-use super::{handle, keys, put, windows as list};
+use super::{handle, keys, pictures, put, windows as list, Dock};
 
-/// Быстрое Alt+Tab только меняет окна: раньше этого ничего не показывается.
-const SHOW_AFTER: Duration = Duration::from_millis(90);
+/// Что из настроек важно самому переключателю.
+struct Options {
+    /// Быстрое Alt+Tab только меняет окна: раньше этого ничего не показывается.
+    delay: Duration,
+    minimized: bool,
+    own_screen: bool,
+}
+
+static OPTIONS: Mutex<Options> =
+    Mutex::new(Options { delay: Duration::from_millis(90), minimized: true, own_screen: false });
+
+fn show_after() -> Duration {
+    OPTIONS.lock().map_or(Duration::from_millis(90), |o| o.delay)
+}
+
 /// Проверка, что Alt ещё держат: отпускание может потеряться на экране блокировки.
 const WATCH: Duration = Duration::from_millis(120);
 
@@ -47,6 +56,8 @@ enum Says {
     Close,
     Cancel,
     Done,
+    /// Alt+Tab открыла сама Windows: переключатель занимает её место.
+    Instead(i64),
     /// Щелчок по карточке.
     Pick(isize),
 }
@@ -172,6 +183,25 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
     CallNextHookEx(None, code, wparam, lparam)
 }
 
+/// Над окном администратора Windows не отдаёт нажатия перехвату и открывает своё
+/// переключение. Но оно принадлежит Проводнику, и над ним перехват снова слышит
+/// всё: свой ряд встаёт на его место.
+unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, window: HWND, _: i32, _: i32, _: u32, _: u32) {
+    const THEIRS: [&str; 2] = ["XamlExplorerHostIslandWindow", "MultitaskingViewFrame"];
+    if !THEIRS.contains(&list::class_of(window).as_str()) {
+        return;
+    }
+    // Так же выглядит Win+Tab, а Ctrl+Alt+Tab открывают, чтобы отпустить клавиши.
+    if !is_down(VK_MENU) || is_down(VK_CONTROL) || is_down(VK_LWIN) || is_down(VK_RWIN) {
+        return;
+    }
+    let first = KEYBOARD.with_borrow_mut(|keyboard| !std::mem::replace(&mut keyboard.open, true));
+    if first {
+        CLOSED.store(false, Ordering::Relaxed);
+        tell(Says::Instead(if is_down(VK_SHIFT) { -1 } else { 1 }));
+    }
+}
+
 /// Окно в списке переключателя.
 #[derive(Clone, PartialEq, Serialize)]
 pub struct Item {
@@ -193,51 +223,29 @@ pub struct View {
 }
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
-/// Живые картинки: окно и его миниатюра.
-static THUMBS: Mutex<Vec<(isize, isize)>> = Mutex::new(Vec::new());
-
-/// Видимая часть окна внутри него самого: без невидимых рамок для мыши.
-fn visible_part(window: HWND) -> Option<RECT> {
-    unsafe {
-        if IsIconic(window).as_bool() {
-            return None;
-        }
-        let (mut whole, mut seen) = (RECT::default(), RECT::default());
-        GetWindowRect(window, &mut whole).ok()?;
-        let size = size_of::<RECT>() as u32;
-        DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, (&mut seen as *mut RECT).cast(), size).ok()?;
-        (seen.right > seen.left && seen.bottom > seen.top).then_some(RECT {
-            left: seen.left - whole.left,
-            top: seen.top - whole.top,
-            right: seen.right - whole.left,
-            bottom: seen.bottom - whole.top,
-        })
-    }
+/// Показан ли переключатель.
+pub fn is_open() -> bool {
+    VIEW.lock().is_ok_and(|v| v.is_some())
 }
 
 fn item(window: HWND) -> Item {
     let (app, exe) = list::owner(window);
-    let ratio = visible_part(window).map_or(0.0, |r| f64::from(r.right - r.left) / f64::from(r.bottom - r.top));
-    Item { id: window.0 as isize, title: list::title_of(window), app, exe, ratio }
+    Item { id: window.0 as isize, title: list::title_of(window), app, exe, ratio: pictures::ratio(window) }
 }
 
 fn chosen(step: i64, count: usize) -> usize {
     step.rem_euclid(count.max(1) as i64) as usize
 }
 
-fn forget_thumbs() {
-    if let Ok(mut thumbs) = THUMBS.lock() {
-        for (_, thumb) in thumbs.drain(..) {
-            let _ = unsafe { DwmUnregisterThumbnail(thumb) };
-        }
-    }
-}
-
 struct Open {
     windows: Vec<isize>,
+    /// Окно, с которого начали.
+    front: Option<isize>,
     step: i64,
     since: Instant,
     shown: bool,
+    /// Переключатель держит фокус: иначе клавиши ушли бы окну администратора.
+    focused: bool,
 }
 
 struct Worker {
@@ -250,7 +258,7 @@ impl Worker {
         loop {
             let wait = match &self.open {
                 None => None,
-                Some(open) if !open.shown => Some(SHOW_AFTER.saturating_sub(open.since.elapsed())),
+                Some(open) if !open.shown => Some(show_after().saturating_sub(open.since.elapsed())),
                 Some(_) => Some(WATCH),
             };
             let says = match wait {
@@ -269,7 +277,16 @@ impl Worker {
         match says {
             Says::Next => self.go(1),
             Says::Back => self.go(-1),
-            Says::Cancel => self.hide(),
+            Says::Instead(by) => {
+                if self.open.is_none() {
+                    self.go(by);
+                    self.reveal(true);
+                }
+            }
+            Says::Cancel => {
+                let back = self.open.as_ref().filter(|o| o.focused).and_then(|o| o.front);
+                self.finish(back);
+            }
             Says::Done => {
                 let window = self.open.as_ref().and_then(|o| o.windows.get(chosen(o.step, o.windows.len())).copied());
                 self.finish(window);
@@ -296,11 +313,23 @@ impl Worker {
             }
             return;
         }
-        let windows: Vec<isize> = list::tasks().iter().map(|w| w.0 as isize).collect();
+        let mut all = list::tasks();
+        let first = all.first().map(|w| w.0 as isize);
+        if let Ok(options) = OPTIONS.lock() {
+            let screen = |w: HWND| unsafe { MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY) };
+            let here = screen(unsafe { GetForegroundWindow() });
+            all.retain(|w| {
+                Some(w.0 as isize) == first
+                    || ((options.minimized || !unsafe { IsIconic(*w) }.as_bool())
+                        && (!options.own_screen || screen(*w) == here))
+            });
+        }
+        let windows: Vec<isize> = all.iter().map(|w| w.0 as isize).collect();
         // Первым стоит нынешнее окно; если впереди рабочий стол, начинать с него незачем.
-        let front = unsafe { GetForegroundWindow() }.0 as isize;
-        let step = if by > 0 && windows.first() != Some(&front) { 0 } else { by };
-        self.open = Some(Open { windows, step, since: Instant::now(), shown: false });
+        let front = unsafe { GetForegroundWindow() };
+        let started = first == Some(front.0 as isize) || list::class_of(front).starts_with("Xaml");
+        let step = if by > 0 && !started { 0 } else { by };
+        self.open = Some(Open { windows, front: first, step, since: Instant::now(), shown: false, focused: false });
     }
 
     fn tick(&mut self) {
@@ -310,8 +339,7 @@ impl Worker {
             return self.on(Says::Done);
         }
         if !open.shown {
-            open.shown = true;
-            return self.show();
+            return self.reveal(false);
         }
         // Закрытое окно уходит из ряда, выбор остаётся на том же месте.
         let alive = list::tasks();
@@ -322,6 +350,14 @@ impl Worker {
             open.step = at.min(open.windows.len().saturating_sub(1)) as i64;
             self.report();
         }
+    }
+
+    fn reveal(&mut self, focused: bool) {
+        if let Some(open) = &mut self.open {
+            open.shown = true;
+            open.focused = focused;
+        }
+        self.show(focused);
     }
 
     /// Рассказывает странице, что показывать.
@@ -339,7 +375,7 @@ impl Worker {
         *view = Some(next);
     }
 
-    fn show(&self) {
+    fn show(&self, focused: bool) {
         let Some(window) = self.app.get_webview_window("switcher") else { return };
         let Some(own) = handle(&window) else { return };
         let monitor = unsafe { MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY) }.0 as isize;
@@ -354,6 +390,17 @@ impl Worker {
         put(own, screen.rect);
         put(own, screen.rect);
         let _ = window.show();
+        if focused {
+            // Показывает окно поток событий: фокус берётся, когда оно уже видно.
+            for _ in 0..40 {
+                if unsafe { IsWindowVisible(own) }.as_bool() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(4));
+            }
+            list::claim_foreground();
+            let _ = unsafe { SetForegroundWindow(own) };
+        }
     }
 
     fn hide(&mut self) {
@@ -366,8 +413,10 @@ impl Worker {
         }
         if let Some(window) = self.app.get_webview_window("switcher") {
             let _ = window.hide();
+            if let Some(own) = handle(&window) {
+                pictures::forget(own.0 as isize);
+            }
         }
-        forget_thumbs();
         let _ = self.app.emit("switcher", View::default());
     }
 
@@ -412,6 +461,8 @@ fn start(app: &AppHandle) -> Result<Switcher, String> {
             return;
         };
         let _ = ready.send(Some(GetCurrentThreadId()));
+        // Снимается само вместе с потоком.
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_front), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {}
         let _ = UnhookWindowsHookEx(installed);
@@ -420,7 +471,15 @@ fn start(app: &AppHandle) -> Result<Switcher, String> {
 }
 
 /// Приводит переключатель к настройке.
-pub fn apply(app: &AppHandle, on: bool) -> Result<(), String> {
+pub fn apply(app: &AppHandle, dock: &Dock) -> Result<(), String> {
+    let on = dock.alt_tab;
+    if let Ok(mut options) = OPTIONS.lock() {
+        *options = Options {
+            delay: Duration::from_millis(dock.alt_delay.into()),
+            minimized: dock.alt_minimized,
+            own_screen: dock.alt_own_screen,
+        };
+    }
     let mut switcher = SWITCHER.lock().map_err(|e| e.to_string())?;
     if on && switcher.is_none() {
         *switcher = Some(start(app)?);
@@ -443,67 +502,6 @@ pub fn stop() {
 #[tauri::command(async)]
 pub fn switcher_view() -> View {
     VIEW.lock().ok().and_then(|v| v.clone()).unwrap_or_default()
-}
-
-/// Место живой картинки на странице.
-#[derive(Deserialize)]
-pub struct Place {
-    id: isize,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    opacity: f64,
-}
-
-/// Двигает живые картинки вслед за карточками.
-#[tauri::command(async)]
-pub fn switcher_place(places: Vec<Place>, window: WebviewWindow) -> Result<(), String> {
-    // Ряд мог закрыться, пока просьба шла.
-    if !VIEW.lock().is_ok_and(|v| v.is_some()) {
-        return Ok(());
-    }
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let own = handle(&window).ok_or("Нет окна")?;
-    let mut thumbs = THUMBS.lock().map_err(|e| e.to_string())?;
-    thumbs.retain(|(id, thumb)| {
-        let wanted = places.iter().any(|p| p.id == *id);
-        if !wanted {
-            let _ = unsafe { DwmUnregisterThumbnail(*thumb) };
-        }
-        wanted
-    });
-    for place in places {
-        let source = HWND(place.id as *mut _);
-        let Some(part) = visible_part(source) else { continue };
-        let known = thumbs.iter().find(|(id, _)| *id == place.id).map(|(_, thumb)| *thumb);
-        let thumb = match known {
-            Some(thumb) => thumb,
-            None => match unsafe { DwmRegisterThumbnail(own, source) } {
-                Ok(thumb) => {
-                    thumbs.push((place.id, thumb));
-                    thumb
-                }
-                Err(_) => continue,
-            },
-        };
-        let px = |v: f64| (v * scale).round() as i32;
-        let look = DWM_THUMBNAIL_PROPERTIES {
-            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | DWM_TNP_VISIBLE,
-            rcDestination: RECT {
-                left: px(place.x),
-                top: px(place.y),
-                right: px(place.x + place.width),
-                bottom: px(place.y + place.height),
-            },
-            rcSource: part,
-            opacity: (place.opacity.clamp(0.0, 1.0) * 255.0) as u8,
-            fVisible: true.into(),
-            ..Default::default()
-        };
-        let _ = unsafe { DwmUpdateThumbnailProperties(thumb, &look) };
-    }
-    Ok(())
 }
 
 /// Мышью: щелчок по карточке, крестик и колесо.

@@ -116,7 +116,7 @@ export type Account = { name: string; picture: string | null; hibernate: boolean
 export type AppNotices = { allowed: boolean; list: PhoneNotice[] };
 export type Member = { pid: number; name: string };
 /** Программа со всеми своими процессами. */
-export type Task = { name: string; path: string; cpu: number; memory: number; members: Member[]; vital: boolean };
+export type Task = { name: string; path: string; cpu: number; memory: number; members: Member[]; vital: boolean; kind: "app" | "background" | "system" | "" };
 
 type Commands = {
   notices: [undefined, AppNotices];
@@ -147,7 +147,8 @@ type Commands = {
   wallpaper: [{ known: string }, { key: string; picture: string } | null];
   apps_added: [undefined, Found[]];
   switcher_view: [undefined, SwitcherView];
-  switcher_place: [{ places: { id: number; x: number; y: number; width: number; height: number; opacity: number }[] }, void];
+  pictures_place: [{ places: { id: number; x: number; y: number; width: number; height: number; opacity: number }[]; clip: Rect | null }, void];
+  pictures_ratio: [{ ids: number[] }, number[]];
   switcher_mouse: [{ action: "pick" | "close" | "next" | "back" | "cancel"; id: number }, void];
   all_apps: [undefined, Found[]];
   set_hit_area: [{ area: Rect }, void];
@@ -296,14 +297,16 @@ export function onCursor(handler: (cursor: Cursor) => void): () => void {
 
 export const onCommand = (handler: () => void) => subscribe("command", handler);
 
-export type FileDrag = { type: "over" } | { type: "drop"; paths: string[] };
+/** Точка — в координатах страницы. */
+export type FileDrag = { x: number; y: number } & ({ type: "over" } | { type: "drop"; paths: string[] });
 
 /** Файлы, которые тянут на остров или бросают на него. */
 export function onFileDrag(handler: (event: FileDrag) => void): () => void {
   if (!inTauri) return () => {};
   const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
-    if (payload.type === "drop") handler({ type: "drop", paths: payload.paths });
-    else if (payload.type !== "leave") handler({ type: "over" });
+    if (payload.type === "leave") return;
+    const at = { x: payload.position.x / devicePixelRatio, y: payload.position.y / devicePixelRatio };
+    handler(payload.type === "drop" ? { ...at, type: "drop", paths: payload.paths } : { ...at, type: "over" });
   });
   return () => void unlisten.then((stop) => stop());
 }
