@@ -3088,7 +3088,7 @@ kbd {
   }
 }
 
-.settings input[role="switch"] {
+:is(.settings, .tm) input[role="switch"] {
   appearance: none;
   position: relative;
   width: 38px;
@@ -3099,7 +3099,7 @@ kbd {
   transition: background 0.15s;
 }
 
-.settings input[role="switch"]::after {
+:is(.settings, .tm) input[role="switch"]::after {
   content: "";
   position: absolute;
   top: 3px;
@@ -3111,11 +3111,11 @@ kbd {
   transition: translate 0.15s;
 }
 
-.settings input[role="switch"]:checked {
+:is(.settings, .tm) input[role="switch"]:checked {
   background: var(--accent);
 }
 
-.settings input[role="switch"]:checked::after {
+:is(.settings, .tm) input[role="switch"]:checked::after {
   translate: 16px 0;
 }
 

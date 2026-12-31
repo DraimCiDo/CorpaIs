@@ -27,3 +27,29 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## PixelR
+
+Built with PixelR by Rover1218: https://github.com/Rover1218/PixelR
+
+Окно «Диспетчер» собирает сведения частями PixelR (`src-tauri/pixelr`). Они изменены: что именно — в `src-tauri/pixelr/README.md`. Лицензия — Apache License 2.0, её текст лежит рядом с программой в `PixelR-LICENSE.txt` и в репозитории в `src-tauri/pixelr/LICENSE`.
+
+```
+PixelR
+Copyright 2026 Rover1218 and the PixelR contributors
+https://github.com/Rover1218/PixelR
+
+This product is PixelR, or contains parts of it.
+
+If you build something with PixelR or with a part of it, the Apache License 2.0
+(section 4) asks you to keep this NOTICE file and to show it where your own
+notices are. Please also say in your README or your "About" page:
+
+    Built with PixelR by Rover1218: https://github.com/Rover1218/PixelR
+
+The folder "dialog" is taken from RustyFiles, Copyright (c) 2026 Özer Güzel
+(gelenmedya), under the MIT licence: see dialog/LICENSE-rustyfiles.
+
+The libraries PixelR is built with, and their licences, are in
+THIRD-PARTY-LICENSES.txt.
+```

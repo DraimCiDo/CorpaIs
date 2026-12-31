@@ -1,3 +1,4 @@
+import { manager } from "./taskmgr/mock";
 import { fileName } from "./platform";
 // Примеры данных для просмотра интерфейса в браузере.
 const minutes = (n: number) => Date.now() - n * 60_000;
@@ -46,6 +47,7 @@ export const answers: Record<string, unknown> = {
     name, path: `C:\\${name}.exe`, cpu, memory: Number(mb) * 1_048_576, vital: name === "dwm", kind: name === "dwm" ? "system" : name === "Visual Studio Code" ? "background" : "app",
     members: Array.from({ length: Number(n) }, (_, i) => ({ pid: i + 100, name: `${name}.exe` })),
   })),
+  ...manager,
   convert_pick: ["C:\\Видео\\клип.mp4", "C:\\Видео\\урок.mkv"],
   convert: "C:\\Видео\\клип.wav",
   dock_status: { rival: "" },
