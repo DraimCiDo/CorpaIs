@@ -1,10 +1,9 @@
 // Свой диспетчер задач: нагрузка, список программ и завершение.
 import { useState } from "react";
-import { ArrowDown, ChevronRight, SquareActivity } from "lucide-react";
+import { ArrowDown, ChevronRight, Maximize2 } from "lucide-react";
 import { Load, Task, call } from "../bridge";
 import { AppIcon } from "../dock/AppIcon";
 import { bytes } from "../format";
-import { linux } from "../platform";
 import { Sort, groupTasks, sortTasks } from "../tasks";
 import { typingProps } from "../typing";
 import { usePoll } from "../usePoll";
@@ -62,7 +61,7 @@ export function Tasks({ active, onError }: Props) {
         <span className="field"><input {...typingProps} value={query} placeholder="Найти программу" aria-label="Найти программу" onChange={(e) => setQuery(e.target.value)} /></span>
         <button aria-pressed={sort === "cpu"} onClick={() => setSort("cpu")}>{sort === "cpu" && <ArrowDown size={13} />}Процессор</button>
         <button aria-pressed={sort === "memory"} onClick={() => setSort("memory")}>{sort === "memory" && <ArrowDown size={13} />}Память</button>
-        {!linux && <button title="Диспетчер задач Windows" aria-label="Диспетчер задач Windows" onClick={() => void call("open_target", { target: "taskmgr.exe", admin: false }).catch((e) => onError(String(e)))}><SquareActivity size={15} /></button>}
+        <button onClick={() => void call("tm_open").catch((e) => onError(String(e)))}><Maximize2 size={13} />Открыть полностью</button>
       </div>
       <div className="tool-scroll task-list">
         {groupTasks(sortTasks(tasks, sort, query)).map((group) => {

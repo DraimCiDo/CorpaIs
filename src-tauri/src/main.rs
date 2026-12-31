@@ -45,6 +45,7 @@ mod steam;
 mod system;
 #[cfg_attr(target_os = "linux", path = "linux/taskbar.rs")]
 mod taskbar;
+mod taskmgr;
 mod update;
 mod voice;
 mod volkeys;
@@ -88,6 +89,11 @@ fn main() {
     // Вторая копия, которая вернёт панель задач Windows, если первая упадёт.
     #[cfg(windows)]
     if taskbar::shell::handle_watchdog_call() {
+        return;
+    }
+    // Одно действие диспетчера с правами администратора.
+    #[cfg(windows)]
+    if taskmgr::act::handle_call() {
         return;
     }
     #[cfg(windows)]
@@ -282,6 +288,35 @@ fn main() {
             phonelink::notices_remove,
             programs::task_list,
             programs::task_end,
+            taskmgr::tm_open,
+            #[cfg(windows)]
+            taskmgr::look::tm_read,
+            #[cfg(windows)]
+            taskmgr::look::tm_about,
+            #[cfg(windows)]
+            taskmgr::look::tm_details,
+            #[cfg(windows)]
+            taskmgr::look::tm_threads,
+            #[cfg(windows)]
+            taskmgr::look::tm_files,
+            #[cfg(windows)]
+            taskmgr::look::tm_signed,
+            #[cfg(windows)]
+            taskmgr::look::tm_startup,
+            #[cfg(windows)]
+            taskmgr::look::tm_services,
+            #[cfg(windows)]
+            taskmgr::look::tm_tasks,
+            #[cfg(windows)]
+            taskmgr::look::tm_sockets,
+            #[cfg(windows)]
+            taskmgr::look::tm_disks,
+            #[cfg(windows)]
+            taskmgr::look::tm_holders,
+            #[cfg(windows)]
+            taskmgr::look::tm_pick,
+            #[cfg(windows)]
+            taskmgr::act::tm_act,
             screentime::screen_time,
             screentime::screen_time_clear,
             convert::convert,
@@ -317,6 +352,8 @@ fn main() {
             screentime::watch(app.handle().clone());
             app.manage(programs::Tasks::default());
             #[cfg(windows)]
+            app.manage(taskmgr::look::Watch::default());
+            #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
             #[cfg(target_os = "linux")]
             {
@@ -344,9 +381,10 @@ fn main() {
             island::watch_front(window.clone());
             island::watch_cursor(window);
             let toggle = MenuItem::with_id(app, "toggle", "Открыть или закрыть", true, None::<&str>)?;
+            let manager = MenuItem::with_id(app, "taskmgr", "Диспетчер", true, None::<&str>)?;
             let preferences = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&toggle, &preferences, &quit])?;
+            let menu = Menu::with_items(app, &[&toggle, &manager, &preferences, &quit])?;
             let mut tray = TrayIconBuilder::new()
                 .tooltip("CorpaIs")
                 .menu(&menu)
@@ -358,6 +396,10 @@ fn main() {
                         let app = app.clone();
                         // Не из обработчика меню: создание окна ждёт поток событий.
                         std::thread::spawn(move || settings::open_window(&app));
+                    }
+                    "taskmgr" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || taskmgr::open_window(&app));
                     }
                     "quit" => app.exit(0),
                     _ => {}

@@ -10,6 +10,7 @@ import type { Front } from "./behavior";
 import type { Day } from "./screenTime";
 import type { ServiceId } from "./services";
 import type { DockState, TaskTarget, Pin } from "./dock/groups";
+import type * as Manager from "./taskmgr/model";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -128,6 +129,21 @@ type Commands = {
   screen_time_clear: [undefined, void];
   task_list: [undefined, Task[]];
   task_end: [{ members: Member[] }, void];
+  tm_open: [undefined, void];
+  tm_read: [undefined, Manager.View | null];
+  tm_about: [undefined, Manager.About];
+  tm_details: [{ id: string }, Manager.Details];
+  tm_threads: [{ id: string }, Manager.Threads];
+  tm_files: [{ id: string }, string[] | null];
+  tm_signed: [{ path: string }, string];
+  tm_startup: [undefined, Manager.StartupEntry[]];
+  tm_services: [undefined, Manager.Service[]];
+  tm_tasks: [undefined, Manager.Scheduled[]];
+  tm_sockets: [undefined, Manager.Socket[]];
+  tm_disks: [undefined, Manager.DiskInfo[]];
+  tm_holders: [{ query: string }, { rows: Manager.Holder[]; cut: boolean }];
+  tm_pick: [{ folder: boolean }, string | null];
+  tm_act: [{ act: Manager.Act }, void];
   convert: [{ path: string; to: string }, string];
   convert_pick: [undefined, string[]];
   convert_stop: [undefined, void];

@@ -25,6 +25,7 @@ async function mount() {
     : label.startsWith("dock") ? (await import("./dock/Dock")).Dock
     : label === "start" ? (await import("./dock/StartMenu")).StartMenu
     : label === "switcher" ? (await import("./dock/Switcher")).Switcher
+    : label === "taskmgr" ? (await import("./taskmgr/TaskManager")).TaskManager
     : label === "snow" ? (await import("./ScreenSnow")).ScreenSnow
     : (await import("./Island")).Island;
 
