@@ -2,6 +2,12 @@
 
 #[cfg(any(windows, test))]
 mod epic;
+#[cfg(any(windows, test))]
+mod steam_catalog;
+#[cfg(any(windows, test))]
+mod game_links;
+#[cfg(any(windows, test))]
+pub(crate) mod game_icons;
 
 use std::fs;
 #[cfg(windows)]
@@ -70,6 +76,9 @@ pub struct Found {
     pub name: String,
     /// Что передать Windows для открытия.
     pub target: String,
+    /// A proven alias for launch identity. The Shell target still supplies its icon.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_url: Option<String>,
 }
 
 #[derive(Default)]
@@ -83,8 +92,6 @@ pub struct Match {
     #[serde(flatten)]
     entry: Found,
     rank: u8,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    epic_url: Option<String>,
 }
 
 fn matches(rows: &search_index::Catalog, query: &str, limit: Option<usize>) -> Vec<Match> {
@@ -92,8 +99,7 @@ fn matches(rows: &search_index::Catalog, query: &str, limit: Option<usize>) -> V
         .into_iter()
         .map(|(rank, row)| Match {
             rank,
-            entry: row.item.clone(),
-            epic_url: row.epic_url(),
+            entry: Found { game_url: row.game_url(), ..row.item.clone() },
         })
         .collect()
 }
@@ -109,7 +115,11 @@ unsafe fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
 #[cfg(windows)]
 /// Всё из папки «Приложения»: и обычные программы, и приложения из Магазина.
 fn installed_apps() -> Vec<Found> {
-    let list = || -> windows::core::Result<Vec<Found>> {
+    let games = steam_catalog::installed();
+    let mut art = std::collections::HashMap::new();
+    let names: std::collections::HashSet<_> = games.values().map(|name| name.to_lowercase()).collect();
+    let mut matched = std::collections::HashSet::new();
+    let mut list = || -> windows::core::Result<Vec<Found>> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let folder: IShellItem =
@@ -127,8 +137,15 @@ fn installed_apps() -> Vec<Found> {
                     display_name(&item, SIGDN_NORMALDISPLAY),
                     display_name(&item, SIGDN_PARENTRELATIVEPARSING),
                 ) {
+                    // Name only shortlists property reads. It never establishes identity.
+                    let game_url = names.contains(&name.to_lowercase()).then(|| game_links::win::app(&item, &id)).flatten()
+                        .and_then(|url| steam_catalog::launch_id(&url)).filter(|n| games.contains_key(n)).map(steam_catalog::uri);
+                    if let Some(ref url) = game_url {
+                        if !matched.insert(url.clone()) { continue; }
+                    }
                     found.push(Found {
                         name,
+                        game_url,
                         target: format!(r"shell:AppsFolder\{id}"),
                     });
                 }
@@ -137,7 +154,16 @@ fn installed_apps() -> Vec<Found> {
         }
     };
     let mut found = list().unwrap_or_default();
-    found.extend(epic::installed());
+    for (id, name) in games {
+        let target = steam_catalog::uri(id);
+        art.insert(target.clone(), game_icons::Source::Steam(id));
+        if !matched.contains(&target) { found.push(Found { name, target, game_url: None }); }
+    }
+    for (target, (name, exe)) in epic::installed() {
+        art.insert(target.clone(), game_icons::Source::Epic(exe));
+        found.push(Found {name, target, game_url: None});
+    }
+    game_icons::replace(art);
     found
 }
 
@@ -159,6 +185,7 @@ fn walk(folder: &Path, depth: u8, found: &mut Vec<Found>) {
         let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         found.push(Found {
             name,
+            game_url: None,
             target: path.to_string_lossy().into_owned(),
         });
         if is_dir && depth > 0 {
@@ -309,7 +336,7 @@ pub fn beep(sound: String) {
 fn installed_apps() -> Vec<Found> {
     os::installed_apps()
         .into_iter()
-        .map(|(name, target)| Found { name, target })
+        .map(|(name, target)| Found { name, target, game_url: None })
         .collect()
 }
 

@@ -136,6 +136,14 @@ static CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
 /// Значок программы по идентификатору, пути или, на худой конец, окну.
 pub fn app_icon(app: &str, exe: &str, window: isize) -> Option<String> {
+    // A launcher URI is an identity, not a path for the Shell to resolve.
+    // The catalog is the only authority for game-specific resources. Keep
+    // this before the permanent path cache so moved/reinstalled games refresh.
+    if exe.starts_with("steam://") || exe.starts_with("com.epicgames.launcher://") {
+        return crate::files::game_icons::image(exe).or_else(|| {
+            (!app.is_empty()).then(|| app_icon(app, "", window)).flatten()
+        });
+    }
     let key = format!("{app}|{exe}");
     if let Some(known) = CACHE.lock().ok().and_then(|c| c.as_ref()?.get(&key).cloned()) {
         return known;

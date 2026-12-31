@@ -40,7 +40,7 @@ export type Result = {
   target?: string;
   source?: Source;
   rank?: number;
-  epicUrl?: string;
+  gameUrl?: string;
   /** Показывает QR-код вместо закрытия. */
   qr?: string;
 };
@@ -204,21 +204,20 @@ function currencyRates(): Promise<Record<string, number>> {
   return rates.values;
 }
 
-const found = (source: Source) => (item: SearchHit): Result => ({
-  id: item.target,
-  target: item.target,
-  source,
-  rank: item.rank,
-  epicUrl: item.epic_url,
-  icon: source === "apps" ? AppWindow : File,
-  title: item.name,
-  hint: source === "files" ? item.target : item.target.startsWith("com.epicgames.launcher://apps/") ? "Игра · Epic Games" : "Программа",
-  launches: true,
-  run: ({ admin, folder }) =>
-    folder && source === "files"
-      ? call("reveal", { path: item.target })
-      : call("open_target", { target: item.target, admin }),
-});
+const found = (source: Source) => (item: SearchHit): Result => {
+  // Keep the native Shell target for icons/context menus. A verified Steam row
+  // launches the canonical client URI, independent of any desktop shortcut.
+  const launch = source === "apps" ? item.game_url ?? item.target : item.target;
+  const hint = source === "files" ? item.target
+    : launch.startsWith("steam://rungameid/") ? "Игра · Steam"
+    : launch.startsWith("com.epicgames.launcher://apps/") ? "Игра · Epic Games" : "Программа";
+  return {
+    id: item.target, target: item.target, source, rank: item.rank, gameUrl: item.game_url,
+    icon: source === "apps" ? AppWindow : File, title: item.name, hint, launches: true,
+    run: ({ admin, folder }) => folder && source === "files"
+      ? call("reveal", { path: item.target }) : call("open_target", { target: launch, admin }),
+  };
+};
 
 export async function searchSource(source: Source, query: string, limit: number): Promise<Result[]> {
   const cmd = source === "apps" ? "find_apps" : "find_files";

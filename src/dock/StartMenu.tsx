@@ -197,7 +197,7 @@ export function StartMenu() {
             onClick={() => void run(result)}
             onContextMenu={result.source === "apps" && result.target ? context({ name: result.title, target: result.target }) : undefined}
           >
-            <span className="start-icon">{result.target ? <LazyIcon target={result.target} size={Math.round(24 * zoom)} /> : <result.icon size={Math.round(20 * zoom)} />}</span>
+            <span className="start-icon">{result.target ? <LazyIcon target={result.target} game={result.source === "apps" ? result.gameUrl : undefined} size={Math.round(24 * zoom)} /> : <result.icon size={Math.round(20 * zoom)} />}</span>
             <b className="line">{result.title}</b>
             <small className="line">{armed === result.id ? "Нажмите ещё раз" : result.hint}</small>
           </button>
@@ -214,12 +214,12 @@ export function StartMenu() {
           <div className={tiled ? "start-tiles" : undefined}>
             {list.map((app) => tiled ? (
               <button key={app.target} className="start-app" title={app.name} onClick={() => open(app.target)} onContextMenu={context(app)}>
-                <span className="start-tile"><LazyIcon target={app.target} size={Math.round(34 * zoom)} /></span>
+                <span className="start-tile"><LazyIcon target={app.target} game={app.game_url} size={Math.round(34 * zoom)} /></span>
                 {dock.startNames && <span className="start-name">{app.name}</span>}
               </button>
             ) : (
               <button key={app.target} onClick={() => open(app.target)} onContextMenu={context(app)}>
-                <LazyIcon target={app.target} size={Math.round(24 * zoom)} /><span className="line">{app.name}</span>
+                <LazyIcon target={app.target} game={app.game_url} size={Math.round(24 * zoom)} /><span className="line">{app.name}</span>
               </button>
             ))}
           </div>
@@ -444,7 +444,7 @@ const Round = ({ title, color, icon: Icon, onClick }: { title: string; color: st
 );
 
 /** Программ сотни: значок спрашивается, только когда строка показалась. */
-function LazyIcon({ target, size }: { target: string; size: number }) {
+function LazyIcon({ target, game, size }: { target: string; game?: string; size: number }) {
   const place = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
@@ -452,6 +452,6 @@ function LazyIcon({ target, size }: { target: string; size: number }) {
     watcher.observe(place.current!);
     return () => watcher.disconnect();
   }, []);
-  const [app, exe] = iconSource(target);
+  const [app, exe] = iconSource(target, game);
   return <span ref={place} className="start-lazy" style={{ width: size, height: size }}>{seen && <AppIcon app={app} exe={exe} size={size} />}</span>;
 }

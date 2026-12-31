@@ -94,7 +94,7 @@ pub fn enough_space(_: &Path) -> bool {
     cfg!(test)
 }
 
-fn safe_attributes(meta: &fs::Metadata) -> bool {
+pub(crate) fn safe_attributes(meta: &fs::Metadata) -> bool {
     if meta.file_type().is_symlink() || !(meta.is_dir() || meta.is_file()) {
         return false;
     }
