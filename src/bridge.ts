@@ -11,6 +11,7 @@ import type { Day } from "./screenTime";
 import type { ServiceId } from "./services";
 import type { DockState, TaskTarget, Pin } from "./dock/groups";
 import type * as Manager from "./taskmgr/model";
+import type * as Explorer from "./files/model";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -144,6 +145,21 @@ type Commands = {
   tm_holders: [{ query: string }, { rows: Manager.Holder[]; cut: boolean }];
   tm_pick: [{ folder: boolean }, string | null];
   tm_act: [{ act: Manager.Act }, void];
+  fx_open: [{ folder: string | null }, void];
+  fx_places: [undefined, Explorer.Places];
+  fx_list: [{ folder: string }, Explorer.Row[]];
+  fx_watch: [{ pane: number; folder: string | null }, void];
+  fx_pictures: [{ paths: string[]; size: number }, (string | null)[]];
+  fx_peek: [{ path: string }, Explorer.Peek];
+  fx_size: [{ paths: string[] }, [bytes: number, files: number]];
+  fx_find: [{ typed: string }, void];
+  fx_copy: [{ paths: string[]; cut: boolean }, void];
+  fx_held: [undefined, { paths: string[]; cut: boolean }];
+  fx_forget: [undefined, void];
+  fx_act: [{ id: number; act: Explorer.Act; sure: boolean }, Explorer.Outcome];
+  fx_stop: [{ id: number }, void];
+  fx_names: [{ names: string[]; pattern: string; taken: string[] }, string[]];
+  fx_shell: [{ path: string; verb: "properties" | "openas" }, void];
   convert: [{ path: string; to: string }, string];
   convert_pick: [undefined, string[]];
   convert_stop: [undefined, void];

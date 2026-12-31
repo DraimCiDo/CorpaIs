@@ -2,7 +2,7 @@
 // Copyright 2026 Rover1218 and the PixelR contributors. Licensed under Apache-2.0.
 
 //! Чем занят компьютер: процессы, железо, автозагрузка, службы, задания,
-//! соединения и кто держит файл. Окон здесь нет: их рисует CorpaIs.
+//! соединения и кто держит файл. И сами файлы (`files`). Окон здесь нет: их рисует CorpaIs.
 #![cfg(windows)]
 
 pub mod about;
@@ -10,6 +10,7 @@ pub mod calc;
 pub mod details;
 pub mod disks;
 pub mod endtask;
+pub mod files;
 pub mod holding;
 pub mod leaks;
 pub mod parts;
@@ -32,6 +33,11 @@ mod log {
     }
 }
 
+/// Окно по номеру: у CorpaIs своя версия библиотеки Windows.
+pub fn window(handle: isize) -> windows::Win32::Foundation::HWND {
+    windows::Win32::Foundation::HWND(handle as *mut _)
+}
+
 pub fn is_admin() -> bool {
     unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool()
 }
@@ -48,7 +54,9 @@ mod kept {
             let dir = std::env::temp_dir().join(format!("corpais-test-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            TestDir(dir)
+            // TEMP may have a short name in it (RUNNER~1); Windows answers with long ones.
+            let whole = dir.canonicalize().unwrap().display().to_string();
+            TestDir(whole.trim_start_matches(r"\\?\").into())
         }
     }
 
