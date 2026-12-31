@@ -107,7 +107,7 @@ fn named(files: &[PathBuf]) -> String {
     }
 }
 
-fn for_good(files: &[PathBuf]) -> String {
+pub fn for_good(files: &[PathBuf]) -> String {
     format!("Удалить {} насовсем?", named(files))
 }
 

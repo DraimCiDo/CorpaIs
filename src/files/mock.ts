@@ -16,7 +16,12 @@ const map: SpaceMap = {
   spots: [["Документы", -1, 9000, -10], ["Видео", 0, 5000, -3], ["фильм.mkv", 1, 3000, 3], ["отпуск.mp4", 1, 1500, 3], ["Проекты", 0, 2500, -8], ["модель.bin", 4, 1400, 9], ["исходники.zip", 4, 700, 6], ["альбом.flac", 0, 800, 4], ["отчёт.pdf", 0, 400, 5]],
 };
 export const files: Record<string, unknown> = {
-  fx_places: places, fx_list: rows, fx_pictures: [], fx_peek: peek, fx_size: [91_000_000, 12], fx_held: { paths: [], cut: false }, fx_act: done, fx_names: ["Фото 1.jpg", "Фото 2.jpg"],
+  fx_places: places, fx_list: rows, fx_pictures: [], fx_peek: peek, fx_size: [91_000_000, 12], fx_held: { paths: [], cut: false, number: 1 }, fx_servers: [{ address: "sftp://guest@example.com/~", name: "example.com", user: "guest" }], fx_far_list: { rows, made: [], ask: null, need: null }, fx_far: { rows: [], made: [], ask: null, need: null }, fx_act: done, fx_names: ["Фото 1.jpg", "Фото 2.jpg"],
+  fx_away: {
+    into: "C:\\Users\\Гость\\Загрузки",
+    ways: [{ id: 1, sends: true, name: "Поездка и ещё 2", code: "7K2M-9QXD-4TRB-HW3E", stage: "goes", straight: true, done: 0.4 * GB, total: 1.2 * GB, speed: 11_000_000, left: 75, people: 1, trouble: null, made: [] }],
+    rest: [{ id: "7", sends: false, name: "Фильм.mkv", percent: 63 }],
+  },
   fx_map: map, fx_tags: ["red", "green"], fx_pairs: [{ id: "1", paths: ["C:\\Users\\Гость\\Документы", "D:\\Документы"], last: 1798700000 }],
   fx_same: { part: false, groups: [{ size: 88_000_000, files: [["D:\\Архив.zip", Date.UTC(2026, 5, 1)], ["C:\\Users\\Гость\\Загрузки\\Архив (1).zip", Date.UTC(2026, 6, 1)]] }] },
   fx_compare: { known: false, cut: false, rows: [{ name: "Отчёт.docx", on: 1, what: "newer", size: 48_200 }, { name: "Поездка\\план.txt", on: 0, what: "new", size: 900 }] },

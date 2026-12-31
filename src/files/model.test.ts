@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Entry, HOME, NONE, choose, crumbs, folderOf, freeName, go, join, jump, keep, newPane, parentOf, restored, saved, shown, step, tidy, toEntry } from "./model";
+import { Entry, HOME, NONE, choose, crumbs, folderOf, freeName, go, isFar, join, jump, keep, nameOf, newPane, parentOf, restored, saved, shown, step, tidy, toEntry } from "./model";
 
 const file = (name: string, size = 1, modified = 0): Entry => toEntry("C:\\d", [name, size, modified, 0]);
 const dir = (name: string): Entry => toEntry("C:\\d", [name, 0, 0, 1]);
@@ -13,6 +13,15 @@ describe("файлы", () => {
     expect(crumbs("C:\\a\\b").map((c) => c.name)).toEqual(["C:", "a", "b"]);
     expect(crumbs("\\\\pc\\share\\a").map((c) => c.name)).toEqual(["\\\\pc\\share", "a"]);
     expect([join("C:\\", "a"), join("C:\\a", "b")]).toEqual(["C:\\a", "C:\\a\\b"]);
+  });
+
+  it("понимает адреса серверов", () => {
+    expect([isFar("sftp://me@h/~"), isFar("FTP://h"), isFar("C:\\ftp"), isFar("http://h")]).toEqual([true, true, false, false]);
+    expect([tidy(" sftp://h/a b/ "), tidy("sftp://h/"), tidy("ftp://h//")]).toEqual(["sftp://h/a b", "sftp://h/", "ftp://h/"]);
+    expect(crumbs("sftp://me@h:2222/~/50%25").map((c) => [c.name, c.path])).toEqual([["h:2222", "sftp://me@h:2222/"], ["~", "sftp://me@h:2222/~"], ["50%", "sftp://me@h:2222/~/50%25"]]);
+    expect([parentOf("ftp://h/a"), parentOf("ftp://h"), parentOf("sftp://h/")]).toEqual(["ftp://h", HOME, HOME]);
+    expect([join("sftp://h/", "a"), join("ftp://h", "50% "), nameOf(join("ftp://h", "50% "))]).toEqual(["sftp://h/a", "ftp://h/50%25%20", "50% "]);
+    expect(go(newPane("sftp://h/a"), "sftp://h/A").trail.length).toBe(2);
   });
 
   it("ставит папки вперёд, а числа по величине", () => {

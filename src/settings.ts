@@ -192,6 +192,7 @@ export type Settings = {
   evDevices: boolean;
   evNotices: boolean;
   screenTime: boolean;
+  loadHistory: boolean;
   dock: DockSettings;
   hotkeys: Record<string, string>;
 };
@@ -375,6 +376,7 @@ export const DEFAULTS: Settings = {
   evDevices: true,
   evNotices: false,
   screenTime: true,
+  loadHistory: true,
   dock: DOCK,
   hotkeys: {},
 };

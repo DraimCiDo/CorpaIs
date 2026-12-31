@@ -6,6 +6,8 @@
 pub mod act;
 #[cfg(windows)]
 pub mod look;
+#[cfg(windows)]
+pub mod past;
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 

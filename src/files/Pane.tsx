@@ -5,7 +5,7 @@ import { call, subscribe } from "../bridge";
 import { useDragOut } from "../drag";
 import { bytes } from "../format";
 import { Picture } from "./pictures";
-import { By, Chosen, Entry, Found, HOME, NONE, Pane as PaneState, Places, Sort, TAGS, tagOf, choose, crumbs, folderOf, jump, keep, kindOf, parentOf, same, shown, sortBy, tidy, toEntry } from "./model";
+import { By, Chosen, Entry, Found, HOME, NONE, Need, Pane as PaneState, Places, Sort, TAGS, tagOf, choose, crumbs, folderOf, isFar, jump, keep, kindOf, parentOf, same, shown, sortBy, tidy, toEntry } from "./model";
 
 export const PLACE_ICONS = { fixed: HardDrive, removable: Usb, network: Cloud, disc: HardDrive };
 const time = new Intl.DateTimeFormat("ru", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -41,6 +41,8 @@ export type PaneProps = {
   onShown: (id: number, shown: Shown) => void;
   onMenu: (e: MouseEvent, entry: Entry | null) => void;
   onError: (text: string) => void;
+  /** Сервер просит войти или признать его ключ. */
+  onNeed: (address: string, need: Need) => void;
 };
 
 function Name({ entry, done }: { entry: Entry; done: (name: string | null) => void }) {
@@ -97,7 +99,7 @@ function Home({ places, onGo }: { places: Places | null; onGo: (folder: string) 
 const Dot = ({ tag }: { tag: number }) => TAGS[tag - 1] ? <i className="fx-dot" title={TAGS[tag - 1].name} style={{ background: TAGS[tag - 1].colour }} /> : null;
 const COLUMNS: [By, string][] = [["name", "Имя"], ["modified", "Изменён"], ["kind", "Вид"], ["size", "Размер"]];
 
-export function Pane({ pane, active, places, view, cut, tick, made, naming, setNaming, rename, onGo, onStep, onOpen, onNewTab, onActive, onShown, onMenu, onError }: PaneProps) {
+export function Pane({ pane, active, places, view, cut, tick, made, naming, setNaming, rename, onGo, onStep, onOpen, onNewTab, onActive, onShown, onMenu, onError, onNeed }: PaneProps) {
   const folder = folderOf(pane);
   const [all, setAll] = useState<Entry[] | null>(null);
   const [broken, setBroken] = useState("");
@@ -123,10 +125,12 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
     const n = ++asked.current;
     if (folder === HOME) return setAll([]);
     try {
-      const rows = await call("fx_list", { folder });
+      const far = isFar(folder) ? await call("fx_far_list", { folder }) : null;
+      const rows = far ? far.rows : await call("fx_list", { folder });
       if (n !== asked.current) return;
       setAll(rows.map((r) => toEntry(tag ? null : folder, r)));
-      setBroken("");
+      setBroken(!far?.need ? "" : far.need.what === "key" ? "Сервер пока незнаком" : "Нужно войти");
+      if (far?.need) onNeed(folder, far.need);
     } catch (e) {
       if (n !== asked.current) return;
       setAll([]);
@@ -151,6 +155,8 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
 
   // Следит за папкой, только пока окно видно.
   useEffect(() => {
+    // Серверы об изменениях не сообщают: их папка перечитывается по F5 и после своих дел.
+    if (isFar(folder)) return;
     const watch = () => {
       if (!document.hidden) void read();
       void call("fx_watch", { pane: pane.id, folder: document.hidden || folder === HOME ? null : folder }).catch(() => {});
@@ -262,7 +268,7 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
   const rowProps = (entry: Entry, index: number) => {
     const inside = chosen.set.has(entry.path);
     const paths = inside ? picked.map((x) => x.path) : [entry.path];
-    const drag = naming === entry.path ? null : dragOut(paths, null);
+    const drag = naming === entry.path || isFar(entry.path) ? null : dragOut(paths, null);
     return {
       "data-drop": entry.dir ? entry.path : undefined,
       className: [view.tiles ? "fx-tile" : "fx-row", inside && "is-chosen", chosen.at === entry.path && "is-at", (entry.hidden || cut.has(entry.path)) && "is-faint"].filter(Boolean).join(" "),
@@ -293,7 +299,9 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
   const way = crumbs(folder);
   const address = (text: string) => {
     setTyping(null);
-    onGo(tidy(text));
+    // В набранном адресе бывает пароль: программа убирает его к Windows и отвечает адресом без него.
+    if (isFar(tidy(text))) call("fx_server_enter", { address: tidy(text), user: null, password: null, keep: false }).then(onGo, (e) => onError(String(e)));
+    else onGo(tidy(text));
   };
   return (
     <section className={active ? "fx-pane is-active" : "fx-pane"} onPointerDownCapture={onActive} data-pane={pane.id}>
@@ -358,7 +366,7 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
                 })}
               </div>
             </div>
-            {!list.length && <p className="tm-empty">{broken || (all === null || (searching && found?.typed !== query) ? "" : query ? "Ничего не нашлось" : "Здесь пусто")}</p>}
+            {!list.length && <p className="tm-empty">{broken || (all === null && isFar(folder) ? "Подключаюсь…" : all === null || (searching && found?.typed !== query) ? "" : query ? "Ничего не нашлось" : "Здесь пусто")}</p>}
           </div>
         </>
       )}
