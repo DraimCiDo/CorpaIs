@@ -13,13 +13,17 @@ pub mod foreign;
 pub mod index;
 pub mod journal;
 pub mod kinds;
+pub mod map;
 pub mod ops;
 pub mod order;
 pub mod query;
 pub mod rename;
+pub mod same;
 pub mod shell;
 pub mod sizes;
 pub mod squeeze;
+pub mod sync;
+pub mod tags;
 pub mod watch;
 
 use std::path::Path;

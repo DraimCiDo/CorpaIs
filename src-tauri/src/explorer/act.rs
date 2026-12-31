@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pixelr::files::folder::Listing;
 use pixelr::files::archive::{self, Kind, Level, Progress};
 use pixelr::files::ops::{self, Done, Op, Undo};
 use pixelr::files::{bin, copy, rename};
@@ -27,6 +28,8 @@ pub enum Act {
     Move { files: Vec<PathBuf>, to: PathBuf },
     /// В корзину, а где её нет — насовсем, но только с согласия.
     Remove { files: Vec<PathBuf> },
+    /// Лишние из одинаковых: сначала проверяется, что один из них останется.
+    Twins { files: Vec<PathBuf> },
     /// Насовсем.
     Erase { files: Vec<PathBuf> },
     Rename { names: Vec<(PathBuf, String)> },
@@ -60,6 +63,8 @@ pub struct Desk {
     undo: Mutex<Vec<Step>>,
     redo: Mutex<Vec<Step>>,
     jobs: Mutex<HashMap<u32, Arc<Progress>>>,
+    /// Найденные в последний раз одинаковые файлы.
+    pub twins: Mutex<Option<Listing>>,
 }
 
 /// Дальше в прошлое не отменяют.
@@ -110,7 +115,7 @@ fn title(act: &Act) -> String {
     match act {
         Act::Copy { files, .. } => format!("Копирование: {}", named(files)),
         Act::Move { files, .. } => format!("Перенос: {}", named(files)),
-        Act::Remove { files } | Act::Erase { files } => format!("Удаление: {}", named(files)),
+        Act::Remove { files } | Act::Twins { files } | Act::Erase { files } => format!("Удаление: {}", named(files)),
         Act::Rename { names } => format!("Переименование: {}", named(&names.iter().map(|n| n.0.clone()).collect::<Vec<_>>())),
         Act::Folder { name, .. } => format!("Новая папка: «{name}»"),
         Act::File { name, .. } => format!("Новый файл: «{name}»"),
@@ -154,7 +159,7 @@ fn not_into_itself(files: &[PathBuf], to: &Path) -> Result<(), Fault> {
 }
 
 /// Окно, которому принадлежат вопросы самой Windows.
-type Owner = Option<isize>;
+pub type Owner = Option<isize>;
 
 /// Кроме отмены и возврата: у них свои списки.
 fn perform(act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<Done, Fault> {
@@ -177,13 +182,13 @@ fn perform(act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<D
             }
             run(&Op::Move { files, to: to.clone() })
         }
-        Act::Remove { files } if bin::loses(files, &progress.stop) => {
+        Act::Remove { files } | Act::Twins { files } if bin::loses(files, &progress.stop) => {
             if !sure {
                 return Err(Fault::Ask(format!("{} Корзины для этого диска нет, она выключена или мала: вернуть будет нельзя.", for_good(files))));
             }
             run(&Op::Delete(files.clone()))
         }
-        Act::Remove { files } => run(&Op::Recycle(files.clone())),
+        Act::Remove { files } | Act::Twins { files } => run(&Op::Recycle(files.clone())),
         Act::Erase { files } if !sure => Err(Fault::Ask(format!("{} Вернуть будет нельзя.", for_good(files)))),
         Act::Erase { files } => run(&Op::Delete(files.clone())),
         Act::Rename { names } => {
@@ -255,6 +260,10 @@ fn step_back(desk: &Desk, redo: bool, sure: bool, owner: Owner, progress: &Progr
 }
 
 fn all_of(desk: &Desk, act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<Outcome, String> {
+    if let Act::Twins { files } = act {
+        let twins = desk.twins.lock().map_err(|e| e.to_string())?;
+        super::tools::may_go(twins.as_ref().ok_or("Сначала найдите одинаковые файлы")?, files)?;
+    }
     let done = match act {
         Act::Undo => step_back(desk, false, sure, owner, progress),
         Act::Redo => step_back(desk, true, sure, owner, progress),
@@ -288,9 +297,9 @@ fn all_of(desk: &Desk, act: &Act, sure: bool, owner: Owner, progress: &Progress)
 /// Как часто окно узнаёт, сколько сделано.
 const TICK: Duration = Duration::from_millis(200);
 
-/// Своим потоком: копирование может идти часами, а движок Windows показывает из него свои окна.
-#[tauri::command]
-pub async fn fx_act(id: u32, act: Act, sure: bool, app: AppHandle) -> Result<Outcome, String> {
+/// Своим потоком: копирование может идти часами, а движок Windows показывает из него свои
+/// окна. Пока идёт, окно узнаёт о ходе событием `fx-job` и может остановить.
+pub async fn on_thread<T: Send + 'static>(id: u32, title: String, app: AppHandle, work: impl FnOnce(&Desk, &Progress, Owner) -> T + Send + 'static) -> Result<T, String> {
     let owner = app.get_webview_window(LABEL).and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
     let (tell, told) = tokio::sync::oneshot::channel();
     std::thread::spawn(move || {
@@ -301,21 +310,19 @@ pub async fn fx_act(id: u32, act: Act, sure: bool, app: AppHandle) -> Result<Out
         }
         let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
         let over = AtomicBool::new(false);
-        let say = |part| drop(app.emit_to(LABEL, "fx-job", Job { id, title: title(&act), part }));
-        let outcome = std::thread::scope(|s| {
-            let ticker = s.spawn(|| {
-                loop {
-                    std::thread::park_timeout(TICK);
-                    if over.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    say(Some(progress.part()));
+        let say = |part| drop(app.emit_to(LABEL, "fx-job", Job { id, title: title.clone(), part }));
+        let answer = std::thread::scope(|s| {
+            let ticker = s.spawn(|| loop {
+                std::thread::park_timeout(TICK);
+                if over.load(Ordering::Relaxed) {
+                    return;
                 }
+                say(Some(progress.part()));
             });
-            let outcome = all_of(&desk, &act, sure, owner, &progress);
+            let answer = work(&desk, &progress, owner);
             over.store(true, Ordering::Relaxed);
             ticker.thread().unpark();
-            outcome
+            answer
         });
         say(None);
         if com {
@@ -324,9 +331,14 @@ pub async fn fx_act(id: u32, act: Act, sure: bool, app: AppHandle) -> Result<Out
         if let Ok(mut jobs) = desk.jobs.lock() {
             jobs.remove(&id);
         }
-        let _ = tell.send(outcome);
+        let _ = tell.send(answer);
     });
-    told.await.map_err(|_| "Действие прервалось".to_string())?
+    told.await.map_err(|_| "Действие прервалось".to_string())
+}
+
+#[tauri::command]
+pub async fn fx_act(id: u32, act: Act, sure: bool, app: AppHandle) -> Result<Outcome, String> {
+    on_thread(id, title(&act), app, move |desk, progress, owner| all_of(desk, &act, sure, owner, progress)).await?
 }
 
 #[tauri::command]

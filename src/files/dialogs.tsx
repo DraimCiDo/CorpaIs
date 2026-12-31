@@ -1,10 +1,11 @@
 // Окошки поверх «Файлов»: вопрос, пароль, упаковка и много имён сразу. И меню.
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { call } from "../bridge";
 import Select from "../Select";
-import type { Act, Entry } from "./model";
+import { Act, Entry, TAGS } from "./model";
 
-export function Dialog({ title, children, action, danger, ready = true, go, close }: { title: string; children: ReactNode; action: string; danger?: boolean; ready?: boolean; go: () => void; close: () => void }) {
+export function Dialog({ title, children, action, danger, ready = true, go, close }: { title: string; children: ReactNode; action?: string; danger?: boolean; ready?: boolean; go?: () => void; close: () => void }) {
   const box = useRef<HTMLFormElement>(null);
   useEffect(() => {
     // Необратимое не должно случиться от лишнего Enter.
@@ -13,7 +14,7 @@ export function Dialog({ title, children, action, danger, ready = true, go, clos
   }, []);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (ready) go();
+    if (ready) (go ?? close)();
   };
   return (
     <div className="fx-veil" onPointerDown={(e) => e.target === e.currentTarget && close()}>
@@ -21,8 +22,8 @@ export function Dialog({ title, children, action, danger, ready = true, go, clos
         <h2>{title}</h2>
         {children}
         <footer>
-          <button type="button" data-cancel className="tm-button" onClick={close}>Отмена</button>
-          <button type="submit" className={danger ? "tm-button is-armed" : "tm-button is-main"} disabled={!ready}>{action}</button>
+          <button type="button" data-cancel className="tm-button" onClick={close}>{action ? "Отмена" : "Закрыть"}</button>
+          {action && <button type="submit" className={danger ? "tm-button is-armed" : "tm-button is-main"} disabled={!ready}>{action}</button>}
         </footer>
       </form>
     </div>
@@ -77,7 +78,8 @@ export function NamesDialog({ entries, taken, go, close }: { entries: Entry[]; t
   );
 }
 
-export type Choice = { name: string; keys?: string; danger?: boolean; off?: boolean; go: () => void } | null;
+/** `colours` — строка меток: выбранная сейчас и что сделать. */
+export type Choice = { name: string; keys?: string; danger?: boolean; off?: boolean; go: () => void } | { colours: number; pick: (tag: string | null) => void } | null;
 export function Menu({ x, y, items, close }: { x: number; y: number; items: Choice[]; close: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ left: x, top: y });
@@ -106,7 +108,12 @@ export function Menu({ x, y, items, close }: { x: number; y: number; items: Choi
   };
   return (
     <div ref={box} className="fx-menu" role="menu" tabIndex={-1} style={at} onKeyDown={keys} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((item, i) => item ? (
+      {items.map((item, i) => item && "colours" in item ? (
+        <div key="colours" className="fx-colours" role="group" aria-label="Метка">
+          {TAGS.map((t, n) => <button key={t.key} role="menuitem" title={t.name} aria-label={`Метка: ${t.name}`} aria-pressed={item.colours === n + 1} style={{ color: t.colour }} onClick={() => { close(); item.pick(item.colours === n + 1 ? null : t.key); }}><i /></button>)}
+          <button role="menuitem" title="Снять метку" aria-label="Снять метку" disabled={!item.colours} onClick={() => { close(); item.pick(null); }}><X size={13} /></button>
+        </div>
+      ) : item ? (
         <button key={item.name} role="menuitem" className={item.danger ? "is-danger" : undefined} disabled={item.off} onClick={() => { close(); item.go(); }}>
           {item.name}{item.keys && <kbd>{item.keys}</kbd>}
         </button>
