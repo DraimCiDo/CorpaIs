@@ -6,6 +6,8 @@ mod epic;
 mod steam_catalog;
 #[cfg(any(windows, test))]
 mod game_links;
+#[cfg(any(windows, test))]
+pub(crate) mod game_icons;
 
 use std::fs;
 #[cfg(windows)]
@@ -114,6 +116,7 @@ unsafe fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
 /// Всё из папки «Приложения»: и обычные программы, и приложения из Магазина.
 fn installed_apps() -> Vec<Found> {
     let games = steam_catalog::installed();
+    let mut art = std::collections::HashMap::new();
     let names: std::collections::HashSet<_> = games.values().map(|name| name.to_lowercase()).collect();
     let mut matched = std::collections::HashSet::new();
     let mut list = || -> windows::core::Result<Vec<Found>> {
@@ -153,9 +156,14 @@ fn installed_apps() -> Vec<Found> {
     let mut found = list().unwrap_or_default();
     for (id, name) in games {
         let target = steam_catalog::uri(id);
+        art.insert(target.clone(), game_icons::Source::Steam(id));
         if !matched.contains(&target) { found.push(Found { name, target, game_url: None }); }
     }
-    found.extend(epic::installed());
+    for (target, (name, exe)) in epic::installed() {
+        art.insert(target.clone(), game_icons::Source::Epic(exe));
+        found.push(Found {name, target, game_url: None});
+    }
+    game_icons::replace(art);
     found
 }
 
