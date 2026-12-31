@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use windows::core::HSTRING;
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
 
+use super::tools::Colours;
 use super::LABEL;
 use crate::launcher;
 
@@ -50,17 +51,22 @@ const AWAY: u8 = 8;
 #[derive(Serialize, Debug)]
 pub struct Row(String, u64, i64, u8);
 
-fn ms(time: i64) -> i64 {
+pub fn ms(time: i64) -> i64 {
     time / 10_000 - 11_644_473_600_000
 }
 
 fn rows(list: &Listing) -> Vec<Row> {
+    marked(list, &[])
+}
+
+/// С метками: их номер лежит в старших битах пометок.
+fn marked(list: &Listing, tags: &[u8]) -> Vec<Row> {
     list.entries
         .iter()
         .enumerate()
         .map(|(i, e)| {
             let mark = |on: bool, bit: u8| if on { bit } else { 0 };
-            let marks = mark(e.is_dir(), DIR) | mark(e.is_hidden(), HIDDEN) | mark(e.is_link(), LINK) | mark(sizes::is_away(e.attributes()), AWAY);
+            let marks = mark(e.is_dir(), DIR) | mark(e.is_hidden(), HIDDEN) | mark(e.is_link(), LINK) | mark(sizes::is_away(e.attributes()), AWAY) | tags.get(i).map_or(0, |t| t << 4);
             // У найденного по дискам — весь путь.
             Row(list.key(i).unwrap_or_default().to_string(), if e.is_dir() { 0 } else { e.size }, ms(e.modified), marks)
         })
@@ -68,8 +74,32 @@ fn rows(list: &Listing) -> Vec<Row> {
 }
 
 #[tauri::command(async)]
-pub fn fx_list(folder: String) -> Result<Vec<Row>, String> {
-    folder::read(Path::new(&folder)).map(|l| rows(&l)).map_err(|e| e.message())
+pub fn fx_list(folder: String, colours: State<'_, Colours>) -> Result<Vec<Row>, String> {
+    if let Some(tag) = folder.strip_prefix(TAGGED) {
+        return Ok(tagged(tag, &colours.named(tag)));
+    }
+    let list = read(&folder)?;
+    let tags = colours.of(Path::new(&folder), &list);
+    Ok(marked(&list, &tags))
+}
+
+fn read(folder: &str) -> Result<Listing, String> {
+    folder::read(Path::new(folder)).map_err(|e| e.message())
+}
+
+/// Вместо папки: всё, что помечено этим цветом, где бы оно ни лежало.
+const TAGGED: &str = "tag:";
+
+fn tagged(tag: &str, paths: &[PathBuf]) -> Vec<Row> {
+    use std::os::windows::fs::MetadataExt;
+    let mut list = Listing::scattered(false);
+    for path in paths {
+        if let Ok(m) = std::fs::symlink_metadata(folder::long(path)) {
+            list.push_whole(path, m.len(), m.last_write_time() as i64, m.creation_time() as i64, m.file_attributes());
+        }
+    }
+    let number = pixelr::files::tags::Tag::named(tag).map_or(0, |t| t as u8 + 1);
+    marked(&list, &vec![number; list.entries.len()])
 }
 
 /// Следит за папкой панели и сообщает `fx-changed` с её путём. Без папки — перестаёт.
@@ -332,7 +362,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("corpais-explorer-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("папка")).unwrap();
         std::fs::write(dir.join("файл.txt"), "abc").unwrap();
-        let mut list = fx_list(dir.display().to_string()).unwrap();
+        let mut list = rows(&read(&dir.display().to_string()).unwrap());
+        let green = tagged("green", &[dir.join("файл.txt"), dir.join("нет")]);
+        assert_eq!((green.len(), green[0].3), (1, 4 << 4));
         list.sort_by_key(|r| r.3);
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
         assert_eq!((list[0].0.as_str(), list[0].1, list[0].3), ("файл.txt", 3, 0));
@@ -342,6 +374,6 @@ mod tests {
         assert_eq!(peek.items.unwrap().iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["папка", "файл.txt"]);
         assert_eq!(fx_size(vec![dir.display().to_string()]), (3, 1));
         std::fs::remove_dir_all(dir).unwrap();
-        assert!(fx_list(r"C:\нет такой папки".into()).is_err());
+        assert!(read(r"C:\нет такой папки").is_err());
     }
 }

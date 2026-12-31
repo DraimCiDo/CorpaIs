@@ -3846,6 +3846,7 @@ dependencies = [
  "rarchive",
  "ruzstd",
  "serde",
+ "serde_json",
  "sevenz-rust2",
  "tar",
  "windows 0.101.0",

@@ -4,6 +4,7 @@
 pub mod act;
 pub mod clip;
 pub mod look;
+pub mod tools;
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 

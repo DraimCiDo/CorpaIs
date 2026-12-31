@@ -2,7 +2,7 @@
 
 /** Имя (у найденного по дискам — весь путь), размер, время изменения в мс и пометки. */
 export type Row = [name: string, size: number, modified: number, marks: number];
-export type Entry = { path: string; name: string; size: number; modified: number; dir: boolean; hidden: boolean; link: boolean; away: boolean };
+export type Entry = { path: string; name: string; size: number; modified: number; dir: boolean; hidden: boolean; link: boolean; away: boolean; /** Номер метки, 0 — без неё. */ tag: number };
 export type Place = { kind: "home" | "desktop" | "downloads" | "documents" | "pictures" | "videos" | "music"; name: string; path: string };
 export type Drive = { path: string; name: string; kind: "fixed" | "removable" | "network" | "disc"; free: number; total: number };
 export type Places = { first: string | null; folders: Place[]; drives: Drive[] };
@@ -11,7 +11,7 @@ export type Peek = { text: string | null; image: string | null; items: Item[] | 
 export type Found = { typed: string; rows: Row[]; reading: number | null };
 export type Act =
   | { what: "copy" | "move"; files: string[]; to: string }
-  | { what: "remove" | "erase"; files: string[] }
+  | { what: "remove" | "erase" | "twins"; files: string[] }
   | { what: "rename"; names: [path: string, name: string][] }
   | { what: "folder" | "file"; dir: string; name: string }
   | { what: "pack"; files: string[]; dir: string; stem: string; kind: "zip" | "7z"; level: "store" | "fast" | "normal" | "best"; password: string | null }
@@ -28,6 +28,22 @@ export function tidy(path: string): string {
   const p = path.trim().replace(/^"(.*)"$/, "$1").replaceAll("/", "\\").replace(/(?<!^)\\+$/, "");
   return /^[a-z]:$/i.test(p) ? `${p[0].toUpperCase()}:\\` : p;
 }
+
+/** Метки по номерам, начиная с единицы. */
+export const TAGS = [
+  { key: "red", name: "Красная", colour: "#e5484d" },
+  { key: "orange", name: "Оранжевая", colour: "#f08030" },
+  { key: "yellow", name: "Жёлтая", colour: "#e8b820" },
+  { key: "green", name: "Зелёная", colour: "#30a46c" },
+  { key: "blue", name: "Синяя", colour: "#3b82f6" },
+  { key: "purple", name: "Фиолетовая", colour: "#9b6cf0" },
+];
+/** Вместо папки: всё с этой меткой, где бы оно ни лежало. */
+export const tagged = (key: string) => `tag:${key}`;
+export const tagOf = (folder: string) => TAGS.find((t) => tagged(t.key) === folder);
+/** Как папка называется на вкладке и в пути. */
+export const titleOf = (folder: string) => (folder === HOME ? "Начало" : tagOf(folder) ? `Метка: ${tagOf(folder)!.name.toLowerCase()}` : nameOf(folder));
+
 export const join = (dir: string, name: string) => (dir.endsWith("\\") ? dir + name : `${dir}\\${name}`);
 export const nameOf = (path: string) => path.replace(/\\+$/, "").split("\\").pop() || path;
 
@@ -41,7 +57,7 @@ export function parentOf(path: string): string {
 /** Путь по частям, от диска к самой папке. */
 export function crumbs(path: string): { name: string; path: string }[] {
   const all = [];
-  for (let p = path; p !== HOME; p = parentOf(p)) all.unshift({ name: parentOf(p) === HOME && p.startsWith("\\\\") ? p : nameOf(p), path: p });
+  for (let p = path; p !== HOME; p = parentOf(p)) all.unshift({ name: parentOf(p) === HOME && p.startsWith("\\\\") ? p : titleOf(p), path: p });
   return all;
 }
 
@@ -51,7 +67,7 @@ export const toEntry = (folder: string | null, [name, size, modified, marks]: Ro
   path: folder === null ? name : join(folder, name),
   name: folder === null ? nameOf(name) : name,
   size, modified,
-  dir: Boolean(marks & 1), hidden: Boolean(marks & 2), link: Boolean(marks & 4), away: Boolean(marks & 8),
+  dir: Boolean(marks & 1), hidden: Boolean(marks & 2), link: Boolean(marks & 4), away: Boolean(marks & 8), tag: marks >> 4,
 });
 
 export const ending = (name: string) => {

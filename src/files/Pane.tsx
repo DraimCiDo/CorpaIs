@@ -5,7 +5,7 @@ import { call, subscribe } from "../bridge";
 import { useDragOut } from "../drag";
 import { bytes } from "../format";
 import { Picture } from "./pictures";
-import { By, Chosen, Entry, Found, HOME, NONE, Pane as PaneState, Places, Sort, choose, crumbs, folderOf, jump, keep, kindOf, parentOf, same, shown, sortBy, tidy, toEntry } from "./model";
+import { By, Chosen, Entry, Found, HOME, NONE, Pane as PaneState, Places, Sort, TAGS, tagOf, choose, crumbs, folderOf, jump, keep, kindOf, parentOf, same, shown, sortBy, tidy, toEntry } from "./model";
 
 export const PLACE_ICONS = { fixed: HardDrive, removable: Usb, network: Cloud, disc: HardDrive };
 const time = new Intl.DateTimeFormat("ru", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -94,6 +94,7 @@ function Home({ places, onGo }: { places: Places | null; onGo: (folder: string) 
   );
 }
 
+const Dot = ({ tag }: { tag: number }) => TAGS[tag - 1] ? <i className="fx-dot" title={TAGS[tag - 1].name} style={{ background: TAGS[tag - 1].colour }} /> : null;
 const COLUMNS: [By, string][] = [["name", "Имя"], ["modified", "Изменён"], ["kind", "Вид"], ["size", "Размер"]];
 
 export function Pane({ pane, active, places, view, cut, tick, made, naming, setNaming, rename, onGo, onStep, onOpen, onNewTab, onActive, onShown, onMenu, onError }: PaneProps) {
@@ -112,6 +113,9 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
   const letters = useRef({ text: "", at: 0 });
   const dragOut = useDragOut(onError);
   const searching = everywhere && Boolean(query.trim());
+  /** Файлы из разных папок: найденное или помеченное. */
+  const tag = tagOf(folder);
+  const scattered = searching || Boolean(tag);
 
   // Ответ о прошлой папке не должен лечь в новую.
   const asked = useRef(0);
@@ -121,7 +125,7 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
     try {
       const rows = await call("fx_list", { folder });
       if (n !== asked.current) return;
-      setAll(rows.map((r) => toEntry(folder, r)));
+      setAll(rows.map((r) => toEntry(tag ? null : folder, r)));
       setBroken("");
     } catch (e) {
       if (n !== asked.current) return;
@@ -187,7 +191,7 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
     if (there.length) setChosen({ set: new Set(there.map((e) => e.path)), anchor: there[0].path, at: there[0].path });
   }, [made, list.length]);
   const picked = useMemo(() => list.filter((e) => chosen.set.has(e.path)), [list, chosen.set]);
-  useEffect(() => onShown(pane.id, { folder, list, all: all ?? [], chosen: picked, everywhere: searching }), [folder, list, picked, searching]);
+  useEffect(() => onShown(pane.id, { folder, list, all: all ?? [], chosen: picked, everywhere: scattered }), [folder, list, picked, scattered]);
 
   // Что видно.
   useLayoutEffect(() => {
@@ -327,27 +331,27 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
       {folder === HOME && !searching ? <Home places={places} onGo={onGo} /> : (
         <>
           {!view.tiles && (
-            <div className={searching ? "fx-row is-head is-found" : "fx-row is-head"}>
-              {COLUMNS.map(([by, name]) => searching ? <span key={by}>{by === "kind" ? "Папка" : name}</span> : (
+            <div className={scattered ? "fx-row is-head is-found" : "fx-row is-head"}>
+              {COLUMNS.map(([by, name]) => scattered ? <span key={by}>{by === "kind" ? "Папка" : name}</span> : (
                 <button key={by} aria-pressed={sort.by === by} onClick={() => setSort(sortBy(sort, by))}>{name}{sort.by === by && (sort.down ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}</button>
               ))}
             </div>
           )}
           <div
-            ref={scroll} className="fx-list" tabIndex={0} role="listbox" aria-multiselectable aria-label="Файлы" data-drop={searching ? undefined : folder} onKeyDown={keys}
+            ref={scroll} className="fx-list" tabIndex={0} role="listbox" aria-multiselectable aria-label="Файлы" data-drop={scattered ? undefined : folder} onKeyDown={keys}
             onPointerDown={(e) => { if (!(e.target as Element).closest(".fx-row, .fx-tile") && !e.ctrlKey) setChosen(NONE); }}
-            onContextMenu={(e) => { if (!searching) onMenu(e, null); }}
+            onContextMenu={(e) => { if (!scattered) onMenu(e, null); }}
           >
             <div style={{ height: Math.ceil(list.length / across) * tall }}>
               <div className={view.tiles ? "fx-tiles" : undefined} style={{ translate: `0 ${(from / across) * tall}px`, gridTemplateColumns: view.tiles ? `repeat(${across}, minmax(0, 1fr))` : undefined }}>
                 {list.slice(from, to).map((entry, i) => {
                   const props = rowProps(entry, from + i);
-                  if (view.tiles) return <div key={entry.path} role="option" aria-selected={chosen.set.has(entry.path)} title={entry.name} {...props}><Picture entry={entry} size={76} />{title(entry)}</div>;
+                  if (view.tiles) return <div key={entry.path} role="option" aria-selected={chosen.set.has(entry.path)} title={entry.name} {...props}><Picture entry={entry} size={76} /><Dot tag={entry.tag} />{title(entry)}</div>;
                   return (
-                    <div key={entry.path} role="option" aria-selected={chosen.set.has(entry.path)} title={searching ? entry.path : undefined} {...props} className={searching ? `${props.className} is-found` : props.className}>
-                      <span><Picture entry={entry} size={17} />{title(entry)}{entry.away && <Cloud size={12} aria-label="Только в облаке" />}</span>
+                    <div key={entry.path} role="option" aria-selected={chosen.set.has(entry.path)} title={scattered ? entry.path : undefined} {...props} className={scattered ? `${props.className} is-found` : props.className}>
+                      <span><Picture entry={entry} size={17} />{title(entry)}<Dot tag={entry.tag} />{entry.away && <Cloud size={12} aria-label="Только в облаке" />}</span>
                       <span>{when(entry.modified)}</span>
-                      <span title={searching ? parentOf(entry.path) : undefined}>{searching ? parentOf(entry.path) : kindOf(entry)}</span>
+                      <span title={scattered ? parentOf(entry.path) : undefined}>{scattered ? parentOf(entry.path) : kindOf(entry)}</span>
                       <span>{entry.dir ? "" : bytes(entry.size)}</span>
                     </div>
                   );

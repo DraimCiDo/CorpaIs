@@ -349,6 +349,22 @@ fn main() {
             explorer::act::fx_names,
             #[cfg(windows)]
             explorer::act::fx_shell,
+            #[cfg(windows)]
+            explorer::tools::fx_map,
+            #[cfg(windows)]
+            explorer::tools::fx_same,
+            #[cfg(windows)]
+            explorer::tools::fx_tags,
+            #[cfg(windows)]
+            explorer::tools::fx_tag,
+            #[cfg(windows)]
+            explorer::tools::fx_pairs,
+            #[cfg(windows)]
+            explorer::tools::fx_pair_forget,
+            #[cfg(windows)]
+            explorer::tools::fx_compare,
+            #[cfg(windows)]
+            explorer::tools::fx_sync,
             screentime::screen_time,
             screentime::screen_time_clear,
             convert::convert,
@@ -388,7 +404,11 @@ fn main() {
             #[cfg(windows)]
             app.manage(explorer::look::Eye::default());
             #[cfg(windows)]
-            app.manage(explorer::act::Desk::default());
+            {
+                app.manage(explorer::act::Desk::default());
+                app.manage(explorer::tools::Colours::default());
+                pixelr::kept::keep_in(data.clone());
+            }
             #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
             #[cfg(target_os = "linux")]

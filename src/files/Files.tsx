@@ -1,14 +1,19 @@
 // Окно «Файлы»: вкладки, одна или две панели, предпросмотр и дела над файлами.
 import { KeyboardEvent, MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ClipboardPaste, Columns2, Copy, Download, Eye, FileText, Film, FolderPlus, House, Image, LayoutGrid, List, Monitor, Music, PanelRight, Pencil, Plus, Redo2, Scissors, Trash2, Undo2, UserRound, X } from "lucide-react";
+import { Archive, ClipboardPaste, Columns2, Copy, CopyCheck, Download, Eye, FileText, Film, FolderPlus, FolderSync, House, Image, LayoutGrid, List, Monitor, Music, PanelRight, Pencil, PieChart, Plus, Redo2, RefreshCw, Scissors, Smartphone, Trash2, Undo2, UserRound, X } from "lucide-react";
 import { call, onFileDrag, subscribe } from "../bridge";
 import { isDraggingOut } from "../drag";
 import { bytes } from "../format";
+import { PhonePanel } from "../PhonePanel";
 import { useSettings } from "../settings";
+import { addToShelf } from "../stores";
+import { Couple } from "./Couple";
 import { Choice, Dialog, Menu, NamesDialog, PackDialog, Password } from "./dialogs";
-import { Act, Entry, HOME, Job, Outcome, Pane as PaneState, Places, Tab, Tabs, folderOf, freeName, go, nameOf, newId, newPane, newTab, parentOf, restored, same, saved, step } from "./model";
+import { Act, Entry, HOME, Job, Outcome, Pane as PaneState, Places, TAGS, Tab, Tabs, folderOf, freeName, go, nameOf, newId, newPane, newTab, parentOf, restored, same, saved, step, tagged, titleOf } from "./model";
 import { PLACE_ICONS, Pane, Shown, View } from "./Pane";
 import { Preview } from "./Preview";
+import { Space } from "./Space";
+import { Twins } from "./Twins";
 import "../taskmgr/taskmgr.css";
 import "./files.css";
 
@@ -16,10 +21,13 @@ const ICONS = { home: UserRound, desktop: Monitor, downloads: Download, document
 const TABS = "files-tabs";
 const VIEW = "files-view";
 type Look = View & { peek: boolean };
+type Tool = { kind: "map" | "same"; folder: string } | { kind: "pair"; left: string; right: string };
+const TOOLS = { map: "Карта места", same: "Одинаковые файлы", pair: "Сравнение папок" };
 type Popup =
   | { kind: "ask"; text: string; act: Act }
   | { kind: "password"; text: string; act: Extract<Act, { what: "unpack" }> }
   | { kind: "pack"; files: string[]; dir: string; stem: string }
+  | { kind: "phone"; count: number }
   | { kind: "names"; entries: Entry[]; taken: string[] };
 
 const look = (): Look => {
@@ -47,12 +55,19 @@ export function Files() {
   const [tick, setTick] = useState(0);
   const [error, setError] = useState("");
   const [over, setOver] = useState<string | null>(null);
+  const [tool, setTool] = useState<Tool | null>(null);
+  /** Удалённое отсюда: карта и повторы убирают его у себя, а не читают диск заново. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [again, setAgain] = useState(0);
+  const [marks, setMarks] = useState<string[]>([]);
 
   const loadPlaces = () => call("fx_places").then((p) => {
     setPlaces(p);
     return p;
   });
+  const loadMarks = () => call("fx_tags").then(setMarks, () => {});
   useEffect(() => {
+    void loadMarks();
     loadPlaces().then((p) => setTabs(restored(localStorage.getItem(TABS), p.first)), (e) => setError(String(e)));
     const stops = [
       subscribe<string>("fx-open", (folder) => openTab(folder)),
@@ -78,10 +93,13 @@ export function Files() {
 
   const changeTab = (id: number, change: (tab: Tab) => Tab) => setTabs((t) => t && { ...t, list: t.list.map((x) => (x.id === id ? change(x) : x)) });
   const changePane = (id: number, change: (pane: PaneState) => PaneState) => setTabs((t) => t && { ...t, list: t.list.map((x) => ({ ...x, panes: x.panes.map((p) => (p.id === id ? change(p) : p)) })) });
-  const openTab = (at: string) => setTabs((t) => {
-    const fresh = newTab(at);
-    return { list: [...(t?.list ?? []), fresh], open: fresh.id };
-  });
+  const openTab = (at: string) => {
+    setTool(null);
+    setTabs((t) => {
+      const fresh = newTab(at);
+      return { list: [...(t?.list ?? []), fresh], open: fresh.id };
+    });
+  };
   const closeTab = (id: number) => setTabs((t) => {
     if (!t) return t;
     const at = t.list.findIndex((x) => x.id === id);
@@ -90,7 +108,18 @@ export function Files() {
     return { list, open: t.open === id ? list[Math.min(at, list.length - 1)].id : t.open };
   });
   const split = () => tab && changeTab(tab.id, (t) => (t.panes.length > 1 ? { ...t, panes: [t.panes[t.side]], side: 0 } : { ...t, panes: [...t.panes, newPane(folder)], side: 1 }));
-  const goTo = (at: string) => pane && changePane(pane.id, (p) => go(p, at));
+  const goTo = (at: string) => {
+    setTool(null);
+    if (pane) changePane(pane.id, (p) => go(p, at));
+  };
+  const show = (path: string) => {
+    goTo(parentOf(path));
+    setMade([path]);
+  };
+  const use = (next: Tool) => {
+    setGone(new Set());
+    setTool(next);
+  };
 
   const act = useCallback(async (what: Act, sure = false): Promise<Outcome | null> => {
     try {
@@ -100,6 +129,8 @@ export function Files() {
       else if (done.locked && what.what === "unpack") setPopup({ kind: "password", text: done.trouble ?? "", act: what });
       else {
         if (done.trouble) setError(done.trouble);
+        else if (what.what === "remove" || what.what === "erase" || what.what === "twins") setGone((all) => new Set([...all, ...what.files]));
+        else if (what.what === "undo") setGone(new Set());
         setMade(done.made);
         setTick((n) => n + 1);
         void loadPlaces();
@@ -158,6 +189,15 @@ export function Files() {
   };
   const unpack = (entry: Entry) => void act({ what: "unpack", archive: entry.path, dir: parentOf(entry.path), password: null });
   const shell = (verb: "properties" | "openas", path: string) => call("fx_shell", { path, verb }).catch((e) => setError(String(e)));
+  const mark = (paths: string[], tag: string | null) => call("fx_tag", { paths, tag }).then(() => {
+    setTick((n) => n + 1);
+    void loadMarks();
+  }, (e) => setError(String(e)));
+  const send = (files: Entry[]) => {
+    const paths = files.filter((f) => !f.dir).map((f) => f.path);
+    addToShelf(paths);
+    setPopup({ kind: "phone", count: paths.length });
+  };
   const other = tab && tab.panes.length > 1 ? folderOf(tab.panes[1 - tab.side]) : null;
 
   const showMenu = (e: MouseEvent, entry: Entry | null) => {
@@ -169,6 +209,9 @@ export function Files() {
       ...(entry.dir ? [{ name: "Открыть в новой вкладке", go: () => openTab(entry.path) }] : [{ name: "Открыть с помощью…", off: files.length > 1, go: () => void shell("openas", entry.path) }]),
       ...(files.length === 1 && ARCHIVE.test(entry.name) ? [{ name: "Распаковать сюда", go: () => unpack(entry) }] : []),
       { name: "Упаковать в архив…", go: pack },
+      { name: "Отправить на телефон…", off: files.every((f) => f.dir), go: () => send(files) },
+      ...(entry.dir ? [{ name: "Что занимает место", go: () => use({ kind: "map", folder: entry.path }) }, { name: "Найти одинаковые файлы", go: () => use({ kind: "same", folder: entry.path }) }] : []),
+      { colours: entry.tag, pick: (tag) => void mark(paths, tag) },
       null,
       { name: "Вырезать", keys: "Ctrl+X", go: () => copy(true) },
       { name: "Копировать", keys: "Ctrl+C", go: () => copy(false) },
@@ -181,7 +224,7 @@ export function Files() {
       { name: files.length > 1 ? "Переименовать все…" : "Переименовать", keys: "F2", go: rename },
       { name: "Удалить", keys: "Del", danger: true, go: () => remove(false) },
       null,
-      ...(here?.everywhere ? [{ name: "Перейти к файлу", go: () => { goTo(parentOf(entry.path)); setMade([entry.path]); } }] : []),
+      ...(here?.everywhere ? [{ name: "Перейти к файлу", go: () => show(entry.path) }] : []),
       { name: "Показать в Проводнике", go: () => void call("reveal", { path: entry.path }).catch((x) => setError(String(x))) },
       { name: "Свойства", go: () => void shell("properties", entry.path) },
     ] : [
@@ -234,6 +277,11 @@ export function Files() {
 
   const keys = (e: KeyboardEvent) => {
     if (popup || menu || !pane || !tabs) return;
+    // Клавиши папок не должны ничего удалять из-под открытой карты.
+    if (tool) {
+      if (e.key === "Escape") setTool(null);
+      return;
+    }
     const cycle = (by: number) => {
       const at = tabs.list.findIndex((t) => t.id === tabs.open);
       setTabs({ ...tabs, open: tabs.list[(at + by + tabs.list.length) % tabs.list.length].id });
@@ -257,7 +305,7 @@ export function Files() {
     if (!e.repeat) void run();
   };
 
-  const tool = (title: string, icon: React.ReactNode, run: () => unknown, off = false, on?: boolean) => (
+  const button = (title: string, icon: React.ReactNode, run: () => unknown, off = false, on?: boolean) => (
     <button title={title} aria-label={title} disabled={off} aria-pressed={on} onClick={() => void run()}>{icon}</button>
   );
   return (
@@ -277,14 +325,16 @@ export function Files() {
             </button>
           );
         })}
+        {marks.length > 0 && <hr />}
+        {TAGS.filter((t) => marks.includes(t.key)).map((t) => <button key={t.key} aria-current={folder === tagged(t.key) ? "page" : undefined} onClick={() => goTo(tagged(t.key))}><i className="fx-dot" style={{ background: t.colour }} />{t.name}</button>)}
       </nav>
       <main>
         {error && <p className="tm-error" role="alert">{error}</p>}
         <div className="fx-tabs" role="tablist">
           {tabs?.list.map((t) => {
-            const name = t.panes.map((p) => (folderOf(p) === HOME ? "Начало" : nameOf(folderOf(p)))).join(" | ");
+            const name = t.panes.map((p) => (titleOf(folderOf(p)))).join(" | ");
             return (
-              <div key={t.id} role="tab" tabIndex={-1} aria-selected={t.id === tabs.open} title={name} onPointerDown={(e) => e.button === 0 && setTabs({ ...tabs, open: t.id })} onAuxClick={(e) => e.button === 1 && closeTab(t.id)}>
+              <div key={t.id} role="tab" tabIndex={-1} aria-selected={t.id === tabs.open} title={name} onPointerDown={(e) => { if (e.button !== 0) return; setTool(null); setTabs({ ...tabs, open: t.id }); }} onAuxClick={(e) => e.button === 1 && closeTab(t.id)}>
                 <span>{name}</span>
                 <button aria-label={`Закрыть вкладку «${name}»`} onPointerDown={(e) => e.stopPropagation()} onClick={() => closeTab(t.id)}><X size={12} /></button>
               </div>
@@ -292,25 +342,43 @@ export function Files() {
           })}
           <button title="Новая вкладка (Ctrl+T)" aria-label="Новая вкладка" onClick={() => openTab(folder)}><Plus size={15} /></button>
         </div>
-        <div className="fx-tools">
-          {tool("Новая папка (Ctrl+Shift+N)", <FolderPlus size={16} />, () => create("folder"), !into)}
+        {tool && (
+          <div className="fx-tools fx-named">
+            <h1>{TOOLS[tool.kind]}{tool.kind !== "pair" && <small>{tool.folder}</small>}</h1>
+            {tool.kind !== "pair" && button("Прочитать заново", <RefreshCw size={15} />, () => { setGone(new Set()); setAgain((n) => n + 1); })}
+            {button("Вернуться к файлам (Esc)", <X size={16} />, () => setTool(null))}
+          </div>
+        )}
+        {tool?.kind === "map" && <Space key={tool.folder} folder={tool.folder} gone={gone} tick={again} show={show} remove={(path) => void act({ what: "remove", files: [path] })} onError={setError} />}
+        {tool?.kind === "same" && <Twins key={tool.folder} folder={tool.folder} gone={gone} tick={again} show={show} remove={(files) => void act({ what: "twins", files })} onError={setError} />}
+        {tool?.kind === "pair" && <Couple left={tool.left} right={tool.right} onError={setError} done={() => setTick((n) => n + 1)} />}
+        <div className="fx-tools" hidden={Boolean(tool)}>
+          {button("Новая папка (Ctrl+Shift+N)", <FolderPlus size={16} />, () => create("folder"), !into)}
           <hr />
-          {tool("Вырезать (Ctrl+X)", <Scissors size={16} />, () => copy(true), !chosen.length)}
-          {tool("Копировать (Ctrl+C)", <Copy size={16} />, () => copy(false), !chosen.length)}
-          {tool("Вставить (Ctrl+V)", <ClipboardPaste size={16} />, paste, !into)}
-          {tool("Переименовать (F2)", <Pencil size={16} />, rename, !chosen.length)}
-          {tool("Удалить (Del)", <Trash2 size={16} />, () => remove(false), !chosen.length)}
-          {tool("Упаковать в архив", <Archive size={16} />, pack, !chosen.length)}
+          {button("Вырезать (Ctrl+X)", <Scissors size={16} />, () => copy(true), !chosen.length)}
+          {button("Копировать (Ctrl+C)", <Copy size={16} />, () => copy(false), !chosen.length)}
+          {button("Вставить (Ctrl+V)", <ClipboardPaste size={16} />, paste, !into)}
+          {button("Переименовать (F2)", <Pencil size={16} />, rename, !chosen.length)}
+          {button("Удалить (Del)", <Trash2 size={16} />, () => remove(false), !chosen.length)}
+          {button("Упаковать в архив", <Archive size={16} />, pack, !chosen.length)}
           <hr />
-          {tool(undo.undo ? `Отменить: ${undo.undo}` : "Отменять нечего", <Undo2 size={16} />, () => act({ what: "undo" }), !undo.undo)}
-          {tool(undo.redo ? `Вернуть: ${undo.redo}` : "Возвращать нечего", <Redo2 size={16} />, () => act({ what: "redo" }), !undo.redo)}
+          {button(undo.undo ? `Отменить: ${undo.undo}` : "Отменять нечего", <Undo2 size={16} />, () => act({ what: "undo" }), !undo.undo)}
+          {button(undo.redo ? `Вернуть: ${undo.redo}` : "Возвращать нечего", <Redo2 size={16} />, () => act({ what: "redo" }), !undo.redo)}
+          <hr />
+          {button("Что занимает место", <PieChart size={16} />, () => use({ kind: "map", folder }), !into)}
+          {button("Найти одинаковые файлы", <CopyCheck size={16} />, () => use({ kind: "same", folder }), !into)}
+          {button("Сравнить и синхронизировать папки", <FolderSync size={16} />, () => {
+            const [left, right] = (tab?.panes ?? []).map(folderOf).map((f) => (/^(\\\\|[a-z]:)/i.test(f) ? f : ""));
+            use({ kind: "pair", left: left ?? "", right: right ?? "" });
+          })}
+          {button("Отправить на телефон", <Smartphone size={16} />, () => send(chosen), !chosen.some((e) => !e.dir))}
           <span className="spacer" />
-          {tool("Скрытые файлы (Ctrl+H)", <Eye size={16} />, () => setView({ ...view, hidden: !view.hidden }), false, view.hidden)}
-          {tool(view.tiles ? "Списком" : "Плитками", view.tiles ? <List size={16} /> : <LayoutGrid size={16} />, () => setView({ ...view, tiles: !view.tiles }))}
-          {tool("Две панели (F6)", <Columns2 size={16} />, split, false, (tab?.panes.length ?? 1) > 1)}
-          {tool("Предпросмотр", <PanelRight size={16} />, () => setView({ ...view, peek: !view.peek }), false, view.peek)}
+          {button("Скрытые файлы (Ctrl+H)", <Eye size={16} />, () => setView({ ...view, hidden: !view.hidden }), false, view.hidden)}
+          {button(view.tiles ? "Списком" : "Плитками", view.tiles ? <List size={16} /> : <LayoutGrid size={16} />, () => setView({ ...view, tiles: !view.tiles }))}
+          {button("Две панели (F6)", <Columns2 size={16} />, split, false, (tab?.panes.length ?? 1) > 1)}
+          {button("Предпросмотр", <PanelRight size={16} />, () => setView({ ...view, peek: !view.peek }), false, view.peek)}
         </div>
-        <div className="fx-panes">
+        <div className="fx-panes" hidden={Boolean(tool)}>
           {tab?.panes.map((p, side) => (
             <Pane
               key={p.id} pane={p} active={side === tab.side} places={places} view={view} cut={cut} tick={tick} made={made} naming={side === tab.side ? naming : null} setNaming={setNaming}
@@ -323,7 +391,7 @@ export function Files() {
           {view.peek && folder !== HOME && <Preview entries={chosen} unpack={unpack} />}
         </div>
         <footer className="fx-foot">
-          <span>{folder !== HOME || here?.everywhere ? `Объектов: ${here?.list.length.toLocaleString("ru") ?? 0}` : ""}{chosen.length > 0 && ` · выбрано ${chosen.length}${chosen.some((e) => !e.dir) ? `, ${bytes(chosen.reduce((sum, e) => sum + e.size, 0))}` : ""}`}</span>
+          <span>{tool ? "" : folder !== HOME || here?.everywhere ? `Объектов: ${here?.list.length.toLocaleString("ru") ?? 0}` : ""}{chosen.length > 0 && ` · выбрано ${chosen.length}${chosen.some((e) => !e.dir) ? `, ${bytes(chosen.reduce((sum, e) => sum + e.size, 0))}` : ""}`}</span>
           {jobs.map((j) => (
             <span key={j.id} className="fx-job">
               {j.title}
@@ -336,6 +404,12 @@ export function Files() {
       {popup?.kind === "ask" && <Dialog title="Удаление" action="Удалить насовсем" danger close={() => setPopup(null)} go={() => { setPopup(null); void act(popup.act, true); }}><p>{popup.text}</p></Dialog>}
       {popup?.kind === "password" && <Password key={popup.text} why={popup.text} close={() => setPopup(null)} go={(password) => { setPopup(null); void act({ ...popup.act, password }); }} />}
       {popup?.kind === "pack" && <PackDialog {...popup} close={() => setPopup(null)} go={(what) => { setPopup(null); void act(what); }} />}
+      {popup?.kind === "phone" && (
+        <Dialog title="На телефон" close={() => setPopup(null)}>
+          <p>Файлов на полке прибавилось: {popup.count}. С телефона в той же сети Wi-Fi видно всё, что лежит на полке.</p>
+          <PhonePanel onError={setError} />
+        </Dialog>
+      )}
       {popup?.kind === "names" && <NamesDialog {...popup} close={() => setPopup(null)} go={(names) => { setPopup(null); void act({ what: "rename", names }); }} />}
       {menu && <Menu {...menu} close={() => setMenu(null)} />}
     </div>

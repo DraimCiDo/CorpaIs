@@ -616,3 +616,312 @@
 .fx-menu hr {
   margin: 5px 8px;
 }
+.fx [hidden] {
+  display: none;
+}
+.fx-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.fx > nav .fx-dot {
+  margin: 0 4px 0 3px;
+}
+.fx-colours {
+  display: flex;
+  padding: 3px 4px;
+}
+.fx-menu .fx-colours button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+}
+.fx-colours i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.fx-colours [aria-pressed="true"] i {
+  box-shadow: 0 0 0 2px var(--solid), 0 0 0 4px currentColor;
+}
+
+/* Карта, повторы и сравнение: на месте панелей */
+.fx-named h1 {
+  flex: 1;
+  min-width: 0;
+  padding-left: 8px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-named small {
+  margin-left: 10px;
+}
+.fx-space,
+.fx-tool {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  border-top: 1px solid var(--panel);
+}
+.fx-tool {
+  flex-direction: column;
+}
+.fx-map {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 14px;
+}
+.fx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.fx-legend button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.fx-legend button:hover,
+.fx-legend [aria-pressed="true"] {
+  color: var(--text);
+  background: var(--card);
+}
+.fx-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.fx-canvas {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+.fx-canvas canvas {
+  --fx-plate: color-mix(in srgb, var(--text) 7%, transparent);
+  position: absolute;
+  inset: 0;
+  color: var(--text);
+}
+.fx-told {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fx-space aside {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  border-left: 1px solid var(--card);
+}
+.fx-space aside header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.fx-space aside header button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.fx-space aside header button:hover:not(:disabled) {
+  background: var(--card);
+}
+.fx-space aside header span {
+  display: grid;
+  min-width: 0;
+}
+.fx-space aside b,
+.fx-space li span,
+.fx-told > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-space aside ul {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+.fx-space li button {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  text-align: left;
+}
+.fx-space li button:hover {
+  background: var(--panel);
+}
+.fx-space li button.is-chosen {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.fx-space li button > i {
+  grid-column: 2 / -1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--card);
+}
+.fx-space li s {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.fx-space aside footer {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.fx-bar,
+.fx-ask {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+}
+.fx-bar > span,
+.fx-bar > input,
+.fx-ask p {
+  flex: 1;
+  min-width: 160px;
+}
+.fx-bar > input {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--panel);
+}
+.fx-bar > input:focus {
+  outline: 2px solid var(--accent);
+}
+.fx-ask {
+  margin: 0 18px 8px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: var(--card);
+}
+.fx-ask ul {
+  flex-basis: 100%;
+  max-height: 110px;
+  overflow-y: auto;
+  color: var(--dim);
+  font-size: 12px;
+  list-style: none;
+}
+.fx-twins section {
+  margin-bottom: 14px;
+}
+.fx-tool h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.fx-twins label {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 11px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+.fx-twins label:hover {
+  background: var(--panel);
+}
+.fx-twins input {
+  accent-color: var(--accent);
+}
+.fx-twins label > span {
+  display: grid;
+  min-width: 0;
+}
+.fx-twins label > span,
+.fx-twins label small,
+.fx-diff span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-diff > .fx-hint {
+  padding: 4px 8px 8px;
+}
+.fx-diff > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px 76px;
+  gap: 12px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+.fx-diff > div:hover {
+  background: var(--panel);
+}
+.fx-diff > div > :nth-child(2) {
+  color: var(--dim);
+}
+.fx-diff > .is-gone > :nth-child(2) {
+  color: var(--danger);
+}
+.fx-diff small {
+  text-align: right;
+}
+.fx-diff section {
+  margin-top: 18px;
+}
+.fx-couple {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fx-couple > button:first-child {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--text);
+}
+.fx-couple > button:hover {
+  background: var(--panel);
+}
+.fx-couple svg {
+  flex: none;
+}
+.fx-couple .is-small {
+  padding: 7px;
+  border-radius: 8px;
+}

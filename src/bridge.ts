@@ -12,6 +12,9 @@ import type { ServiceId } from "./services";
 import type { DockState, TaskTarget, Pin } from "./dock/groups";
 import type * as Manager from "./taskmgr/model";
 import type * as Explorer from "./files/model";
+import type { Same } from "./files/groups";
+import type * as Pairs from "./files/pairs";
+import type { SpaceMap } from "./files/treemap";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -159,6 +162,14 @@ type Commands = {
   fx_act: [{ id: number; act: Explorer.Act; sure: boolean }, Explorer.Outcome];
   fx_stop: [{ id: number }, void];
   fx_names: [{ names: string[]; pattern: string; taken: string[] }, string[]];
+  fx_map: [{ id: number; folder: string }, SpaceMap];
+  fx_same: [{ id: number; folder: string }, Same];
+  fx_tags: [undefined, string[]];
+  fx_tag: [{ paths: string[]; tag: string | null }, void];
+  fx_pairs: [undefined, Pairs.Couple[]];
+  fx_pair_forget: [{ id: string }, void];
+  fx_compare: [{ id: number; a: string; b: string }, Pairs.Compared];
+  fx_sync: [{ id: number; a: string; b: string; much: "ask" | "go" | "back" }, Pairs.Synced];
   fx_shell: [{ path: string; verb: "properties" | "openas" }, void];
   convert: [{ path: string; to: string }, string];
   convert_pick: [undefined, string[]];
