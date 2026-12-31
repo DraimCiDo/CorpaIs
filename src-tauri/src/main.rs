@@ -12,6 +12,8 @@ mod deep_search;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
 mod events;
+#[cfg(windows)]
+mod explorer;
 mod files;
 mod history;
 mod image;
@@ -317,6 +319,36 @@ fn main() {
             taskmgr::look::tm_pick,
             #[cfg(windows)]
             taskmgr::act::tm_act,
+            #[cfg(windows)]
+            explorer::fx_open,
+            #[cfg(windows)]
+            explorer::look::fx_list,
+            #[cfg(windows)]
+            explorer::look::fx_watch,
+            #[cfg(windows)]
+            explorer::look::fx_places,
+            #[cfg(windows)]
+            explorer::look::fx_pictures,
+            #[cfg(windows)]
+            explorer::look::fx_peek,
+            #[cfg(windows)]
+            explorer::look::fx_size,
+            #[cfg(windows)]
+            explorer::look::fx_find,
+            #[cfg(windows)]
+            explorer::clip::fx_copy,
+            #[cfg(windows)]
+            explorer::clip::fx_held,
+            #[cfg(windows)]
+            explorer::clip::fx_forget,
+            #[cfg(windows)]
+            explorer::act::fx_act,
+            #[cfg(windows)]
+            explorer::act::fx_stop,
+            #[cfg(windows)]
+            explorer::act::fx_names,
+            #[cfg(windows)]
+            explorer::act::fx_shell,
             screentime::screen_time,
             screentime::screen_time_clear,
             convert::convert,
@@ -354,6 +386,10 @@ fn main() {
             #[cfg(windows)]
             app.manage(taskmgr::look::Watch::default());
             #[cfg(windows)]
+            app.manage(explorer::look::Eye::default());
+            #[cfg(windows)]
+            app.manage(explorer::act::Desk::default());
+            #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
             #[cfg(target_os = "linux")]
             {
@@ -384,7 +420,9 @@ fn main() {
             let manager = MenuItem::with_id(app, "taskmgr", "Диспетчер", true, None::<&str>)?;
             let preferences = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&toggle, &manager, &preferences, &quit])?;
+            #[cfg(windows)]
+            let files = MenuItem::with_id(app, "files", "Файлы", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&toggle, #[cfg(windows)] &files, &manager, &preferences, &quit])?;
             let mut tray = TrayIconBuilder::new()
                 .tooltip("CorpaIs")
                 .menu(&menu)
@@ -400,6 +438,11 @@ fn main() {
                     "taskmgr" => {
                         let app = app.clone();
                         std::thread::spawn(move || taskmgr::open_window(&app));
+                    }
+                    #[cfg(windows)]
+                    "files" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || explorer::open_window(&app, None));
                     }
                     "quit" => app.exit(0),
                     _ => {}

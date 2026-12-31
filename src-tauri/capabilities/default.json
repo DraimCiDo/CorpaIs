@@ -1,5 +1,5 @@
 {
   "identifier": "default",
-  "windows": ["island", "capture", "settings", "snow", "dock-*", "start", "switcher", "taskmgr"],
+  "windows": ["island", "capture", "settings", "snow", "dock-*", "start", "switcher", "taskmgr", "files"],
   "permissions": ["core:default", "drag:default"]
 }

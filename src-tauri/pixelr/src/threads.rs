@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn our_own_threads_and_libraries_are_found() {
         let (tell, told) = std::sync::mpsc::channel::<()>();
-        let waits = std::thread::spawn(move || drop(told.recv()));
+        let waits = std::thread::spawn(move || { let _ = told.recv(); });
         let pid = std::process::id();
         let modules = modules(pid).unwrap();
         assert!(modules.iter().any(|m| m.path.to_lowercase().ends_with(r"\ntdll.dll")));

@@ -2,7 +2,7 @@
 // Copyright 2026 Rover1218 and the PixelR contributors. Licensed under Apache-2.0.
 
 //! Чем занят компьютер: процессы, железо, автозагрузка, службы, задания,
-//! соединения и кто держит файл. Окон здесь нет: их рисует CorpaIs.
+//! соединения и кто держит файл. И сами файлы (`files`). Окон здесь нет: их рисует CorpaIs.
 #![cfg(windows)]
 
 pub mod about;
@@ -10,6 +10,7 @@ pub mod calc;
 pub mod details;
 pub mod disks;
 pub mod endtask;
+pub mod files;
 pub mod holding;
 pub mod leaks;
 pub mod parts;
@@ -30,6 +31,11 @@ mod log {
     pub fn debug(msg: &str) {
         unsafe { OutputDebugStringW(&HSTRING::from(format!("[corpais] {msg}\n"))) }
     }
+}
+
+/// Окно по номеру: у CorpaIs своя версия библиотеки Windows.
+pub fn window(handle: isize) -> windows::Win32::Foundation::HWND {
+    windows::Win32::Foundation::HWND(handle as *mut _)
 }
 
 pub fn is_admin() -> bool {

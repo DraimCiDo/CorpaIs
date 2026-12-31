@@ -1,4 +1,5 @@
 import { manager } from "./taskmgr/mock";
+import { files } from "./files/mock";
 import { fileName } from "./platform";
 // Примеры данных для просмотра интерфейса в браузере.
 const minutes = (n: number) => Date.now() - n * 60_000;
@@ -48,6 +49,7 @@ export const answers: Record<string, unknown> = {
     members: Array.from({ length: Number(n) }, (_, i) => ({ pid: i + 100, name: `${name}.exe` })),
   })),
   ...manager,
+  ...files,
   convert_pick: ["C:\\Видео\\клип.mp4", "C:\\Видео\\урок.mkv"],
   convert: "C:\\Видео\\клип.wav",
   dock_status: { rival: "" },

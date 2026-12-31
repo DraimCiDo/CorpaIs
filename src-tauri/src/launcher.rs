@@ -118,6 +118,13 @@ pub fn picture(path: &str, size: i32) -> Option<String> {
 }
 
 #[cfg(windows)]
+/// Для окна «Файлы»: значок, а с `content` — миниатюра содержимого, если она есть.
+pub fn file_image(path: &str, size: i32, content: bool) -> Option<String> {
+    let icon = if content { SIIGBF_BIGGERSIZEOK } else { SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK };
+    shell_image(path, size, icon)
+}
+
+#[cfg(windows)]
 fn shell_image(path: &str, size: i32, flags: SIIGBF) -> Option<String> {
     // Свой поток: в общем другая команда могла включить режим COM, в котором
     // оболочка вместо значка игры отдаёт пустой лист.
