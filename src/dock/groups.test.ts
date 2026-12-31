@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DockWindow, Pin, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram, taskTargets, trayClickKind } from "./groups";
+import { DockWindow, Pin, appContextAction, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram, taskTargets, trayClickKind } from "./groups";
 
 const pin = (name: string, app = "", exe = ""): Pin => ({ name, target: name, app, exe });
 const win = (id: number, change: Partial<DockWindow> = {}): DockWindow => ({ id, title: `Окно ${id}`, app: "", exe: "", name: "", screen: 0, active: false, flashing: false, minimized: false, ...change });
@@ -42,6 +42,15 @@ describe("кнопки панели", () => {
     expect(clickAction({ windows: [win(1, { active: true, minimized: true })] })).toEqual({ do: "activate", id: 1 });
     expect(clickAction({ windows: [win(1), win(2)] })).toEqual({ do: "choose" });
     expect(numberAction({ windows: [win(1), win(2, { active: true })] })).toEqual({ do: "activate", id: 1 });
+  });
+
+  it("только Shift+ПКМ по программе запрашивает новый запуск", () => {
+    const right = { button: 2, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false };
+    const shiftRight = { ...right, shiftKey: true };
+    expect(appContextAction(shiftRight)).toBe("launch");
+    expect(appContextAction(right)).toBe("menu");
+    for (const button of [-1, 0, 1]) expect(appContextAction({ ...shiftRight, button })).toBe("menu");
+    for (const mod of ["altKey", "ctrlKey", "metaKey"]) expect(appContextAction({ ...shiftRight, [mod]: true })).toBe("menu");
   });
 
   it("средняя кнопка не закрывает всё сразу", () => {
