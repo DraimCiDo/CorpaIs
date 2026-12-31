@@ -109,7 +109,7 @@ export function Dock() {
   // Область, где окно принимает мышь: панель, открытый список и подсказка.
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const [region] = useState(() => dockRegion((rects) => call("dock_region", { rects }), console.error));
+  const [region] = useState(() => dockRegion((rects, viewport) => call("dock_region", { rects, viewport }), console.error));
   const measure = useCallback((force = false) => {
     if (!root.current || !bar.current) return;
     // По горизонтали учитываем CSS translate и дробные координаты. По высоте
@@ -122,7 +122,7 @@ export function Dock() {
     const rects = dockRects(layout(bar.current),
       Array.from(root.current.querySelectorAll<HTMLElement>("[data-hit]"), layout),
       window.innerHeight, dock.edge === "top", away, side, hovered && dock.zoom ? 22 : side);
-    region.update(rects, `${window.innerWidth}:${window.innerHeight}:${window.devicePixelRatio}:`, force);
+    region.update(rects, { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio }, force);
   }, [region, away, hovered, festive, dock.zoom, dock.edge]);
   const measureLatest = useRef(measure);
   measureLatest.current = measure;

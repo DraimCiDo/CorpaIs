@@ -30,7 +30,7 @@ use ::windows::Win32::UI::Shell::{
 use ::windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowInfo, GetWindowRect, SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, WINDOWINFO, WM_APP,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 pub use config::{Dock, Pin};
@@ -158,7 +158,7 @@ fn handle(window: &WebviewWindow) -> Option<HWND> {
 }
 
 /// Где должны стоять окна панели.
-static PLACES: Mutex<Vec<(isize, RECT)>> = Mutex::new(Vec::new());
+static PLACES: Mutex<Vec<(isize, RECT, u32)>> = Mutex::new(Vec::new());
 
 fn put(window: HWND, place: RECT) {
     unsafe {
@@ -171,14 +171,34 @@ fn put(window: HWND, place: RECT) {
 
 /// Возвращает сдвинутое окно на место.
 fn hold(window: isize) {
-    let Some(place) = PLACES.lock().ok().and_then(|p| p.iter().find(|(w, _)| *w == window).map(|(_, r)| *r)) else {
+    let Some((place, dpi)) = PLACES.lock().ok().and_then(|p| p.iter().find(|(w, _, _)| *w == window).map(|(_, r, dpi)| (*r, *dpi))) else {
         return;
     };
     let own = HWND(window as *mut _);
+    // WM_DPICHANGED меняет физический размер окна. Пока arrange не пересчитал
+    // монитор, не возвращаем размер со старого масштаба.
+    if unsafe { GetDpiForWindow(own) } != dpi {
+        return;
+    }
     let mut now = RECT::default();
     if unsafe { GetWindowRect(own, &mut now) }.is_ok() && now != place {
         put(own, place);
     }
+}
+
+static DPI_REFRESH: AtomicBool = AtomicBool::new(false);
+fn refresh_dpi(app: &AppHandle) {
+    if DPI_REFRESH.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        // Несколько окон могут получить WM_DPICHANGED подряд. Не ждать
+        // RUNNING прямо в обработчике события окна.
+        thread::sleep(Duration::from_millis(100));
+        DPI_REFRESH.store(false, Ordering::Release);
+        refresh(&app);
+    });
 }
 
 /// Ставит окна панели по мониторам и настройкам.
@@ -207,6 +227,7 @@ fn arrange(app: &AppHandle, running: &mut Running, dock: &Dock) -> Result<(), St
                     // этом должен быть пересчитан в физических пикселях.
                     if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
                         let _ = geometry.emit_to(geometry.label(), "dock-geometry", ());
+                        refresh_dpi(geometry.app_handle());
                     }
                 });
                 window
@@ -217,13 +238,20 @@ fn arrange(app: &AppHandle, running: &mut Running, dock: &Dock) -> Result<(), St
         let height = ((HEIGHT * screen.scale) as i32).min(area.bottom - area.top);
         let top = if dock.edge == "top" { area.top } else { area.bottom - height };
         let place = RECT { left: area.left, top, right: area.right, bottom: top + height };
+        let dpi = (screen.scale * 96.0).round() as u32;
+        let mut changed_place = true;
         if let Ok(mut places) = PLACES.lock() {
-            places.retain(|(window, _)| *window != own.0 as isize);
-            places.push((own.0 as isize, place));
+            let at = (own.0 as isize, place, dpi);
+            changed_place = !places.contains(&at);
+            places.retain(|(window, _, _)| *window != own.0 as isize);
+            places.push(at);
         }
         // Дважды: переход на монитор с другим масштабом меняет размер окна.
         put(own, place);
         put(own, place);
+        if changed_place {
+            let _ = window.emit_to(window.label(), "dock-geometry", ());
+        }
         let keep = (f64::from(dock.reserve()) * screen.scale).round() as i32;
         if keep > 0 {
             let (edge, strip) = if dock.edge == "top" {
@@ -379,14 +407,28 @@ impl Drop for OwnedRegion {
     }
 }
 
+#[derive(Deserialize)]
+pub struct DockViewport {
+    width: f64,
+    height: f64,
+    scale: f64,
+}
+
 /// Где окно панели принимает мышь: сама панель и открытые над ней списки.
 #[tauri::command(async)]
-pub fn dock_region(rects: Vec<Rect>, window: WebviewWindow) -> Result<(), String> {
+pub fn dock_region(rects: Vec<Rect>, viewport: DockViewport, window: WebviewWindow) -> Result<(), String> {
     let own = handle(&window).ok_or("Нет окна")?;
     let scale = f64::from(unsafe { GetDpiForWindow(own) }) / 96.0;
     // DOM rectangles use the client origin; Win32 regions use the outer window.
     let mut info = WINDOWINFO { cbSize: size_of::<WINDOWINFO>() as u32, ..Default::default() };
     unsafe { GetWindowInfo(own, &mut info) }.map_err(|e| e.to_string())?;
+    let client = [
+        i64::from(info.rcClient.right) - i64::from(info.rcClient.left),
+        i64::from(info.rcClient.bottom) - i64::from(info.rcClient.top),
+    ];
+    if !region::matches_viewport([viewport.width, viewport.height, viewport.scale], client, scale) {
+        return Err("Размеры панели ещё обновляются".into());
+    }
     let origin = region::client_offset(
         [info.rcWindow.left, info.rcWindow.top], [info.rcClient.left, info.rcClient.top],
     ).ok_or("Неверное положение панели")?;

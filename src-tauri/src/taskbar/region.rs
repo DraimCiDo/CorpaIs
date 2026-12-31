@@ -6,6 +6,17 @@ pub(super) fn client_offset(outer: [i32; 2], client: [i32; 2]) -> Option<[i32; 2
         client[1].checked_sub(outer[1])?,
     ])
 }
+/// A queued CSS layout must still describe the live physical client window.
+pub(super) fn matches_viewport(viewport: [f64; 3], client: [i64; 2], dpi_scale: f64) -> bool {
+    let [width, height, scale] = viewport;
+    [width, height, scale, dpi_scale]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
+        && client.iter().all(|v| *v > 0)
+        && (scale - dpi_scale).abs() < 0.001
+        && (width * scale - client[0] as f64).abs() <= scale.ceil().max(2.0)
+        && (height * scale - client[1] as f64).abs() <= scale.ceil().max(2.0)
+}
 pub(super) fn pixels(rect: [f64; 4], scale: f64, offset: [i32; 2]) -> Option<[i32; 4]> {
     let [x, y, w, h] = rect;
     if !(scale.is_finite() && scale > 0.0 && w > 0.0 && h > 0.0) {
@@ -52,6 +63,19 @@ mod tests {
             Some([8, 5, 28, 25])
         );
         assert!(client_offset([i32::MIN, 0], [i32::MAX, 0]).is_none());
+    }
+    #[test]
+    fn rejects_stale_dpi_or_client_dimensions() {
+        assert!(matches_viewport([1000., 620., 1.25], [1250, 775], 1.25));
+        assert!(matches_viewport([801., 620., 1.25], [1001, 775], 1.25));
+        assert!(matches_viewport([320., 120., 5.], [1598, 602], 5.));
+        assert!(!matches_viewport([1000., 620., 1.], [1250, 775], 1.25));
+        assert!(!matches_viewport([1000., 620., 1.25], [1500, 775], 1.25));
+        assert!(!matches_viewport(
+            [1000., 620., f64::NAN],
+            [1250, 775],
+            1.25
+        ));
     }
     #[test]
     fn malformed_request_cannot_replace_region() {

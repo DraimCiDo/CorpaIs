@@ -1,12 +1,12 @@
-import type { Rect } from "../bridge";
+import type { DockViewport, Rect } from "../bridge";
 
-type Request = { key: string; rects: Rect[]; failures: number };
+type Request = { key: string; rects: Rect[]; viewport: DockViewport; failures: number };
 const RETRY = [60, 200, 600];
 
 /** Windows owns the last successful region, not the last attempted one.
  * One in-flight IPC only; a new request replaces the pending geometry.
  * Retry only the latest request, and only for a bounded burst. */
-export function dockRegion(send: (rects: Rect[]) => Promise<void>, report: (error: unknown) => void) {
+export function dockRegion(send: (rects: Rect[], viewport: DockViewport) => Promise<void>, report: (error: unknown) => void) {
   let wanted: Request | undefined;
   let applied: Request | undefined;
   let busy = false;
@@ -24,7 +24,7 @@ export function dockRegion(send: (rects: Rect[]) => Promise<void>, report: (erro
         const request: Request = wanted;
         if (request.failures > RETRY.length) return;
         try {
-          await send(request.rects);
+          await send(request.rects, request.viewport);
           applied = request;
         } catch (error) {
           if (disposed || wanted !== request) continue;
@@ -40,12 +40,12 @@ export function dockRegion(send: (rects: Rect[]) => Promise<void>, report: (erro
     } finally { busy = false; }
   };
   return {
-    update(rects: Rect[], viewport: string, force = false) {
+    update(rects: Rect[], viewport: DockViewport, force = false) {
       if (disposed) return;
-      const key = viewport + JSON.stringify(rects);
+      const key = JSON.stringify([viewport, rects]);
       if (!force && wanted?.key === key) return;
       cancelRetry();
-      wanted = { key, rects, failures: 0 };
+      wanted = { key, rects, viewport, failures: 0 };
       void drain();
     },
     dispose() {
