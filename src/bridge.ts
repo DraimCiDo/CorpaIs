@@ -272,14 +272,28 @@ if (!inTauri && import.meta.env.DEV) {
   Object.assign(window, { answers, emit: (name: string, detail: unknown) => local.dispatchEvent(new CustomEvent(name, { detail })) });
 }
 
-export function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
+export function subscribe<T>(name: string, handler: (payload: T) => void, ready?: () => void): () => void {
   if (!inTauri) {
     const listener = (e: Event) => handler((e as CustomEvent<T>).detail);
     local.addEventListener(name, listener);
+    ready?.();
     return () => local.removeEventListener(name, listener);
   }
+  let stopped = false;
   const unlisten = listen<T>(name, (event) => handler(event.payload));
-  return () => void unlisten.then((stop) => stop());
+  void unlisten.then(() => {
+    if (!stopped) ready?.();
+  }, (e) => {
+    console.error(name, e);
+    if (!stopped) ready?.();
+  });
+  return () => {
+    if (!stopped) {
+      stopped = true;
+      // После получения unlisten ровно один раз снимаем подписку.
+      void unlisten.then((stop) => stop(), () => {});
+    }
+  };
 }
 
 /** Событие остальным окнам программы. */

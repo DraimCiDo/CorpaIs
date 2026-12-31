@@ -1,5 +1,6 @@
 import { CSSProperties, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePoll } from "./usePoll";
+import { observe } from "./startup";
 import { coverColor, normalize, wavePath } from "./wave";
 import { AudioLines, Pin, Settings2, TriangleAlert } from "lucide-react";
 import { TABS } from "./tabs/list";
@@ -11,7 +12,7 @@ import { send, useBusy } from "./ai";
 import { Character, Mood, characterSize, hasBody } from "./Character";
 import { tickAmbient } from "./ambient";
 import { Holiday } from "./Holiday";
-import { holidayNow, useSettings } from "./settings";
+import { type Settings, holidayNow, useSettings } from "./settings";
 import { useLive } from "./live";
 import { Front, NOTHING_IN_FRONT, canReveal, hideReason } from "./behavior";
 import { useTrack } from "./useTrack";
@@ -21,24 +22,24 @@ import { MiniPlayer, PLAYER, PLAYER_WIDE } from "./MiniPlayer";
 import { RecordStrip } from "./RecordStrip";
 import { ReplayEditor } from "./ReplayEditor";
 import { isDraggingOut } from "./drag";
-import { Weather } from "./tabs/Weather";
 import { useRecorders } from "./useRecorders";
 import { precipitationSoon, temperature, useForecast } from "./weather";
 import { NoticeCard } from "./NoticeCard";
-import { Controls } from "./tabs/Controls";
 import { Pill, PrivacyDots } from "./Pill";
 import { tick } from "./schedule";
 import { islandPath } from "./shape";
 import { spikeDepth } from "./wave";
 import { useStore } from "./store";
 import { addToShelf, scheduleStore, shelfStore } from "./stores";
-import { Clipboard } from "./tabs/Clipboard";
-import { Home } from "./tabs/Home";
-import { Shelf } from "./tabs/Shelf";
 import { isTyping, stopTyping } from "./typing";
 import { setService } from "./services";
 import { fileName, linux } from "./platform";
 
+const Home = lazy(() => import("./tabs/Home").then((m) => ({ default: m.Home })));
+const Weather = lazy(() => import("./tabs/Weather").then((m) => ({ default: m.Weather })));
+const Controls = lazy(() => import("./tabs/Controls").then((m) => ({ default: m.Controls })));
+const Clipboard = lazy(() => import("./tabs/Clipboard").then((m) => ({ default: m.Clipboard })));
+const Shelf = lazy(() => import("./tabs/Shelf").then((m) => ({ default: m.Shelf })));
 const Chat = lazy(() => import("./tabs/Chat").then((m) => ({ default: m.Chat })));
 const Note = lazy(() => import("./tabs/Note").then((m) => ({ default: m.Note })));
 const Notices = lazy(() => import("./tabs/Notices").then((m) => ({ default: m.Notices })));
@@ -103,7 +104,7 @@ function cursorPull(c: Cursor, size: Size, liquid: boolean) {
     : 0;
 }
 
-export function Island() {
+export function Island({ initialSettings, initialFront, waitForPolicy = false }: { initialSettings?: Settings; initialFront?: Front; waitForPolicy?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [command, setCommand] = useState(false);
   const [pillWidth, setPillWidth] = useState(0);
@@ -124,13 +125,15 @@ export function Island() {
   const schedule = useStore(scheduleStore);
   const shelved = useStore(shelfStore).length;
 
-  const { settings, save } = useSettings();
+  const { settings, save, ready: settingsReady } = useSettings(true, initialSettings);
   const live = useLive(setError, settings);
   const obs = useObs(settings.obs, settings.obsPort, settings.obsPassword);
   const latestSettings = useRef({ settings, save });
   latestSettings.current = { settings, save };
   const [revealed, setRevealed] = useState(false);
-  const [front, setFront] = useState<Front>(NOTHING_IN_FRONT);
+  const [front, setFront] = useState<Front>(initialFront ?? NOTHING_IN_FRONT);
+  const [frontReady, setFrontReady] = useState(Boolean(initialFront));
+  const policyReady = !waitForPolicy || (settingsReady && frontReady);
   const { track, refresh } = useTrack(2000);
   const lyricsOn = settings.pillMusic === "lyrics";
   const lines = useLyrics(track, lyricsOn);
@@ -228,7 +231,7 @@ export function Island() {
   const gap = settings.shape === "capsule" ? settings.gap : 0;
   const holiday = holidayNow(settings, new Date());
   const festive = holiday && settings.holidayPlace !== "dock";
-  useEffect(() => void call("snow_set", { on: holiday && settings.screenSnow && !front.fullscreen }), [holiday, settings.screenSnow, front.fullscreen]);
+  useEffect(() => { if (policyReady) void call("snow_set", { on: holiday && settings.screenSnow && !front.fullscreen }); }, [policyReady, holiday, settings.screenSnow, front.fullscreen]);
 
   // Короткая радость после удачного действия.
   const lastNotice = live.notice?.id;
@@ -382,17 +385,17 @@ export function Island() {
   }, [listening, animate]);
 
   useEffect(() => {
-    void call("front_window").then(setFront);
-    return subscribe<Front>("front", setFront);
+    return observe("front", () => call("front_window"), (v) => { setFront(v); setFrontReady(true); });
   }, []);
 
   // Над полноэкранной программой окно убирается совсем, чтобы не мешать ей рисовать.
   const gone = hidden && reason === "fullscreen" && !(linux && revealable);
   useEffect(() => {
+    if (!policyReady) return;
     if (!gone) return void call("set_window_visible", { on: true });
     const timer = setTimeout(() => void call("set_window_visible", { on: false }), 250);
     return () => clearTimeout(timer);
-  }, [gone]);
+  }, [gone, policyReady]);
 
   // В Wayland обычный слой лежит под программой на весь экран: пока остров там
   // нужен, он поднимается выше неё.
@@ -599,6 +602,9 @@ export function Island() {
   const away = { "--away": `${-size.height - 24}px` } as CSSProperties;
 
   const isOpen = view === "open";
+  // Панель грузится при первом раскрытии; дальше хранит черновики и выбранную вкладку.
+  const [panelVisited, setPanelVisited] = useState(false);
+  useEffect(() => { if (isOpen) setPanelVisited(true); }, [isOpen]);
   const tabs = TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id));
   const fade =
     (resting ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
@@ -720,7 +726,7 @@ export function Island() {
         {view === "strip" && <RecordStrip recorders={recorders} />}
         {view === "command" && <CommandBar initial={spoken} close={closeCommand} openTab={openTab} onError={setError} />}
 
-        <div className="panel" style={{ height: openHeight }} inert={!isOpen}>
+        {(isOpen || panelVisited) && <div className="panel" style={{ height: openHeight }} inert={!isOpen}>
           <header className={tabs.length > 8 ? "bar is-crowded" : "bar"}>
             <nav className="tabs">
               {tabs.map(({ id, label, icon: Icon }) => (
@@ -773,6 +779,8 @@ export function Island() {
             <Suspense fallback={null}>
               {tab === "home" ? (
                 <Home
+                  settings={settings}
+                  save={save}
                   active={isOpen}
                   replay={live.replay}
                   close={close}
@@ -811,7 +819,7 @@ export function Island() {
               </div>
             </Suspense>
           </main>
-        </div>
+        </div>}
         {error && view !== "error" && <div className="toast" role="alert">{error}</div>}
       </div>
     </>

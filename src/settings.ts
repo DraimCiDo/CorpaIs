@@ -1,7 +1,8 @@
 // Настройки приходят из Rust и обновляются во всех окнах сразу.
 import { useEffect, useState } from "react";
 import { isLight, setSystemClock } from "./behavior";
-import { call, subscribe } from "./bridge";
+import { call } from "./bridge";
+import { observe } from "./startup";
 import type { Pin } from "./dock/groups";
 
 export type DockSettings = {
@@ -407,17 +408,15 @@ function paint({ theme, accent, islandColor }: Settings, themed: boolean): () =>
 }
 
 /** `themed: false` — окно не перекрашивается в тему острова, берётся только цвет. */
-export function useSettings(themed = true) {
-  const [settings, setSettings] = useState<Settings>(DEFAULTS);
+export function useSettings(themed = true, initial?: Settings) {
+  const [settings, setSettings] = useState<Settings>(() => initial ? remember({ ...DEFAULTS, ...initial }) : DEFAULTS);
+  const [ready, setReady] = useState(Boolean(initial));
 
   useEffect(() => {
-    const apply = (saved: Settings) => setSettings({ ...DEFAULTS, ...saved });
+    const apply = (saved: Settings) => { setSettings(remember({ ...DEFAULTS, ...saved })); setReady(true); };
     void call("system_24h").then(setSystemClock);
     // Командной строке и погоде настройки нужны вне компонентов.
-    void call("settings_get").then((s) => remember({ ...DEFAULTS, ...s }));
-    subscribe<Settings>("settings", (s) => remember({ ...DEFAULTS, ...s }));
-    void call("settings_get").then(apply);
-    return subscribe<Settings>("settings", apply);
+    return observe("settings", () => call("settings_get"), apply);
   }, []);
   useEffect(() => paint(settings, themed), [settings.theme, settings.accent, settings.islandColor, themed]);
 
@@ -428,7 +427,7 @@ export function useSettings(themed = true) {
     return call("settings_save", { settings: next });
   };
 
-  return { settings, save };
+  return { settings, save, ready };
 }
 
 const KEY_NAMES: Record<string, string> = {

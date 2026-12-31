@@ -279,8 +279,7 @@ fn main() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(&data)?;
-            let database = rusqlite::Connection::open(data.join("corpais.db"))?;
-            app.manage(clipboard::Store(Mutex::new(history::History::new(database)?)));
+            app.manage(history::Store::new(data.join("corpais.db")));
             app.manage(launcher::Launcher::load(data.join("launcher.json")));
             app.manage(data::DataDir(data.clone()));
             app.manage(capture::Shots::new(app.handle())?);
@@ -321,6 +320,9 @@ fn main() {
             for keys in settings::apply(app.handle(), &saved)? {
                 eprintln!("не удалось занять {keys}");
             }
+            // В Windows первый кадр сам покажет подготовленное окно без фокуса
+            // через SW_SHOWNOACTIVATE, только если правила видимости разрешают.
+            #[cfg(target_os = "linux")]
             window.show()?;
             island::watch_front(window.clone());
             island::watch_cursor(window);
