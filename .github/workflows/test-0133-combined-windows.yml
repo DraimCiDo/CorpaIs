@@ -1,0 +1,70 @@
+# Test build only. No signing key, release, upload to Releases or main writes.
+name: CorpaIs 0.13.3 combined Windows TEST
+on:
+  push:
+    branches: ["dot/test-0133-search-tray-layout"]
+permissions:
+  contents: read
+jobs:
+  windows-test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Configure isolated test installation
+        shell: pwsh
+        run: |
+          @{
+            productName = "CorpaIs Test"
+            identifier = "dev.corpais.island.test"
+            bundle = @{ createUpdaterArtifacts = $false }
+          } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 src-tauri/tauri.test.conf.json
+      - name: Build unsigned Windows test installer
+        run: npm run tauri -- build --bundles nsis --config src-tauri/tauri.test.conf.json
+      - name: Collect test binaries and SHA-256
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force test-artifacts | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe test-artifacts/
+          Get-ChildItem src-tauri/target/release -Filter *.exe -File | Copy-Item -Destination test-artifacts/
+          Get-ChildItem test-artifacts -Filter *.exe | ForEach-Object {
+            (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $_.Name
+          } | Set-Content -Encoding utf8 test-artifacts/SHA256SUMS.txt
+          @"
+          Combined 0.13.3-based TEST source: 2bf4eb5b8bcc0f8468696f091525319248329587.
+          It includes the Windows 10 taskbar edge fix from main 7993980419e926ef225b5de561069fb5138a12ec.
+          PR #17 Steam catalog: 554f6be9845b6b9579839bb6de9780dd166268c5.
+          PR #18 local Steam/Epic game art: 98ca24cc60b2037b859e0c7a27c8cdebf9ebc48f.
+          PR #19 avatar: 4201335e47c2f31a18a0dc8d27ca4f42c22b3275.
+          PR #21 tray drag placement: 9faf4da699a4e6865ecf9d4da689dbb0a0a08b16.
+          PR #22 settings titlebar: 32e2e2083c0f98b71335421c3446da5ff3f58847.
+          PR #23 taskbar region and DPI fixes: f9d85d72dfed6f2e1e1a88bd7a0a9338e7fbb5dd.
+          Search For/Dead for installed Fortnite/Deadlock or other Epic/Steam titles; check one entry, locally available game icons and launch via proper client. Test again with ordinary desktop shortcut temporarily moved, then restore it.
+          Open Start and inspect the avatar and nearby controls at the taskbar edge.
+          Drag any tray icon from the visible strip to the chevron and back. Try empty sections and relaunch the TEST to confirm placement remains. Cancel with Escape or release off a target; no app should open. Verify normal left and right clicks still behave as before.
+          In settings, exercise the integrated search and titlebar, move, resize, maximize, minimize, restore and close only that window.
+          Check taskbar and popup dimensions and clickable edges at top and bottom, different monitor scaling/DPI, auto-hide wake, fullscreen exit, and mixed-DPI displays if available.
+          This is an unsigned TEST build, not an update or a release. Keep automatic start off.
+          Unofficial unsigned test build; no release or signing key.
+          Exit the regular CorpaIs before launching the test. Do not enable auto-start in the test.
+          Test configuration uses a separate app identifier.
+          "@ | Set-Content -Encoding utf8 test-artifacts/TEST-README.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CorpaIs-0.13.3-Combined-Windows-TEST
+          path: test-artifacts/
+          if-no-files-found: error
+          retention-days: 7
