@@ -117,9 +117,9 @@ type TrayIcon = { key: string; legacyKey?: string | null; aliasKey?: string | nu
 
 /** A new explicit preference always overrides a legacy key and Windows. */
 export function isShown(icon: TrayIcon, shown: string[], hidden: string[]) {
-  // A unique path alias also carries the most recent choice made while an
-  // icon was a snapshot without its eventual GUID.
-  for (const key of [icon.aliasKey, icon.key, icon.legacyKey]) {
+  // An authoritative GUID choice must win over an older path preference,
+  // even when an ambiguous path later becomes unique again.
+  for (const key of [icon.key, icon.aliasKey, icon.legacyKey]) {
     if (!key) continue;
     if (hidden.includes(key)) return false;
     if (shown.includes(key)) return true;

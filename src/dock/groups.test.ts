@@ -78,7 +78,10 @@ describe("значки у часов", () => {
     expect(isShown(icon, ["path"], ["a"])).toBe(true);
     expect(isShown({ ...icon, promoted: true }, ["a"], ["path"])).toBe(false);
     expect(isShown({ ...icon, key: "", legacyKey: null }, [""], [])).toBe(false);
-    expect(isShown({ key: "guid", aliasKey: "path", promoted: false }, ["path"], ["guid"])).toBe(true);
+    // A was shown with path alias, B made the path ambiguous, A was
+    // hidden by GUID alone; B quits and the old alias must NOT show A again.
+    expect(isShown({ key: "guid", aliasKey: "path", promoted: false }, ["path"], ["guid"])).toBe(false);
+    expect(isShown({ key: "guid", aliasKey: "path", promoted: false }, ["path"], [])).toBe(true);
     expect(isShown({ key: "guid", aliasKey: null, promoted: true }, ["path"], ["guid"])).toBe(false);
   });
 });
