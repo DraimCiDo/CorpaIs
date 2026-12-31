@@ -1,0 +1,16 @@
+{
+  "identifier": "settings-window-controls",
+  "description": "Операции с заголовком только окна настроек Windows",
+  "windows": [
+    "settings"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
+}

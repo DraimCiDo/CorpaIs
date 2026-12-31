@@ -648,10 +648,17 @@ pub fn monitors(app: AppHandle) -> Result<Vec<String>, String> {
 
 pub fn open_window(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("settings") {
+        #[cfg(windows)]
+        if window.is_minimized().map_err(|e| e.to_string())? {
+            window.unminimize().map_err(|e| e.to_string())?;
+        }
         return window.set_focus().map_err(|e| e.to_string());
     }
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
         .title(WINDOW_TITLE)
+        // В Windows заголовок рисует само окно настроек. Системное
+        // изменение размера, тень и ограничения размеров сохраняются.
+        .decorations(!cfg!(windows))
         .inner_size(1120.0, 780.0)
         .min_inner_size(720.0, 480.0)
         .center()

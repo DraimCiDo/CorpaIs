@@ -19,6 +19,7 @@ import Select from "./Select";
 import { linux } from "./platform";
 import { Card, Choice, Colors, Folder, Lines, Picks, Programs, Query, Row, Slider, Switch, Toggle, matches } from "./window/controls";
 import { onSettingsPage } from "./settingsPage";
+import { SettingsTitlebar } from "./window/SettingsTitlebar";
 import { QbitSettings } from "./window/QbitSettings";
 import { DockPage } from "./window/DockPage";
 import { DeepSearchSettings } from "./window/DeepSearchSettings";
@@ -861,22 +862,29 @@ export function SettingsWindow() {
     track: track ?? SAMPLE,
   };
 
+  const search = (
+    <label className="find">
+      <SearchIcon size={15} />
+      <input
+        ref={field}
+        type="search"
+        placeholder="Поиск"
+        aria-label="Найти настройку"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+      />
+      {!query && <kbd>Ctrl F</kbd>}
+    </label>
+  );
+  // Вне Windows заголовок остаётся у оконного менеджера.
+  const customFrame = navigator.userAgent.includes("Windows");
+
   return (
-    <div className="settings">
+    <div className={`settings${customFrame ? " is-custom-frame" : ""}`}>
+      {customFrame && <SettingsTitlebar search={search} onError={setError} />}
       <nav>
-        <label className="find">
-          <SearchIcon size={15} />
-          <input
-            ref={field}
-            type="search"
-            placeholder="Поиск"
-            aria-label="Найти настройку"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
-          />
-          {!query && <kbd>Ctrl F</kbd>}
-        </label>
+        {!customFrame && search}
         {PAGES.map((p, i) => (
           <div key={p.id} className="nav-item">
             {p.group !== PAGES[i - 1]?.group && <h6>{p.group}</h6>}
