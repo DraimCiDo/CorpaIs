@@ -337,8 +337,8 @@ fn main() {
             for keys in settings::apply(app.handle(), &saved)? {
                 eprintln!("не удалось занять {keys}");
             }
-            // В Windows первый кадр сам покажет подготовленное окно без фокуса
-            // через SW_SHOWNOACTIVATE, только если правила видимости разрешают.
+            // В Windows первый кадр сам покажет окно через Tauri, когда
+            // сохранённые правила видимости его разрешают. focusable=false.
             #[cfg(target_os = "linux")]
             window.show()?;
             island::watch_front(window.clone());
