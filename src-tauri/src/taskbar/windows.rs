@@ -554,6 +554,97 @@ pub fn activate(window: HWND) {
     }
 }
 
+/// Для значка из снимка трея доступен лишь процесс-владелец. Скрытое окно
+/// программы может не входить в tasks(), но должно оставаться обычным окном с
+/// заголовком. Окна таймеров, диалоги, служебные окна и другие рабочие столы не трогаем.
+fn is_restore_target(style: u32, exstyle: u32, owned: bool, uncloaked: bool, title: &str, class: String) -> bool {
+    let info = Facts {
+        visible: true, // Окно как раз могло быть скрыто вместо сворачивания.
+        cloaked: !uncloaked,
+        owned,
+        tool: exstyle & WS_EX_TOOLWINDOW.0 != 0,
+        app_window: exstyle & WS_EX_APPWINDOW.0 != 0,
+        no_activate: exstyle & WS_EX_NOACTIVATE.0 != 0,
+        class,
+        ..Default::default()
+    };
+    info.is_task() && !info.owned && !info.tool && !info.no_activate
+        && style & WS_CHILD.0 == 0 && !title.trim().is_empty()
+        && (info.app_window || style & WS_CAPTION.0 == WS_CAPTION.0)
+}
+
+fn can_restore(window: HWND, pid: u32) -> bool {
+    unsafe {
+        if !IsWindow(Some(window)).as_bool() || shell::pid_of(window) != pid {
+            return false;
+        }
+        let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
+        let exstyle = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+        let mut cloaked = 0u32;
+        let uncloaked = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4).is_ok()
+            && cloaked == 0;
+        is_restore_target(style, exstyle, GetWindow(window, GW_OWNER).is_ok_and(|o| !o.is_invalid()),
+            uncloaked, &title_of(window), class_of(window))
+    }
+}
+
+fn only_window(mut windows: impl Iterator<Item = HWND>) -> Option<HWND> {
+    let first = windows.next()?;
+    windows.next().is_none().then_some(first)
+}
+
+/// Осторожный запасной путь: открыть уже существующее пользовательское окно,
+/// не запускать EXE заново и не выбирать произвольно из нескольких окон.
+pub fn restore_tray_window(pid: u32, exe: &str) -> bool {
+    let same_process = || pid != 0 && !exe.is_empty()
+        && exe_path(pid).is_some_and(|path| path.eq_ignore_ascii_case(exe));
+    if !same_process() {
+        return false;
+    }
+    unsafe extern "system" fn add(window: HWND, list: LPARAM) -> BOOL {
+        (*(list.0 as *mut Vec<HWND>)).push(window);
+        true.into()
+    }
+    let mut list: Vec<HWND> = Vec::new();
+    if unsafe { EnumWindows(Some(add), LPARAM(&mut list as *mut _ as isize)) }.is_err() {
+        return false;
+    }
+    let Some(window) = only_window(list.into_iter().filter(|w| can_restore(*w, pid))) else { return false };
+    if !same_process() || !can_restore(window, pid) {
+        return false;
+    }
+    unsafe {
+        let show = if IsIconic(window).as_bool() {
+            Some(SW_RESTORE)
+        } else if !IsWindowVisible(window).as_bool() {
+            Some(SW_SHOW)
+        } else {
+            None
+        };
+        if let Some(command) = show {
+            if !ShowWindowAsync(window, command).as_bool() {
+                return false;
+            }
+            // Не ждём зависшее окно; проверяем, что просьба действительно сработала.
+            for _ in 0..10 {
+                if IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        if !same_process() || !can_restore(window, pid)
+            || !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+            return false;
+        }
+    }
+    activate(window);
+    unsafe {
+        same_process() && shell::pid_of(window) == pid && IsWindowVisible(window).as_bool()
+            && !IsIconic(window).as_bool() && shell::pid_of(GetForegroundWindow()) == pid
+    }
+}
+
 pub fn minimize(window: HWND) {
     unsafe {
         let _ = ShowWindowAsync(window, SW_MINIMIZE);
@@ -568,10 +659,37 @@ pub fn close(window: HWND) {
 
 #[cfg(test)]
 mod tests {
-    use super::Facts;
+    use super::*;
 
     fn window() -> Facts {
         Facts { visible: true, class: "Notepad".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn tray_restore_excludes_service_windows() {
+        let allowed = |style, exstyle, owned, uncloaked, title, class: &str| {
+            is_restore_target(style, exstyle, owned, uncloaked, title, class.into())
+        };
+        let frame = WS_CAPTION.0;
+        assert!(allowed(frame, 0, false, true, "qBittorrent", "QtWindow"));
+        assert!(allowed(0, WS_EX_APPWINDOW.0, false, true, "App", "Custom"));
+        assert!(!allowed(frame, 0, false, true, "", "QtWindow"));
+        assert!(!allowed(0, 0, false, true, "Message window", "Internal"));
+        assert!(!allowed(frame, WS_EX_TOOLWINDOW.0, false, true, "Tool", "QtWindow"));
+        assert!(!allowed(frame, WS_EX_NOACTIVATE.0, false, true, "Tool", "QtWindow"));
+        assert!(!allowed(frame, WS_EX_APPWINDOW.0, true, true, "Owned dialog", "QtWindow"));
+        assert!(!allowed(frame, 0, false, false, "Other desktop", "QtWindow"));
+        assert!(!allowed(frame | WS_CHILD.0, 0, false, true, "Child", "QtWindow"));
+        assert!(!allowed(frame, 0, false, true, "Tray", "Shell_TrayWnd"));
+    }
+
+    #[test]
+    fn tray_restore_requires_exactly_one_window() {
+        let a = HWND(1usize as *mut _);
+        let b = HWND(2usize as *mut _);
+        assert_eq!(only_window([a].into_iter()), Some(a));
+        assert_eq!(only_window([a, b].into_iter()), None);
+        assert_eq!(only_window([].into_iter()), None);
     }
 
     #[test]
