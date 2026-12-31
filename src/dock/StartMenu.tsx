@@ -8,6 +8,7 @@ import { DockSettings, useSettings } from "../settings";
 import { openSettings } from "../settingsPage";
 import { formatClock, isLight } from "../behavior";
 import { Kind, useSearch } from "../useSearch";
+import { useResultSelection } from "../useResultSelection";
 import { useTrack } from "../useTrack";
 import { coverColor } from "../wave";
 import { ago } from "../tabs/PhoneLink";
@@ -50,7 +51,6 @@ export function StartMenu() {
   const [view, setView] = useState<View>("start");
   const [shown, setShown] = useState(false);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(0);
   const [armed, setArmed] = useState("");
   const [qr, setQr] = useState("");
   const [all, setAll] = useState(false);
@@ -100,13 +100,13 @@ export function StartMenu() {
     return () => stops.forEach((stop) => stop());
   }, []);
   useEffect(() => {
-    setSelected(0);
     setArmed("");
     setQr("");
   }, [query, kind]);
 
   const openTab = useCallback((tab: string) => announce("open-tab", tab), []);
   const results = useSearch(query, openTab, fail, view === "search" ? dock.searchCount : 8, kind);
+  const { selected, select, move: moveSelection } = useResultSelection(results, JSON.stringify([query, kind]));
   const listed = query || kind === "commands";
 
   const run = async (result: Result, admin = false, folder = false) => {
@@ -138,7 +138,7 @@ export function StartMenu() {
       setKind(null);
     } else if (listed && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
-      setSelected((selected + (e.key === "ArrowDown" ? 1 : -1) + results.length) % (results.length || 1));
+      moveSelection(e.key === "ArrowDown" ? 1 : -1);
     } else if (listed && e.key === "Enter" && results[selected]) {
       e.preventDefault();
       void run(results[selected], e.ctrlKey && e.shiftKey, e.ctrlKey && !e.shiftKey);
@@ -193,9 +193,9 @@ export function StartMenu() {
           <button
             ref={i === selected ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined}
             className={i === selected ? "is-selected" : undefined}
-            onPointerMove={() => i !== selected && setSelected(i)}
+            onPointerMove={() => select(i)}
             onClick={() => void run(result)}
-            onContextMenu={result.target?.startsWith("shell:") ? context({ name: result.title, target: result.target }) : undefined}
+            onContextMenu={result.source === "apps" && result.target ? context({ name: result.title, target: result.target }) : undefined}
           >
             <span className="start-icon">{result.target ? <LazyIcon target={result.target} size={Math.round(24 * zoom)} /> : <result.icon size={Math.round(20 * zoom)} />}</span>
             <b className="line">{result.title}</b>

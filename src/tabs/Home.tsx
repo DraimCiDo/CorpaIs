@@ -20,7 +20,7 @@ import {
 import { Clip, Player as PlayerInfo, ReplayState, Shortcut, call } from "../bridge";
 import { VolumeRow } from "../Mixer";
 import { ReplayControls } from "../ReplayControls";
-import { current, useSettings } from "../settings";
+import { current, type Settings } from "../settings";
 import { stopTyping, typingProps } from "../typing";
 import { usePoll } from "../usePoll";
 import { useTrack } from "../useTrack";
@@ -29,9 +29,10 @@ import Select from "../Select";
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
-function Player({ active }: { active: boolean }) {
+type HomeSettings = { settings: Settings; save: (change: Partial<Settings>) => Promise<unknown> };
+
+function Player({ active, settings, save }: { active: boolean } & HomeSettings) {
   const { track, refresh } = useTrack(1000, active);
-  const { settings, save } = useSettings(false);
   const [players, setPlayers] = useState<PlayerInfo[]>([]);
   usePoll(async () => setPlayers(await call("media_players")), 4000, active);
 
@@ -215,7 +216,7 @@ function Launcher({ active, onError }: { active: boolean; onError: (message: str
   );
 }
 
-type HomeProps = {
+type HomeProps = HomeSettings & {
   active: boolean;
   replay: ReplayState | null;
   close: () => void;
@@ -224,8 +225,7 @@ type HomeProps = {
   onError: (message: string) => void;
 };
 
-export function Home({ active, replay, close, onRecord, onCommand, onError }: HomeProps) {
-  const { settings } = useSettings(false);
+export function Home({ active, replay, close, onRecord, onCommand, onError, settings, save }: HomeProps) {
   const shown = (block: string) => !settings.hiddenBlocks.includes(block);
   const left = shown("player") || shown("volume") || shown("recent") || replay !== null;
 
@@ -233,7 +233,7 @@ export function Home({ active, replay, close, onRecord, onCommand, onError }: Ho
     <div className={left ? "home" : "home no-left"}>
       {left && (
         <div className="home-left">
-          {shown("player") && <Player active={active} />}
+          {shown("player") && <Player active={active} settings={settings} save={save} />}
           {replay && <ReplayControls replay={replay} onError={onError} />}
           {shown("recent") && !replay && <Recent active={active} onError={onError} />}
           {shown("volume") && <VolumeRow active={active} onError={onError} />}

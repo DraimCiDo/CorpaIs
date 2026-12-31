@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AGENT_NAMES, AgentEvent, Sessions, expire, foremost, nextExpiry, record } from "./agents";
 import { Ask, AskReply, Indicators, PhoneNotice, ReplayState, Volume, call, subscribe } from "./bridge";
 import { isWanted } from "./behavior";
+import { Downloading, TorrentDownload, pollTorrent, shownDownload } from "./downloads";
+export type { Downloading } from "./downloads";
 import { bytes, rgb } from "./format";
 import { addToShelf } from "./stores";
 import type { Settings } from "./settings";
@@ -18,15 +20,6 @@ export type Notice = {
   preview?: string;
   /** Сколько карточка видна, мс. */
   time: number;
-};
-
-export type Downloading = {
-  name: string;
-  /** Сколько уже скачано, а у Steam — сколько всего. */
-  size: number;
-  speed: number;
-  /** Браузеры его не сообщают, поэтому бывает только у Steam. */
-  percent: number | null;
 };
 
 /** Что попало в буфер обмена. */
@@ -64,6 +57,13 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
   const [indicators, setIndicators] = useState<Indicators | null>(null);
   const [download, setDownload] = useState<Downloading | null>(null);
   const [steam, setSteam] = useState<Downloading | null>(null);
+  const [torrent, setTorrent] = useState<TorrentDownload | null>(null);
+  const [qbitVersion, setQbitVersion] = useState(0);
+  useEffect(() => subscribe("qbit-changed", () => setQbitVersion((n) => n + 1)), []);
+  useEffect(() => {
+    setTorrent(null);
+    if (settings.evQbittorrent) return pollTorrent(() => call("qbit_download"), setTorrent);
+  }, [settings.evQbittorrent, qbitVersion]);
   const [devices, setDevices] = useState<DeviceBattery[]>([]);
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -273,5 +273,5 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
 
   const shownDevices = devices.filter((d) => !settings.hiddenDevices.includes(d.name));
 
-  return { indicators, replay, download: download ?? steam, devices: shownDevices, agent: foremost(sessions), asks, answer, notice, show, dismiss: () => setNotice(null) };
+  return { indicators, replay, download: shownDownload(download, steam, settings.evQbittorrent ? torrent : null), devices: shownDevices, agent: foremost(sessions), asks, answer, notice, show, dismiss: () => setNotice(null) };
 }

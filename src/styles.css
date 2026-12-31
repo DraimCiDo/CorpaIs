@@ -1382,6 +1382,15 @@ kbd {
   white-space: nowrap;
 }
 
+.qbit-mark {
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: #326ba8;
+  color: white;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
 .pill-download .line {
   max-width: 130px;
 }

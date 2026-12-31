@@ -18,6 +18,8 @@ export const answers: Record<string, unknown> = {
   bluetooth_devices: [{ name: "Наушники", connected: true, battery: 80 }],
   brightness: [{ name: "Монитор", level: 40 }],
   load_meter: { cpu: 39, memory: 61, gpu: 12, down: 2_300_000, up: 165_000 },
+  qbit_port: null,
+  qbit_download: null,
   settings_get: {
     autostart: false, hideFullscreen: true, autoHide: false, through: false, showInCapture: false,
     monitor: 0, offset: 0, scale: 100, theme: "dark", accent: "#8ea2ff", opacityClosed: 100,
@@ -51,11 +53,12 @@ export const answers: Record<string, unknown> = {
     covered: [false], fullscreen: [false],
     windows: [
       { id: 1, title: "Документы — Проводник", app: "Microsoft.Windows.Explorer", exe: "C:\\Windows\\explorer.exe", name: "Проводник", screen: 0, active: false, flashing: false, minimized: false },
-      { id: 2, title: "main.rs — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: true, flashing: false, minimized: false },
-      { id: 3, title: "README.md — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: false, flashing: false, minimized: false },
-      { id: 4, title: "Мама: перезвони", app: "", exe: "C:\\Apps\\Telegram.exe", name: "Telegram", screen: 0, active: false, flashing: true, minimized: true },
+      { id: 2, end_task: { id: 2, pid: 200, started: "100" }, title: "main.rs — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: true, flashing: false, minimized: false },
+      { id: 3, end_task: { id: 3, pid: 200, started: "100" }, title: "README.md — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: false, flashing: false, minimized: false },
+      { id: 4, end_task: { id: 4, pid: 201, started: "101" }, title: "Мама: перезвони", app: "", exe: "C:\\Apps\\Telegram.exe", name: "Telegram", screen: 0, active: false, flashing: true, minimized: true },
     ],
   },
+  dock_end_task: null,
   dock_tray: [
     { key: "steam.exe|1", id: "1", tip: "Steam", picture: null, promoted: true },
     { key: "telegram.exe|1", id: "2", tip: "Telegram", picture: null, promoted: true },
@@ -117,6 +120,10 @@ const stored: Record<string, string> = {
 export function mock(command: string, payload?: unknown): Promise<unknown> {
   const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[]; service?: string; config?: object; key?: string };
   switch (command) {
+    // Браузерный предпросмотр не принимает и не сохраняет настоящие ключи.
+    case "qbit_connect":
+    case "qbit_forget":
+      return Promise.reject("Подключение доступно в приложении CorpaIs");
     case "ai_config":
       return Promise.resolve(configs[args.service!] ?? { baseUrl: "", model: "", speechModel: "", speechEngine: "", proxy: "", speechLanguage: "", autoInsert: false, hasKey: false });
     case "ai_save":
@@ -132,8 +139,11 @@ export function mock(command: string, payload?: unknown): Promise<unknown> {
         args.paths!.map((path) => ({ path, name: fileName(path), exists: true, size: 1, icon: null })),
       );
     case "find_apps":
+    case "find_deep_files":
     case "find_files":
       return Promise.resolve([]);
+    case "deep_search_status":
+      return Promise.resolve({ supported: true, ready: false, phase: "off", roots: [], rows: 0, examined: 0, skipped: 0, partial: false, revision: 0, error: null });
     default:
       return Promise.resolve(answers[command]);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DockWindow, Pin, chooseIcon, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram } from "./groups";
+import { DockWindow, Pin, chooseIcon, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram, taskTargets } from "./groups";
 
 const pin = (name: string, app = "", exe = ""): Pin => ({ name, target: name, app, exe });
 const win = (id: number, change: Partial<DockWindow> = {}): DockWindow => ({ id, title: `Окно ${id}`, app: "", exe: "", name: "", screen: 0, active: false, flashing: false, minimized: false, ...change });
@@ -48,6 +48,15 @@ describe("кнопки панели", () => {
     expect(middleAction({ windows: [win(1), win(2)] }, true)).toEqual({ do: "choose" });
     expect(middleAction({ windows: [win(1), win(2, { active: true })] }, true)).toEqual({ do: "close", id: 2 });
     expect(middleAction({ windows: [win(1)] }, false)).toEqual({ do: "launch" });
+  });
+
+  it("завершение относится только к открытым и доступным окнам выбранной группы", () => {
+    const target = { id: 1, pid: 23, started: "134000000000000001" };
+    const other = { id: 2, pid: 23, started: "134000000000000001" };
+    expect(taskTargets({ windows: [] })).toEqual([]);
+    expect(taskTargets({ windows: [win(1)] })).toEqual([]);
+    expect(taskTargets({ windows: [win(1, { end_task: target }), win(2)] })).toEqual([]);
+    expect(taskTargets({ windows: [win(1, { end_task: target }), win(2, { end_task: other })] })).toEqual([target, other]);
   });
 
   it("перестановка и имена", () => {

@@ -26,7 +26,7 @@ use windows::Win32::System::Threading::{
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use crate::history::{Content, Entry, History};
+use crate::history::{Content, Entry, History, Store};
 use crate::image;
 use crate::settings::Current;
 use crate::input::{self, Typing};
@@ -34,8 +34,6 @@ use crate::input::{self, Typing};
 /// Тексты и картинки крупнее этого не запоминаются.
 const MAX_TEXT: usize = 1_000_000;
 const MAX_PIXELS: usize = 40_000_000;
-
-pub struct Store(pub Mutex<History>);
 
 /// Что показать в карточке «Скопировано».
 #[derive(Clone, Serialize)]
@@ -110,8 +108,7 @@ fn with<T>(
     store: &State<'_, Store>,
     action: impl FnOnce(&History) -> rusqlite::Result<T>,
 ) -> Result<T, String> {
-    let history = store.0.lock().map_err(|e| e.to_string())?;
-    action(&history).map_err(|e| e.to_string())
+    store.access(action)
 }
 
 #[cfg(windows)]

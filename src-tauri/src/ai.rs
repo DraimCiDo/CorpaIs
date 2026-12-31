@@ -14,16 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::State;
-#[cfg(windows)]
-use windows::Win32::Foundation::{LocalFree, HLOCAL};
-#[cfg(windows)]
-use windows::Win32::Security::Cryptography::{
-    CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
-};
 
 use crate::data::DataDir;
-#[cfg(target_os = "linux")]
-use crate::linux::ai::{protect, unprotect};
+use crate::secret::{protect, unprotect};
 
 /// Свой чат острова. Его же сервис обслуживает действия с текстом и командную строку.
 pub const ISLAND: &str = "island";
@@ -94,41 +87,6 @@ pub fn speaks_locally(dir: &DataDir) -> bool {
         "local" => true,
         "service" => !service,
         _ => !(service && file(dir, ISLAND, "key").is_ok_and(|key| key.exists())),
-    }
-}
-
-#[cfg(windows)]
-fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
-    CRYPT_INTEGER_BLOB {
-        cbData: data.len() as u32,
-        pbData: data.as_ptr() as *mut u8,
-    }
-}
-
-#[cfg(windows)]
-unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
-    let data = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-    LocalFree(Some(HLOCAL(out.pbData.cast())));
-    data
-}
-
-#[cfg(windows)]
-fn protect(_service: &str, data: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe {
-        CryptProtectData(&blob(data), None, None, None, None, 0, &mut out)
-            .map_err(|e| e.message())?;
-        Ok(take(out))
-    }
-}
-
-#[cfg(windows)]
-fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe {
-        CryptUnprotectData(&blob(data), None, None, None, None, 0, &mut out)
-            .map_err(|e| e.message())?;
-        Ok(take(out))
     }
 }
 

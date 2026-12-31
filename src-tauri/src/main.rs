@@ -7,6 +7,8 @@ mod capture;
 mod clipboard;
 mod convert;
 mod data;
+mod deep_index;
+mod deep_search;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
 mod events;
@@ -30,9 +32,11 @@ mod power;
 mod programs;
 #[cfg_attr(target_os = "linux", path = "linux/record.rs")]
 mod record;
+mod qbittorrent;
 mod replay;
 mod replaylite;
 mod screentime;
+mod secret;
 mod settings;
 mod speech;
 mod sound;
@@ -104,6 +108,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(qbittorrent::Saved::default())
         .manage(files::Index::default())
         .manage(system::Meter::default())
         .manage(capture::Pending::default())
@@ -151,6 +156,11 @@ fn main() {
             files::file_info,
             files::find_apps,
             files::find_files,
+            deep_search::deep_search_status,
+            deep_search::deep_search_build,
+            deep_search::deep_search_clear,
+            deep_search::find_deep_files,
+            deep_search::deep_open,
             files::open_target,
             files::reveal,
             files::run_console,
@@ -193,6 +203,10 @@ fn main() {
             island::set_window_visible,
             island::open_programs,
             island::set_above_fullscreen,
+            qbittorrent::qbit_port,
+            qbittorrent::qbit_connect,
+            qbittorrent::qbit_forget,
+            qbittorrent::qbit_download,
             settings::settings_get,
             settings::settings_save,
             settings::hotkeys_pause,
@@ -227,6 +241,8 @@ fn main() {
             taskbar::dock_icon,
             #[cfg(windows)]
             taskbar::dock_window,
+            #[cfg(windows)]
+            taskbar::dock_end_task,
             #[cfg(windows)]
             taskbar::dock_tray,
             #[cfg(windows)]
@@ -279,10 +295,10 @@ fn main() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(&data)?;
-            let database = rusqlite::Connection::open(data.join("corpais.db"))?;
-            app.manage(clipboard::Store(Mutex::new(history::History::new(database)?)));
+            app.manage(history::Store::new(data.join("corpais.db")));
             app.manage(launcher::Launcher::load(data.join("launcher.json")));
             app.manage(data::DataDir(data.clone()));
+            app.manage(deep_search::DeepSearch::new(app.path().app_local_data_dir().ok(), app.handle().clone()));
             app.manage(capture::Shots::new(app.handle())?);
             clipboard::watch(app.handle().clone());
             events::watch(app.handle().clone());
@@ -321,6 +337,9 @@ fn main() {
             for keys in settings::apply(app.handle(), &saved)? {
                 eprintln!("не удалось занять {keys}");
             }
+            // В Windows первый кадр сам покажет подготовленное окно без фокуса
+            // через SW_SHOWNOACTIVATE, только если правила видимости разрешают.
+            #[cfg(target_os = "linux")]
             window.show()?;
             island::watch_front(window.clone());
             island::watch_cursor(window);
