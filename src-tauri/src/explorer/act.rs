@@ -374,6 +374,8 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("corpais-act-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
+            // Временная папка бывает записана коротким именем, а Windows отвечает полным.
+            let dir = PathBuf::from(dir.canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\"));
             unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
             Temp(dir)
         }
