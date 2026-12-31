@@ -1,6 +1,7 @@
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CornerDownLeft, Search } from "lucide-react";
 import QRCode from "qrcode";
+import { AppIcon, iconSource, isGameTarget } from "./dock/AppIcon";
 import type { Result } from "./commands";
 import { useSearch } from "./useSearch";
 import { useResultSelection } from "./useResultSelection";
@@ -14,6 +15,14 @@ type Props = {
   openTab: (tab: string) => void;
   onError: (message: string) => void;
 };
+
+function ResultIcon({ result }: { result: Result }) {
+  if (result.source === "apps" && result.target && isGameTarget(result.gameUrl ?? result.target)) {
+    const [app, exe] = iconSource(result.target, result.gameUrl);
+    return <AppIcon app={app} exe={exe} size={18} />;
+  }
+  return <result.icon size={18} />;
+}
 
 export function CommandBar({ initial = "", close, openTab, onError }: Props) {
   const input = useRef<HTMLInputElement>(null);
@@ -83,7 +92,7 @@ export function CommandBar({ initial = "", close, openTab, onError }: Props) {
                 onPointerMove={() => select(index)}
                 onClick={() => void run(result, false, false)}
               >
-                <result.icon size={18} />
+                <ResultIcon result={result} />
                 <span className="line">{result.title}</span>
                 <span className="line dim">{armed === result.id ? "Нажмите ещё раз" : result.hint}</span>
                 {index === selected && <CornerDownLeft size={13} />}
