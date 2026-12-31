@@ -228,6 +228,8 @@ fn main() {
             #[cfg(windows)]
             taskbar::dock_window,
             #[cfg(windows)]
+            taskbar::dock_end_task,
+            #[cfg(windows)]
             taskbar::dock_tray,
             #[cfg(windows)]
             taskbar::dock_tray_click,

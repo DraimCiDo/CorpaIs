@@ -51,11 +51,12 @@ export const answers: Record<string, unknown> = {
     covered: [false], fullscreen: [false],
     windows: [
       { id: 1, title: "Документы — Проводник", app: "Microsoft.Windows.Explorer", exe: "C:\\Windows\\explorer.exe", name: "Проводник", screen: 0, active: false, flashing: false, minimized: false },
-      { id: 2, title: "main.rs — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: true, flashing: false, minimized: false },
-      { id: 3, title: "README.md — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: false, flashing: false, minimized: false },
-      { id: 4, title: "Мама: перезвони", app: "", exe: "C:\\Apps\\Telegram.exe", name: "Telegram", screen: 0, active: false, flashing: true, minimized: true },
+      { id: 2, end_task: { id: 2, pid: 200, started: "100" }, title: "main.rs — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: true, flashing: false, minimized: false },
+      { id: 3, end_task: { id: 3, pid: 200, started: "100" }, title: "README.md — CorpaIs", app: "", exe: "C:\\Apps\\Code.exe", name: "Code", screen: 0, active: false, flashing: false, minimized: false },
+      { id: 4, end_task: { id: 4, pid: 201, started: "101" }, title: "Мама: перезвони", app: "", exe: "C:\\Apps\\Telegram.exe", name: "Telegram", screen: 0, active: false, flashing: true, minimized: true },
     ],
   },
+  dock_end_task: null,
   dock_tray: [
     { key: "steam.exe|1", id: "1", tip: "Steam", picture: null, promoted: true },
     { key: "telegram.exe|1", id: "2", tip: "Telegram", picture: null, promoted: true },

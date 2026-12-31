@@ -11,10 +11,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use windows::core::{w, BOOL, GUID, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, PROPERTYKEY, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, PROPERTYKEY, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -22,7 +22,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetProcessTimes, IsProcessCritical, OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -55,6 +56,7 @@ pub struct Window {
     active: bool,
     flashing: bool,
     minimized: bool,
+    end_task: Option<TaskTarget>,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize)]
@@ -191,8 +193,8 @@ fn package_app(pid: u32) -> Option<String> {
     }
 }
 
-/// Программа окна: идентификатор и путь.
-pub fn owner(window: HWND) -> (String, String) {
+/// Процесс окна; рамка приложения из Магазина принадлежит другому процессу.
+fn task_owner(window: HWND) -> (u32, String) {
     let mut pid = shell::pid_of(window);
     let mut exe = exe_path(pid).unwrap_or_default();
     // Рамка приложения из Магазина чужая, само оно — внутри.
@@ -204,6 +206,12 @@ pub fn owner(window: HWND) -> (String, String) {
             }
         }
     }
+    (pid, exe)
+}
+
+/// Программа окна: идентификатор и путь.
+pub fn owner(window: HWND) -> (String, String) {
+    let (pid, exe) = task_owner(window);
     let named = unsafe {
         SHGetPropertyStoreForWindow::<IPropertyStore>(window)
             .and_then(|store| store.GetValue(&PKEY_APP_ID))
@@ -211,6 +219,83 @@ pub fn owner(window: HWND) -> (String, String) {
             .unwrap_or_default()
     };
     (if named.is_empty() { package_app(pid).unwrap_or_default() } else { named }, exe)
+}
+
+/// Устаревший номер процесса не должен завершить уже другую программу.
+/// Время создания передаётся строкой: FILETIME не помещается точно в JS number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskTarget {
+    id: isize,
+    pid: u32,
+    started: String,
+}
+
+struct ProcessHandle(HANDLE);
+impl Drop for ProcessHandle {
+    fn drop(&mut self) {
+        unsafe { let _ = CloseHandle(self.0); }
+    }
+}
+
+fn started(handle: HANDLE) -> Result<String, String> {
+    let (mut created, mut exited, mut kernel, mut user) = Default::default();
+    unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) }
+        .map_err(|e| e.message())?;
+    Ok(((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)).to_string())
+}
+
+fn can_end(pid: u32, path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    pid != 0 && pid != std::process::id() && !name.is_empty()
+        && !crate::programs::is_vital(name)
+        // Проводник также держит рабочий стол, а чужая рамка — другие приложения.
+        && !["explorer.exe", "applicationframehost.exe"].iter().any(|blocked| name.eq_ignore_ascii_case(blocked))
+}
+
+fn end_task_target(window: HWND) -> Option<TaskTarget> {
+    let (pid, path) = task_owner(window);
+    if !can_end(pid, &path) {
+        return None;
+    }
+    let handle = ProcessHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    Some(TaskTarget { id: window.0 as isize, pid, started: started(handle.0).ok()? })
+}
+
+/// Сначала проверяются все окна и фиксируются дескрипторы процессов.
+/// Только затем завершаются уникальные процессы, принадлежащие выбранным окнам.
+pub fn end_tasks(targets: Vec<TaskTarget>) -> Result<(), String> {
+    if targets.is_empty() {
+        return Err("Нет запущенной задачи".into());
+    }
+    let mut processes = HashMap::new();
+    for target in targets {
+        let window = HWND(target.id as *mut _);
+        if !is_task(window) {
+            return Err("Список окон изменился. Откройте меню заново".into());
+        }
+        let (pid, path) = task_owner(window);
+        if pid != target.pid || !can_end(pid, &path) {
+            return Err("Нельзя завершить этот процесс или список окон изменился".into());
+        }
+        let handle = ProcessHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, false, pid) }
+            .map_err(|_| "Windows не даёт завершить этот процесс. Проверьте права доступа".to_string())?);
+        if started(handle.0)? != target.started || task_owner(window).0 != pid {
+            return Err("Список окон изменился. Откройте меню заново".into());
+        }
+        let mut critical = BOOL::default();
+        unsafe { IsProcessCritical(handle.0, &mut critical) }.map_err(|e| e.message())?;
+        if critical.as_bool() {
+            return Err("Этот процесс нужен Windows".into());
+        }
+        processes.entry(pid).or_insert(handle);
+    }
+    let mut refused = None;
+    for handle in processes.values() {
+        if let Err(e) = unsafe { TerminateProcess(handle.0, 1) } {
+            refused = Some(e.message());
+        }
+    }
+    refused.map_or(Ok(()), Err)
 }
 
 /// Все окна с кнопками, верхние первыми.
@@ -313,6 +398,7 @@ impl Context {
                     active: self.active == *id,
                     flashing: self.flashing.contains(id),
                     minimized: unsafe { IsIconic(window) }.as_bool(),
+                    end_task: end_task_target(window),
                 }
             })
             .collect();
@@ -568,7 +654,19 @@ pub fn close(window: HWND) {
 
 #[cfg(test)]
 mod tests {
-    use super::Facts;
+    use super::{can_end, Facts};
+
+    #[test]
+    fn protected_tasks_cannot_be_ended() {
+        let pid = if std::process::id() == 123 { 124 } else { 123 };
+        assert!(can_end(pid, r"C:\Apps\notepad.exe"));
+        assert!(!can_end(pid, r"C:\Windows\explorer.EXE"));
+        assert!(!can_end(pid, r"C:\Windows\System32\LSASS.exe"));
+        assert!(!can_end(pid, r"C:\Windows\System32\ApplicationFrameHost.exe"));
+        assert!(!can_end(0, r"C:\Apps\notepad.exe"));
+        assert!(!can_end(std::process::id(), r"C:\Apps\corpais.exe"));
+        assert!(!can_end(pid, ""));
+    }
 
     fn window() -> Facts {
         Facts { visible: true, class: "Notepad".into(), ..Default::default() }

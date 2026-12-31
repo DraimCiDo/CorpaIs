@@ -421,6 +421,10 @@
   background: var(--panel);
 }
 
+.dock-end-task.is-armed {
+  color: #ff7777;
+}
+
 .dock-window {
   display: flex;
   align-items: center;

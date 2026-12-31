@@ -8,7 +8,7 @@ import type { Settings } from "./settings";
 import type { Front } from "./behavior";
 import type { Day } from "./screenTime";
 import type { ServiceId } from "./services";
-import type { DockState, Pin } from "./dock/groups";
+import type { DockState, TaskTarget, Pin } from "./dock/groups";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -133,6 +133,7 @@ type Commands = {
   dock_region: [{ rects: Rect[] }, void];
   dock_icon: [{ app: string; exe: string; window: number }, string | null];
   dock_window: [{ id: number; action: "activate" | "minimize" | "close" }, void];
+  dock_end_task: [{ targets: TaskTarget[] }, void];
   dock_tray: [undefined, TrayView[]];
   dock_tray_click: [{ id: string; kind: "left" | "right" | "double" }, void];
   dock_pin: [{ name: string; target: string }, Pin];
