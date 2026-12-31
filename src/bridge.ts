@@ -110,7 +110,7 @@ export type PhoneNotice = { id: number; title: string; text: string; time: numbe
 export type PhoneLink = { installed: boolean; allowed: boolean; notices: PhoneNotice[] };
 
 /** Значок программы рядом с часами. */
-export type TrayView = { key: string; id: string; tip: string; picture: string | null; promoted: boolean };
+export type TrayView = { key: string; legacyKey?: string | null; aliasKey?: string | null; movable: boolean; id: string; tip: string; picture: string | null; promoted: boolean };
 /** Ряд своего Alt+Tab. `ratio` 0 — окно свёрнуто. */
 export type SwitcherView = { open: boolean; windows: { id: number; title: string; app: string; exe: string; ratio: number }[]; step: number };
 export type Recent = { name: string; path: string; time: number };
@@ -139,10 +139,11 @@ type Commands = {
   dock_end_task: [{ targets: TaskTarget[] }, void];
   dock_tray: [undefined, TrayView[]];
   dock_tray_click: [{ id: string; kind: "left" | "right" | "double" }, void];
+  dock_tray_place: [{ id: string; key: string; shown: boolean }, void];
   dock_pin: [{ name: string; target: string }, Pin];
   dock_windows_pins: [undefined, Pin[]];
   dock_system: [{ what: "start" | "search" | "desktop" | "network" | "sound" | "clock" | "taskmgr" }, void];
-  dock_watch_outside: [{ on: boolean }, void];
+  dock_watch_outside: [{ on: boolean; dragging?: boolean; revision?: number }, void];
   start_toggle: [{ view: "start" | "search"; x: number; inset: number }, void];
   start_view: [undefined, "start" | "search"];
   start_hidden: [undefined, void];
@@ -269,7 +270,10 @@ export function call<K extends keyof Commands>(
   ...args: Commands[K][0] extends undefined ? [] : [Commands[K][0]]
 ): Promise<Commands[K][1]> {
   const payload = args[0] as Record<string, unknown> | undefined;
-  return (inTauri ? invoke(command, payload) : mock(command, payload)) as Promise<Commands[K][1]>;
+  return (inTauri ? invoke(command, payload) : mock(command, payload).then((value) => {
+    if (command === "dock_tray_place") announce("settings", answers.settings_get);
+    return value;
+  })) as Promise<Commands[K][1]>;
 }
 
 /** Снимок уходит телом запроса, без превращения в JSON. */
