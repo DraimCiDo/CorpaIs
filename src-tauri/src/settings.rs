@@ -375,6 +375,8 @@ impl Settings {
 pub const WINDOW_TITLE: &str = "CorpaIs — настройки";
 
 pub struct Current(pub Mutex<Settings>);
+// Serialize file writes and settings events across the taskbar and settings windows.
+static SETTINGS_WRITES: Mutex<()> = Mutex::new(());
 
 pub fn load(dir: &DataDir) -> Settings {
     fs::read(dir.0.join("settings.json"))
@@ -579,10 +581,15 @@ pub fn settings_get(current: State<'_, Current>) -> Result<Settings, String> {
 
 #[tauri::command(async)]
 pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, String> {
-    let settings = settings.sanitize();
+    let write = SETTINGS_WRITES.lock().map_err(|e| e.to_string())?;
+    let mut settings = settings.sanitize();
     let current = app.state::<Current>();
     let autostart_changed = {
         let mut current = current.0.lock().map_err(|e| e.to_string())?;
+        // Tray placement now has its own command. An older full-settings
+        // snapshot from another monitor cannot undo a completed move.
+        settings.dock.tray_shown.clone_from(&current.dock.tray_shown);
+        settings.dock.tray_hidden.clone_from(&current.dock.tray_hidden);
         let changed = current.autostart != settings.autostart;
         *current = settings.clone();
         changed
@@ -593,8 +600,25 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
     let data = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
     fs::write(app.state::<DataDir>().0.join("settings.json"), data).map_err(|e| e.to_string())?;
     app.emit("settings", &settings).map_err(|e| e.to_string())?;
+    drop(write);
     taskbar::changed(&app);
     apply(&app, &settings)
+}
+
+/// Placement is a narrow edit to the current settings (not a stale copy of
+/// all settings sent by a taskbar window). No shell/autostart/hotkey changes.
+#[cfg(windows)]
+pub fn save_tray_choice(app: &AppHandle, keys: Vec<String>, shown: bool) -> Result<(), String> {
+    let _write = SETTINGS_WRITES.lock().map_err(|e| e.to_string())?;
+    let state = app.state::<Current>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    let mut next = current.clone();
+    for key in keys { next.dock.place_tray(key, shown); }
+    let data = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
+    fs::write(app.state::<DataDir>().0.join("settings.json"), data).map_err(|e| e.to_string())?;
+    *current = next.clone();
+    drop(current);
+    app.emit("settings", &next).map_err(|e| e.to_string())
 }
 
 /// Пока окно настроек ждёт новое сочетание, старые не должны срабатывать.

@@ -47,6 +47,34 @@ export function Dock() {
   const [names, setNames] = useState(new Map<string, string>());
   const fail = useCallback((error: unknown) => setFailure(String(error)), []);
 
+  // Tray gestures hold their source until release. Do not move/re-key its DOM
+  // button under capture, or let a drag turn into a native application click.
+  const trayPress = useRef<{
+    pointer: number; source: HTMLButtonElement; id: string; key: string;
+    origin: "shown" | "hidden"; x: number; y: number; moved: boolean;
+  } | null>(null);
+  const [trayPressing, setTrayPressing] = useState(false);
+  const [trayDrag, setTrayDrag] = useState<{ id: string; over: "shown" | "hidden" | null; x: number; y: number } | null>(null);
+  const watchRevision = useRef(0);
+  const suppressTrayClick = useRef(false);
+  const afterTrayDrag = useRef(false);
+  const clickOffset = useRef(0);
+  const finishTray = useCallback((cancel = false) => {
+    const press = trayPress.current;
+    trayPress.current = null;
+    if (press) {
+      if (press.moved || cancel) {
+        suppressTrayClick.current = true;
+        afterTrayDrag.current = true;
+      }
+      if (press.source.hasPointerCapture(press.pointer)) {
+        press.source.releasePointerCapture(press.pointer);
+      }
+    }
+    setTrayPressing(false);
+    setTrayDrag(null);
+  }, []);
+
   useEffect(() => {
     void call("dock_state").then((s) => s && setState(s));
     void call("all_apps").then((apps) => setNames(new Map(apps.map((a) => [a.target.replace(/^shell:AppsFolder\\/, "").toLowerCase(), a.name]))));
@@ -54,7 +82,10 @@ export function Dock() {
       subscribe<DockState>("dock-state", setState),
       observe<TrayView[]>("dock-tray", () => call("dock_tray"), setTray),
       subscribe<boolean>("dock-start", setStarted),
-      subscribe("dock-close", () => setPopup(null)),
+      subscribe<number>("dock-close", (revision) => {
+        if (revision !== watchRevision.current) return;
+        finishTray(true); setPopup(null);
+      }),
     ];
     return () => stops.forEach((stop) => stop());
   }, []);
@@ -77,7 +108,7 @@ export function Dock() {
   const gone = Boolean(state.fullscreen[SCREEN]);
   const calling = groups.some((g) => g.windows.some((w) => w.flashing));
   const covered = dock.autoHide === "always" || (dock.autoHide === "maximized" && state.covered[SCREEN]);
-  const hidden = covered && !hovered && !popup && !started && !calling && !failure && !dragged;
+  const hidden = covered && !hovered && !popup && !started && !calling && !failure && !dragged && !trayPressing;
   const [away, setAway] = useState(false);
   useEffect(() => {
     if (!hidden) return setAway(false);
@@ -88,7 +119,22 @@ export function Dock() {
     // Окно поверх игры мешало бы ей рисовать напрямую на экран.
     void call("set_window_visible", { on: !gone });
   }, [gone]);
-  useEffect(() => void call("dock_watch_outside", { on: popup !== null }), [popup !== null]);
+  // Queue mode changes: don't let an earlier outside-watch request overwrite
+  // the drag mode when the pointer crosses the transparent gap.
+  const watch = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    const revision = ++watchRevision.current;
+    watch.current = watch.current.catch(() => {}).then(() => call("dock_watch_outside", { on: popup !== null || trayPressing, dragging: trayPressing, revision }));
+  }, [popup !== null, trayPressing]);
+  useEffect(() => {
+    const blur = () => { if (trayPress.current) finishTray(true); };
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("blur", blur);
+      finishTray(true);
+      watch.current = watch.current.catch(() => {}).then(() => call("dock_watch_outside", { on: false }));
+    };
+  }, [finishTray]);
 
   // Курсор: без фокуса окно всё равно получает его движение внутри своей области.
   const leaving = useRef(0);
@@ -182,7 +228,7 @@ export function Dock() {
   };
   const peek = (group: Group, element: Element) => {
     clearTimeout(peeking.current);
-    if (!group.windows.length || dragged) return;
+    if (!group.windows.length || dragged || trayPress.current) return;
     const x = middleOf(element);
     // Открытое наведением переходит к соседней программе сразу.
     if (popup?.kind === "windows" && popup.hover) return setPopup(chooser(group, x, true));
@@ -254,17 +300,85 @@ export function Dock() {
   const trayHere = dock.tray === "all" || (dock.tray === "primary" && SCREEN === 0);
   const shownIcons = trayHere ? tray.filter((i) => isShown(i, dock.trayShown, dock.trayHidden)) : [];
   const moreIcons = trayHere ? tray.filter((i) => !isShown(i, dock.trayShown, dock.trayHidden)) : [];
-  const trayButton = (icon: TrayView) => (
+  const overflow = useRef<HTMLButtonElement>(null);
+
+  // The actual DOM under the pointer, not event.target (which is captured).
+  const trayZone = (x: number, y: number): "shown" | "hidden" | null => {
+    const element = document.elementFromPoint(x, y);
+    const target = element?.closest<HTMLElement>("[data-tray-zone], .dock-popup.is-tray");
+    return target && root.current?.contains(target) ? (target.dataset.trayZone ?? "hidden") as "shown" | "hidden" : null;
+  };
+  const stillPresent = (press: NonNullable<typeof trayPress.current>) => trayHere && !gone && !failure &&
+    (press.origin === "shown" ? shownIcons : moreIcons).find((i) => i.id === press.id && i.key === press.key);
+  useEffect(() => {
+    if (trayPress.current && !stillPresent(trayPress.current)) finishTray(true);
+  }, [tray, dock.trayShown, dock.trayHidden, trayHere, gone, failure, finishTray]);
+  useEffect(() => {
+    if (popup?.kind === "tray" && (!trayHere || (!moreIcons.length && !trayPressing))) setPopup(null);
+  }, [popup?.kind, trayHere, moreIcons.length, trayPressing]);
+  useLayoutEffect(() => {
+    if (popup?.kind === "tray" && overflow.current) {
+      const x = middleOf(overflow.current);
+      if (Math.abs(x - popup.x) > .5) setPopup({ kind: "tray", x });
+    }
+  });
+
+  const beginTray = (e: PointerEvent<HTMLButtonElement>, icon: TrayView, origin: "shown" | "hidden") => {
+    if (e.button !== 0 || !e.isPrimary || trayPress.current) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch { return; }
+    trayPress.current = { pointer: e.pointerId, source: e.currentTarget, id: icon.id, key: icon.key, origin, x: e.clientX, y: e.clientY, moved: false };
+    setTrayPressing(true);
+    clearTimeout(peeking.current);
+  };
+  const moveTray = (e: PointerEvent<HTMLButtonElement>) => {
+    const press = trayPress.current;
+    if (!press || press.pointer !== e.pointerId) return;
+    if (!(e.buttons & 1) || !stillPresent(press)) return finishTray(true);
+    if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 7) return;
+    press.moved = true;
+    suppressTrayClick.current = true;
+    setTip(null);
+    const over = trayZone(e.clientX, e.clientY);
+    // Hovering over the chevron opens the overflow without generating a click.
+    if (over === "hidden" && overflow.current && popup?.kind !== "tray") setPopup({ kind: "tray", x: middleOf(overflow.current) });
+    setTrayDrag({ id: press.id, over, x: e.clientX, y: e.clientY });
+  };
+  const dropTray = (e: PointerEvent<HTMLButtonElement>) => {
+    const press = trayPress.current;
+    if (!press || press.pointer !== e.pointerId) return;
+    const icon = stillPresent(press);
+    const over = trayZone(e.clientX, e.clientY);
+    const moved = press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 7;
+    // Once captured, a release off the source is never treated as a click.
+    const cancelled = !icon || moved || over !== press.origin;
+    finishTray(cancelled);
+    if (!press.moved || !icon || !icon.movable || !over || over === press.origin) return;
+    void call("dock_tray_place", { id: icon.id, key: icon.key, shown: over === "shown" }).catch(fail);
+  };
+  const trayButton = (icon: TrayView, origin: "shown" | "hidden") => (
     <button
       key={icon.id}
-      className="dock-tray"
+      className={`dock-tray dock-tray-icon${trayDrag?.id === icon.id ? " is-dragged" : ""}`}
       aria-label={icon.tip}
+      title={!icon.movable ? "Значок не имеет однозначного постоянного идентификатора" : undefined}
       {...hint(icon.tip)}
-      // Chromium emits two click events and then dblclick. The second click
-      // is the native double-click part, not an additional complete left click.
+      onPointerDown={(e) => beginTray(e, icon, origin)}
+      onPointerMove={moveTray}
+      onPointerUp={dropTray}
+      onPointerCancel={() => finishTray(true)}
+      onLostPointerCapture={(e) => { if (trayPress.current?.pointer === e.pointerId) finishTray(true); }}
+      // Preserve the single-click / native double-click split. Chromium may
+      // count a suppressed drag click in the same multi-click sequence.
       onClick={(e) => {
         setTip(null);
-        void call("dock_tray_click", { id: icon.id, kind: trayClickKind(e.detail) }).catch(fail);
+        if (e.detail === 0 || e.detail === 1) clickOffset.current = 0;
+        if (afterTrayDrag.current) {
+          clickOffset.current = Math.max(0, e.detail - 1);
+          afterTrayDrag.current = false;
+        }
+        void call("dock_tray_click", { id: icon.id, kind: trayClickKind(e.detail - clickOffset.current) }).catch(fail);
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -280,7 +394,7 @@ export function Dock() {
 
   function hint(text: string) {
     return {
-      onPointerEnter: (e: PointerEvent) => !popup && text && setTip({ text, x: middleOf(e.currentTarget) }),
+      onPointerEnter: (e: PointerEvent) => !popup && !trayPress.current && text && setTip({ text, x: middleOf(e.currentTarget) }),
       onPointerLeave: () => setTip(null),
     };
   }
@@ -289,6 +403,7 @@ export function Dock() {
     setPopup((p) => (p?.kind === next.kind ? null : next));
   };
 
+  const ghost = trayDrag && tray.find((icon) => icon.id === trayDrag.id);
   const compact = dock.size < 42;
   const style = {
     "--dock": `${dock.size}px`,
@@ -309,8 +424,22 @@ export function Dock() {
   return (
     <div
       ref={root}
-      className={`dock-root is-${dock.shape} is-${dock.edge}${dock.width === "full" ? " is-full" : ""}${hidden ? " is-away" : ""}${dock.zoom ? " has-zoom" : ""}${compact ? " is-compact" : ""}`}
+      className={`dock-root is-${dock.shape} is-${dock.edge}${dock.width === "full" ? " is-full" : ""}${hidden ? " is-away" : ""}${dock.zoom ? " has-zoom" : ""}${compact ? " is-compact" : ""}${trayDrag ? " is-tray-dragging" : ""}`}
       style={style}
+      onPointerDownCapture={(e) => {
+        if (trayPress.current) {
+          if (e.button !== 0) finishTray(true);
+        } else suppressTrayClick.current = false;
+      }}
+      onClickCapture={(e) => {
+        if (suppressTrayClick.current && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); }
+      }}
+      onContextMenuCapture={(e) => {
+        if (suppressTrayClick.current || trayPress.current?.moved) { e.preventDefault(); e.stopPropagation(); }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && trayPress.current) { finishTray(true); setPopup(null); }
+      }}
       onPointerEnter={enter}
       onPointerLeave={leave}
       onContextMenu={(e) => e.preventDefault()}
@@ -393,12 +522,16 @@ export function Dock() {
           hint={hint}
           icons={
             <>
-              {moreIcons.length > 0 && (
-                <button className="dock-tray" aria-label="Скрытые значки" aria-expanded={popup?.kind === "tray"} {...hint("Скрытые значки")} onClick={(e) => toggle({ kind: "tray", x: middleOf(e.currentTarget) })}>
+              {trayHere && (moreIcons.length > 0 || trayDrag || popup?.kind === "tray") && (
+                <button ref={overflow} data-tray-zone="hidden" className={`dock-tray${trayDrag?.over === "hidden" ? " is-drop-target" : ""}`} aria-label="Скрытые значки" aria-expanded={popup?.kind === "tray"} {...hint("Скрытые значки")} onClick={(e) => toggle({ kind: "tray", x: middleOf(e.currentTarget) })}>
                   {dock.edge === "top" ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
                 </button>
               )}
-              {shownIcons.map(trayButton)}
+              {trayHere && (shownIcons.length > 0 || trayDrag) && (
+                <div data-tray-zone="shown" className={`dock-visible-tray${trayDrag?.over === "shown" ? " is-drop-target" : ""}${trayDrag ? " is-droppable" : ""}`}>
+                  {shownIcons.map((icon) => trayButton(icon, "shown"))}
+                </div>
+              )}
             </>
           }
           open={(kind, x) => toggle({ kind, x })}
@@ -407,10 +540,16 @@ export function Dock() {
         {dock.showDesktop && <button className="dock-desktop" aria-label="Показать рабочий стол" {...hint("Показать рабочий стол")} onClick={() => void call("dock_system", { what: "desktop" }).catch(fail)} />}
       </div>
 
+      {trayDrag && ghost && <span className="dock-tray-ghost" aria-hidden="true" style={{ left: trayDrag.x, top: trayDrag.y }}>
+        {ghost.picture ? <img src={ghost.picture} alt="" draggable={false} /> : <SquareActivity size={18} />}
+      </span>}
       {(failure || tip) && !hidden && <Float x={failure ? window.innerWidth * (0.5 + dock.offset / 200) : tip!.x} className="dock-tip" placed={measure}>{failure || tip!.text}</Float>}
       {popup && !failure && (
         <Float key={popup.kind} x={popup.x} className={`dock-popup is-${popup.kind}`} placed={measure}>
-          {popup.kind === "tray" && <div className="dock-more">{moreIcons.map(trayButton)}</div>}
+          {popup.kind === "tray" && <div data-tray-zone="hidden" className={`dock-more${trayDrag?.over === "hidden" ? " is-drop-target" : ""}`}>
+            {moreIcons.map((icon) => trayButton(icon, "hidden"))}
+            {!moreIcons.length && <span className="dock-tray-empty">Перетащите значок сюда</span>}
+          </div>}
           {popup.kind === "clock" && <ClockPanel />}
           {popup.kind === "sound" && <SoundPanel onError={fail} />}
           {popup.kind === "bar" && (
@@ -491,7 +630,8 @@ function Float({ x, className, placed, children }: { x: number; className: strin
   const card = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState(x);
   const place = () => {
-    const half = card.current!.offsetWidth / 2 + 8;
+    if (!card.current) return;
+    const half = card.current.offsetWidth / 2 + 8;
     setLeft(Math.round(Math.max(half, Math.min(window.innerWidth - half, x))));
   };
   const latest = useRef({ place, placed });
