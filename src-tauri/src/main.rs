@@ -69,6 +69,7 @@ pub(crate) fn run_hotkey(app: &tauri::AppHandle, action: String) {
             "mic" => audio::toggle_microphones(&app).and_then(|muted| {
                 app.emit("mic-toggled", muted).map_err(|e| e.to_string())
             }),
+            "taskmgr" => taskmgr::open_window(&app),
             _ => app.emit(&action, ()).map_err(|e| e.to_string()),
         };
         if let Err(error) = result {
@@ -98,6 +99,11 @@ fn main() {
     if taskmgr::act::handle_call() {
         return;
     }
+    // Вместо диспетчера Windows — и обратно перед удалением программы.
+    #[cfg(windows)]
+    if explorer::instead::handle_call() {
+        return;
+    }
     #[cfg(windows)]
     if !settings::gpu_wanted() {
         std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
@@ -110,6 +116,10 @@ fn main() {
         .device_event_filter(tauri::DeviceEventFilter::Always)
         // Второй запуск не создаёт второй остров.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            #[cfg(windows)]
+            if explorer::instead::open(app, &args) {
+                return;
+            }
             run_hotkey(app, action_of(&args).unwrap_or("toggle").to_string());
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -292,6 +302,18 @@ fn main() {
             programs::task_end,
             taskmgr::tm_open,
             #[cfg(windows)]
+            explorer::instead::instead_now,
+            #[cfg(windows)]
+            explorer::instead::instead_set,
+            #[cfg(windows)]
+            explorer::instead::tm_windows,
+            #[cfg(windows)]
+            taskmgr::past::tm_history,
+            #[cfg(windows)]
+            taskmgr::past::tm_history_net,
+            #[cfg(windows)]
+            taskmgr::past::tm_history_clear,
+            #[cfg(windows)]
             taskmgr::look::tm_read,
             #[cfg(windows)]
             taskmgr::look::tm_about,
@@ -350,6 +372,30 @@ fn main() {
             #[cfg(windows)]
             explorer::act::fx_shell,
             #[cfg(windows)]
+            explorer::far::fx_far_list,
+            #[cfg(windows)]
+            explorer::far::fx_far,
+            #[cfg(windows)]
+            explorer::far::fx_servers,
+            #[cfg(windows)]
+            explorer::far::fx_server_enter,
+            #[cfg(windows)]
+            explorer::far::fx_server_trust,
+            #[cfg(windows)]
+            explorer::far::fx_server_forget,
+            #[cfg(windows)]
+            explorer::away::fx_away,
+            #[cfg(windows)]
+            explorer::away::fx_away_send,
+            #[cfg(windows)]
+            explorer::away::fx_away_get,
+            #[cfg(windows)]
+            explorer::away::fx_away_again,
+            #[cfg(windows)]
+            explorer::away::fx_away_forget,
+            #[cfg(windows)]
+            explorer::away::fx_away_end,
+            #[cfg(windows)]
             explorer::tools::fx_map,
             #[cfg(windows)]
             explorer::tools::fx_same,
@@ -406,8 +452,20 @@ fn main() {
             #[cfg(windows)]
             {
                 app.manage(explorer::act::Desk::default());
+                app.manage(explorer::away::Ways::default());
                 app.manage(explorer::tools::Colours::default());
                 pixelr::kept::keep_in(data.clone());
+                app.manage(taskmgr::past::Past::default());
+                taskmgr::past::watch(app.handle().clone());
+            }
+            #[cfg(windows)]
+            {
+                explorer::instead::start();
+                // Первый запуск — уже с папкой или вместо диспетчера Windows.
+                let args: Vec<String> = std::env::args().collect();
+                if !explorer::instead::open(app.handle(), &args) && action_of(&args) == Some("taskmgr") {
+                    run_hotkey(app.handle(), "taskmgr".into());
+                }
             }
             #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
@@ -487,6 +545,8 @@ fn main() {
             }
             #[cfg(windows)]
             if let tauri::RunEvent::Exit = event {
+                taskmgr::past::save(app);
+                explorer::away::leave(app);
                 taskbar::stop(app);
             }
         });

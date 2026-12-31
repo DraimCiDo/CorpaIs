@@ -32,7 +32,7 @@ SOFTWARE.
 
 Built with PixelR by Rover1218: https://github.com/Rover1218/PixelR
 
-Окна «Диспетчер» и «Файлы» работают на частях PixelR (`src-tauri/pixelr`). Они изменены: что именно — в `src-tauri/pixelr/README.md`. Лицензия — Apache License 2.0, её текст лежит рядом с программой в `PixelR-LICENSE.txt` и в репозитории в `src-tauri/pixelr/LICENSE`.
+Окна «Диспетчер» и «Файлы», история нагрузки, серверы, передача через интернет и замена программ Windows работают на частях PixelR (`src-tauri/pixelr`). Они изменены: что именно — в `src-tauri/pixelr/README.md`. Лицензия — Apache License 2.0, её текст лежит рядом с программой в `PixelR-LICENSE.txt` и в репозитории в `src-tauri/pixelr/LICENSE`.
 
 ```
 PixelR

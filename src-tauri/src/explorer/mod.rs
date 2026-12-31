@@ -2,7 +2,10 @@
 //! (папка `pixelr`), здесь — окно и команды для него. Пока только в Windows.
 
 pub mod act;
+pub mod away;
 pub mod clip;
+pub mod far;
+pub mod instead;
 pub mod look;
 pub mod tools;
 

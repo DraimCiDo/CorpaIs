@@ -34,4 +34,10 @@ export const manager: Record<string, unknown> = {
   tm_disks: [{ number: 0, name: "Demo SSD", kind: "SSD", size: 1000 * GB, rooms: [["C:", 300 * GB, 930 * GB]], failing: false, left: 96, celsius: 41, state: "Ресурс 96 %", about: "Работал 1234 ч (51 дн.)" }],
   tm_holders: { rows: [], cut: false },
   tm_pick: null,
+  instead_now: { folders: false, tasks: false },
+  tm_history: {
+    apps: ["Браузер", "Редактор", "Облако"].map((name) => ({ key: `c:\\demo\\${name.toLowerCase()}.exe`, name, path: `C:\\Demo\\${name}.exe` })),
+    days: Array.from({ length: 30 }, (_, d) => [0, 1, 2].map((a) => [a, (1 + ((d * 7 + a * 5) % 11)) * 5_000_000 * (3 - a), (1 + ((d * 3 + a) % 7)) * GB])),
+    today: Math.floor(Date.now() / 86_400_000), since: Date.now() - 40 * 86_400_000, processors: 8,
+  },
 };

@@ -5,11 +5,13 @@
 //! Файлы: чтение папок, поиск по дискам, изменения с отменой, корзина и архивы.
 
 pub mod archive;
+pub mod away;
 pub mod bin;
 pub mod copy;
 pub mod erase;
 pub mod folder;
 pub mod foreign;
+pub mod half;
 pub mod index;
 pub mod journal;
 pub mod kinds;
@@ -19,11 +21,14 @@ pub mod order;
 pub mod query;
 pub mod rename;
 pub mod same;
+pub mod server;
+pub mod sftp;
 pub mod shell;
 pub mod sizes;
 pub mod squeeze;
 pub mod sync;
 pub mod tags;
+pub mod unfinished;
 pub mod watch;
 
 use std::path::Path;

@@ -7,7 +7,7 @@ use base64::Engine;
 use pixelr::calc::{self, ProcId};
 use pixelr::details::{self, Priority};
 use pixelr::services::{self, Start};
-use pixelr::{endtask, sockets, startup, sys, tasks};
+use pixelr::{endtask, instead, sockets, startup, sys, tasks};
 use serde::{Deserialize, Serialize};
 use windows::core::{w, HRESULT, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, E_ACCESSDENIED, E_FAIL};
@@ -35,6 +35,8 @@ pub enum Act {
     Task { path: String, on: bool },
     RunTask { path: String },
     Cut { local: String, remote: String },
+    /// Наш диспетчер вместо диспетчера Windows.
+    Instead { on: bool },
 }
 
 #[derive(Debug, PartialEq)]
@@ -147,6 +149,10 @@ pub fn perform(act: &Act) -> Result<(), Fault> {
             let read = |text: &str| text.parse().map_err(|_| Fault::Text("Неверный адрес".into()));
             done!(sockets::cut(read(local)?, read(remote)?))
         }
+        Act::Instead { on } => instead::switch_tasks(*on).map_err(|e| match e {
+            instead::Fail::Denied => Fault::Denied,
+            instead::Fail::Other(text) => Fault::Text(text),
+        }),
     }
 }
 

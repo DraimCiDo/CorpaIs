@@ -83,6 +83,13 @@ pub fn fx_list(folder: String, colours: State<'_, Colours>) -> Result<Vec<Row>, 
     Ok(marked(&list, &tags))
 }
 
+/// С сервера: скрытыми там считаются имена с точкой.
+pub fn far_rows(list: &Listing) -> Vec<Row> {
+    let mut rows = rows(list);
+    rows.iter_mut().filter(|r| r.0.starts_with('.')).for_each(|r| r.3 |= HIDDEN);
+    rows
+}
+
 fn read(folder: &str) -> Result<Listing, String> {
     folder::read(Path::new(folder)).map_err(|e| e.message())
 }

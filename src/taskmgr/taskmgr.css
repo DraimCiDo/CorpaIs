@@ -761,3 +761,77 @@
 .tm input[role="switch"]:not(:checked) {
   background: var(--line);
 }
+
+/* История */
+.tm-past {
+  margin-bottom: 14px;
+}
+.tm-past figcaption {
+  align-items: center;
+  min-height: 30px;
+}
+.tm-past figcaption .tm-button {
+  height: 26px;
+}
+.tm-bars {
+  display: flex;
+  gap: 2px;
+  height: 150px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: linear-gradient(var(--card), var(--card)) 0 50% / 100% 1px no-repeat var(--panel);
+}
+.tm-bars button {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+}
+.tm-bars button:hover {
+  background: var(--card);
+}
+.tm-bars i {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.tm-bars:has([aria-pressed="true"]) button:not([aria-pressed="true"]) i {
+  opacity: 0.4;
+}
+.tm-used {
+  grid-template-columns: 22px minmax(0, 1fr) 130px;
+  width: 100%;
+  color: var(--text);
+  text-align: left;
+}
+.tm-used[aria-pressed="true"],
+.tm-used[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.tm-used b {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.tm-used span i {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.tm-used > :last-child {
+  text-align: right;
+}
+.tm-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+}
+.tm-foot small {
+  flex: 1;
+}

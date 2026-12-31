@@ -1,6 +1,6 @@
 // Большое окно «Диспетчер»: слева страницы, справа выбранная.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Cable, CalendarClock, Cog, Gauge, HardDrive, LayoutList, LockKeyhole, Rocket, SquareActivity } from "lucide-react";
+import { Cable, CalendarClock, Cog, Gauge, HardDrive, History, LayoutList, LockKeyhole, Rocket, SquareActivity } from "lucide-react";
 import { call } from "../bridge";
 import { linux } from "../platform";
 import { useSettings } from "../settings";
@@ -8,6 +8,7 @@ import { usePoll } from "../usePoll";
 import { POINTS } from "./Graph";
 import { About, Totals, View, fromTasks } from "./model";
 import { Connections, Disks, Holders, Services, Startup, Tasks } from "./Pages";
+import { Past } from "./Past";
 import { Performance } from "./Performance";
 import { Processes } from "./Processes";
 import "./taskmgr.css";
@@ -15,6 +16,7 @@ import "./taskmgr.css";
 const PAGES = [
   { id: "processes", name: "Процессы", icon: LayoutList },
   { id: "performance", name: "Производительность", icon: Gauge },
+  { id: "past", name: "История", icon: History },
   { id: "startup", name: "Автозагрузка", icon: Rocket },
   { id: "services", name: "Службы", icon: Cog },
   { id: "tasks", name: "Задания", icon: CalendarClock },
@@ -42,7 +44,7 @@ function useVisible(): boolean {
 }
 
 export function TaskManager() {
-  useSettings();
+  const { settings, save } = useSettings();
   const [page, setPage] = useState<PageId>("processes");
   const [view, setView] = useState<View | null>(null);
   const [about, setAbout] = useState<About | null>(null);
@@ -74,11 +76,12 @@ export function TaskManager() {
           <button key={p.id} title={p.name} aria-current={p.id === page ? "page" : undefined} onClick={() => setPage(p.id)}><p.icon size={16} />{p.name}</button>
         ))}
         <span className="spacer" />
-        {!linux && <button onClick={() => void call("open_target", { target: "taskmgr.exe", admin: false }).catch((e) => setError(String(e)))}><SquareActivity size={16} />Диспетчер Windows</button>}
+        {!linux && <button onClick={() => void call("tm_windows").catch((e) => setError(String(e)))}><SquareActivity size={16} />Диспетчер Windows</button>}
       </nav>
       <main>
         {error && <p className="tm-error" role="alert">{error}</p>}
-        {page === "startup" ? <Startup {...props} />
+        {page === "past" ? <Past {...props} settings={settings} save={save} />
+          : page === "startup" ? <Startup {...props} />
           : page === "services" ? <Services {...props} />
           : page === "tasks" ? <Tasks {...props} />
           : page === "connections" ? <Connections {...props} active={visible} />

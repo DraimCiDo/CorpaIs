@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 use windows::core::w;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
-use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 
@@ -85,14 +85,17 @@ pub fn fx_copy(paths: Vec<String>, cut: bool) -> Result<(), String> {
 pub struct Held {
     pub paths: Vec<PathBuf>,
     pub cut: bool,
+    /// Меняется с каждой записью в буфер, чьей бы она ни была.
+    pub number: u32,
 }
 
 /// Что вставилось бы сейчас.
 #[tauri::command(async)]
 pub fn fx_held() -> Result<Held, String> {
     let _open = Open::new()?;
+    let number = unsafe { GetClipboardSequenceNumber() };
     unsafe {
-        let Ok(data) = GetClipboardData(CF_HDROP) else { return Ok(Held { paths: Vec::new(), cut: false }) };
+        let Ok(data) = GetClipboardData(CF_HDROP) else { return Ok(Held { paths: Vec::new(), cut: false, number }) };
         let drop = HDROP(data.0);
         let count = DragQueryFileW(drop, u32::MAX, None);
         let paths = (0..count)
@@ -109,7 +112,7 @@ pub fn fx_held() -> Result<Held, String> {
             let _ = GlobalUnlock(memory);
             is
         });
-        Ok(Held { paths, cut })
+        Ok(Held { paths, cut, number })
     }
 }
 
@@ -144,18 +147,21 @@ mod tests {
             let own = CreateWindowStationW(None, 0, WINSTA_ALL_ACCESS, None).unwrap();
             SetProcessWindowStation(own).unwrap();
         }
-        let none = || Held { paths: Vec::new(), cut: false };
-        assert_eq!(fx_held().unwrap(), none(), "буфер и правда свой");
+        let held = || fx_held().map(|h| (h.paths, h.cut)).unwrap();
+        let none = || (Vec::new(), false);
+        assert_eq!(held(), none(), "буфер и правда свой");
         let paths: Vec<PathBuf> = vec!["C:\\Папка\\ёж.txt".into(), "D:\\b c".into()];
         for cut in [true, false] {
             fx_copy(paths.iter().map(|p| p.display().to_string()).collect(), cut).unwrap();
-            assert_eq!(fx_held().unwrap(), Held { paths: paths.clone(), cut });
+            let before = fx_held().unwrap().number;
+            assert_eq!(held(), (paths.clone(), cut));
+            assert_eq!(fx_held().unwrap().number, before, "чтение номер не меняет");
         }
         // Чужая программа читает то же самое, а положенное ею читаем мы.
         let mut other = arboard::Clipboard::new().unwrap();
         assert_eq!(other.get().file_list().unwrap(), paths);
         fx_forget().unwrap();
-        assert_eq!(fx_held().unwrap(), none());
+        assert_eq!(held(), none());
         let file = std::env::temp_dir().canonicalize().unwrap();
         other.set().file_list(&[&file]).unwrap();
         assert_eq!(fx_held().unwrap().paths.len(), 1);

@@ -193,6 +193,8 @@ pub struct Settings {
     /// Уведомления программ на вкладке и карточкой.
     pub ev_notices: bool,
     pub screen_time: bool,
+    /// История нагрузки в диспетчере: сколько занимала каждая программа.
+    pub load_history: bool,
     pub dock: Dock,
     pub hotkeys: BTreeMap<String, String>,
 }
@@ -305,6 +307,7 @@ impl Default for Settings {
             ev_devices: true,
             ev_notices: false,
             screen_time: true,
+            load_history: true,
             dock: Dock::default(),
             hotkeys: HOTKEYS
                 .iter()

@@ -925,3 +925,66 @@
   padding: 7px;
   border-radius: 8px;
 }
+.fx-ways {
+  flex: 1;
+  padding: 0 18px 18px;
+}
+.fx-ways h2 {
+  padding: 16px 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.fx-ways article {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 8px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: var(--panel);
+}
+.fx-ways article > svg {
+  flex: none;
+  color: var(--accent);
+}
+.fx-ways article > div {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.fx-ways b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-ways small {
+  color: var(--dim);
+  line-height: 1.4;
+}
+.fx-ways .is-failed small {
+  color: var(--danger);
+}
+.fx-ways progress {
+  width: 100%;
+  height: 5px;
+}
+.fx-ways .is-small {
+  padding: 7px;
+  border-radius: 8px;
+}
+.fx-code {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.fx-code code {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  user-select: text;
+}
+.fx-dialog code {
+  user-select: text;
+}

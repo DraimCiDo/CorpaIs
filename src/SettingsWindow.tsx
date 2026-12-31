@@ -116,7 +116,27 @@ function Look({ settings, save, peek }: PageProps) {
   );
 }
 
-function Behavior({ settings, save }: PageProps) {
+/** Проводник и Диспетчер Windows: что включено, помнит сама Windows. */
+function Instead({ onError }: Pick<PageProps, "onError">) {
+  const [now, setNow] = useState<{ folders: boolean; tasks: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const read = () => call("instead_now").then(setNow, (e) => onError(String(e)));
+  useEffect(() => void read(), []);
+  const set = async (what: "folders" | "tasks", on: boolean) => {
+    setBusy(true);
+    await call("instead_set", { what, on }).catch((e) => onError(String(e)));
+    await read();
+    setBusy(false);
+  };
+  return (
+    <Card title="Вместо программ Windows">
+      <Switch title="Открывать папки в «Файлах»" note="Папки, диски, Win+E и значок Проводника на панели задач. Корзина, Сеть и Панель управления остаются в Проводнике" disabled={!now || busy} on={now?.folders ?? false} change={(on) => void set("folders", on)} />
+      <Switch title="Диспетчер CorpaIs вместо диспетчера Windows" note="Ctrl+Shift+Esc и меню панели задач, для всех на этом компьютере. Windows спросит разрешения. Её диспетчер остаётся на кнопке в нашем" disabled={!now || busy} on={now?.tasks ?? false} change={(on) => void set("tasks", on)} />
+    </Card>
+  );
+}
+
+function Behavior({ settings, save, onError }: PageProps) {
   return (
     <>
       <Card title="Запуск и поведение">
@@ -124,6 +144,7 @@ function Behavior({ settings, save }: PageProps) {
         <Switch title="Показывать на скриншотах и в записи" note={linux ? "Недоступно в Linux: другие программы видят остров всегда, а из своих снимков CorpaIs его убирает" : "Обычно остров на них не попадает"} disabled={linux} on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
         <Switch title="Ускорение видеокартой" note="Выключите, если остров мигает или тормозит рядом с тяжёлыми программами. Действует после перезапуска" on={settings.gpu} change={(gpu) => save({ gpu })} />
       </Card>
+      {!linux && <Instead onError={onError} />}
       <Card title="Открытие">
         <Row title="Раскрывать остров" note="Щелчком — не раскроется, если курсор просто прошёл мимо. Закрывается сам, когда курсор уйдёт">
           <Choice value={settings.openOn} options={[["hover", "Наведением"], ["click", "Щелчком"]]} change={(openOn) => save({ openOn })} />
@@ -612,7 +633,7 @@ function Devices({ hidden, change }: { hidden: string[]; change: (hidden: string
   );
 }
 
-type Flag = "evQbittorrent" | "evVolume" | "evSteam" | "evReplays" | "replayControl" | "evLayout" | "evCaps" | "vpnGeo" | "volumeOnlyIsland" | "evCopy" | "evDevices" | "evNotices" | "screenTime";
+type Flag = "evQbittorrent" | "evVolume" | "evSteam" | "evReplays" | "replayControl" | "evLayout" | "evCaps" | "vpnGeo" | "volumeOnlyIsland" | "evCopy" | "evDevices" | "evNotices" | "screenTime" | "loadHistory";
 
 function Events({ settings, save }: PageProps) {
   const [folder, setFolder] = useState(settings.downloadFolder);
@@ -683,6 +704,7 @@ function Events({ settings, save }: PageProps) {
 
       <Card title="Экранное время">
         {toggle("Считать время в программах", "screenTime", "Записываются только имя программы и минуты, за 30 дней и только на этом компьютере")}
+        {!linux && toggle("Вести историю нагрузки", "loadHistory", "Раз в минуту записывается, сколько процессор и диск заняла каждая программа. Видна в «Диспетчере»")}
       </Card>
 
       <Card title="Сеть">

@@ -20,11 +20,36 @@ export type Act =
 export type Outcome = { ask: string | null; trouble: string | null; locked: boolean; made: string[]; undo: string | null; redo: string | null };
 export type Job = { id: number; title: string; part: number | null };
 
+/** Чего сервер ждёт от человека. */
+export type Need = { what: "signIn"; user: string; wrong: boolean } | { what: "key"; print: string };
+export type Answer = { rows: Row[]; made: string[]; ask: string | null; need: Need | null };
+export type Far =
+  | { what: "fetch"; from: string; names: [name: string, dir: boolean][]; to: string; look: boolean }
+  | { what: "put"; files: string[]; to: string }
+  | { what: "erase"; at: string; names: [name: string, dir: boolean][] }
+  | { what: "folder"; at: string; name: string }
+  | { what: "rename"; at: string; from: string; to: string };
+export type Server = { address: string; name: string; user: string };
+
 /** Начальная страница с дисками и своими папками. */
 export const HOME = "";
 
+/** Папка на сервере: «sftp://имя@сервер/папка». Знак % в именах записан как %25. */
+const FAR = /^((?:s?ftp|ftps|ssh):\/\/[^/\\]+)(\/.*)?$/i;
+export const isFar = (path: string) => FAR.test(path);
+const decoded = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
 /** «C:\» остаётся с чертой, у остальных папок её на конце нет. */
 export function tidy(path: string): string {
+  const far = FAR.exec(path.trim());
+  // Черта сразу после сервера — самый верх, без неё SFTP начинает со своей папки.
+  if (far) return far[1] + (far[2]?.replace(/(?<=.)\/+$/, "") ?? "");
   const p = path.trim().replace(/^"(.*)"$/, "$1").replaceAll("/", "\\").replace(/(?<!^)\\+$/, "");
   return /^[a-z]:$/i.test(p) ? `${p[0].toUpperCase()}:\\` : p;
 }
@@ -42,13 +67,27 @@ export const TAGS = [
 export const tagged = (key: string) => `tag:${key}`;
 export const tagOf = (folder: string) => TAGS.find((t) => tagged(t.key) === folder);
 /** Как папка называется на вкладке и в пути. */
-export const titleOf = (folder: string) => (folder === HOME ? "Начало" : tagOf(folder) ? `Метка: ${tagOf(folder)!.name.toLowerCase()}` : nameOf(folder));
+export const titleOf = (folder: string) => (folder === HOME ? "Начало" : tagOf(folder) ? `Метка: ${tagOf(folder)!.name.toLowerCase()}` : nameOf(folder.replace(/^(sftp:.*)\/~$/i, "$1")));
 
-export const join = (dir: string, name: string) => (dir.endsWith("\\") ? dir + name : `${dir}\\${name}`);
-export const nameOf = (path: string) => path.replace(/\\+$/, "").split("\\").pop() || path;
+export const join = (dir: string, name: string) => {
+  if (isFar(dir)) return `${dir}${dir.endsWith("/") ? "" : "/"}${name.replace(/%/g, "%25").replace(/^\s|\s$/g, encodeURIComponent)}`;
+  return dir.endsWith("\\") ? dir + name : `${dir}\\${name}`;
+};
+export function nameOf(path: string): string {
+  const far = FAR.exec(path);
+  if (far) return decoded(far[2]?.split("/").pop() || far[1].replace(/^.*:\/\/(.*@)?/, ""));
+  return path.replace(/\\+$/, "").split("\\").pop() || path;
+}
 
 /** Папка выше; у диска и сетевой папки — начальная страница. */
 export function parentOf(path: string): string {
+  const far = FAR.exec(path);
+  if (far) {
+    const inner = far[2] ?? "";
+    if (inner.length < 2) return HOME;
+    const up = inner.slice(0, inner.lastIndexOf("/"));
+    return far[1] + (up || (/^sftp:/i.test(far[1]) ? "/" : ""));
+  }
   if (/^[a-z]:\\?$/i.test(path) || /^\\\\[^\\]+\\[^\\]+\\?$/.test(path)) return HOME;
   const at = path.replace(/\\+$/, "").lastIndexOf("\\");
   return at < 2 ? HOME : tidy(path.slice(0, at));
@@ -57,11 +96,12 @@ export function parentOf(path: string): string {
 /** Путь по частям, от диска к самой папке. */
 export function crumbs(path: string): { name: string; path: string }[] {
   const all = [];
-  for (let p = path; p !== HOME; p = parentOf(p)) all.unshift({ name: parentOf(p) === HOME && p.startsWith("\\\\") ? p : titleOf(p), path: p });
+  for (let p = path; p !== HOME; p = parentOf(p)) all.unshift({ name: parentOf(p) === HOME && p.startsWith("\\\\") ? p : isFar(p) ? nameOf(p) : titleOf(p), path: p });
   return all;
 }
 
-export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** На сервере «А» и «а» — разные папки. */
+export const same = (a: string, b: string) => a === b || (!isFar(a) && a.toLowerCase() === b.toLowerCase());
 
 export const toEntry = (folder: string | null, [name, size, modified, marks]: Row): Entry => ({
   path: folder === null ? name : join(folder, name),
