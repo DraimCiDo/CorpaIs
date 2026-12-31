@@ -19,6 +19,7 @@ import Select from "./Select";
 import { linux } from "./platform";
 import { Card, Choice, Colors, Folder, Lines, Picks, Programs, Query, Row, Slider, Switch, Toggle, matches } from "./window/controls";
 import { onSettingsPage } from "./settingsPage";
+import { QbitSettings } from "./window/QbitSettings";
 import { DockPage } from "./window/DockPage";
 import { PillPage } from "./window/PillPage";
 import { DockScene, DockView, viewOf } from "./window/DockScene";
@@ -609,7 +610,7 @@ function Devices({ hidden, change }: { hidden: string[]; change: (hidden: string
   );
 }
 
-type Flag = "evVolume" | "evSteam" | "evReplays" | "replayControl" | "evLayout" | "evCaps" | "vpnGeo" | "volumeOnlyIsland" | "evCopy" | "evDevices" | "evNotices" | "screenTime";
+type Flag = "evQbittorrent" | "evVolume" | "evSteam" | "evReplays" | "replayControl" | "evLayout" | "evCaps" | "vpnGeo" | "volumeOnlyIsland" | "evCopy" | "evDevices" | "evNotices" | "screenTime";
 
 function Events({ settings, save }: PageProps) {
   const [folder, setFolder] = useState(settings.downloadFolder);
@@ -647,6 +648,8 @@ function Events({ settings, save }: PageProps) {
           <input className="path" aria-label="Папка загрузок" value={folder} onChange={(e) => setFolder(e.target.value)} onBlur={() => save({ downloadFolder: folder.trim() })} />
         </Row>
         {toggle("Загрузки Steam", "evSteam", "Игры и обновления, которые качает Steam")}
+        {toggle("Загрузки qBittorrent", "evQbittorrent", "Прогресс торрента в пилюле. Для qBittorrent 5.2 и новее, только на этом компьютере.")}
+        {settings.evQbittorrent && <QbitSettings />}
       </Card>
 
       {!linux && (

@@ -18,6 +18,8 @@ export const answers: Record<string, unknown> = {
   bluetooth_devices: [{ name: "Наушники", connected: true, battery: 80 }],
   brightness: [{ name: "Монитор", level: 40 }],
   load_meter: { cpu: 39, memory: 61, gpu: 12, down: 2_300_000, up: 165_000 },
+  qbit_port: null,
+  qbit_download: null,
   settings_get: {
     autostart: false, hideFullscreen: true, autoHide: false, through: false, showInCapture: false,
     monitor: 0, offset: 0, scale: 100, theme: "dark", accent: "#8ea2ff", opacityClosed: 100,
@@ -117,6 +119,10 @@ const stored: Record<string, string> = {
 export function mock(command: string, payload?: unknown): Promise<unknown> {
   const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[]; service?: string; config?: object; key?: string };
   switch (command) {
+    // Браузерный предпросмотр не принимает и не сохраняет настоящие ключи.
+    case "qbit_connect":
+    case "qbit_forget":
+      return Promise.reject("Подключение доступно в приложении CorpaIs");
     case "ai_config":
       return Promise.resolve(configs[args.service!] ?? { baseUrl: "", model: "", speechModel: "", speechEngine: "", proxy: "", speechLanguage: "", autoInsert: false, hasKey: false });
     case "ai_save":

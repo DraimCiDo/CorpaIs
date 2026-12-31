@@ -30,9 +30,11 @@ mod power;
 mod programs;
 #[cfg_attr(target_os = "linux", path = "linux/record.rs")]
 mod record;
+mod qbittorrent;
 mod replay;
 mod replaylite;
 mod screentime;
+mod secret;
 mod settings;
 mod speech;
 mod sound;
@@ -104,6 +106,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(qbittorrent::Saved::default())
         .manage(files::Index::default())
         .manage(system::Meter::default())
         .manage(capture::Pending::default())
@@ -193,6 +196,10 @@ fn main() {
             island::set_window_visible,
             island::open_programs,
             island::set_above_fullscreen,
+            qbittorrent::qbit_port,
+            qbittorrent::qbit_connect,
+            qbittorrent::qbit_forget,
+            qbittorrent::qbit_download,
             settings::settings_get,
             settings::settings_save,
             settings::hotkeys_pause,

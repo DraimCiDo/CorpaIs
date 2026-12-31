@@ -127,6 +127,7 @@ export type Settings = {
   pillCaps: boolean;
   desktopPill: boolean;
   evSteam: boolean;
+  evQbittorrent: boolean;
   evReplays: boolean;
   replayApp: string;
   /** Состояние записи ReplayLite и кнопки управления ею. */
@@ -315,6 +316,7 @@ export const DEFAULTS: Settings = {
   pillCaps: true,
   desktopPill: false,
   evSteam: true,
+  evQbittorrent: false,
   evReplays: true,
   replayApp: "",
   replayControl: true,

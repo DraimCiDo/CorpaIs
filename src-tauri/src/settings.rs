@@ -114,6 +114,7 @@ pub struct Settings {
     pub ev_copy: bool,
     pub desktop_pill: bool,
     pub ev_steam: bool,
+    pub ev_qbittorrent: bool,
     pub ev_replays: bool,
     pub replay_app: String,
     /// Состояние записи ReplayLite и кнопки управления ею.
@@ -247,6 +248,7 @@ impl Default for Settings {
             ev_copy: true,
             desktop_pill: false,
             ev_steam: true,
+            ev_qbittorrent: false,
             ev_replays: true,
             replay_app: String::new(),
             replay_control: true,

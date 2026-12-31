@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { answers, mock } from "./mock";
+import type { TorrentDownload } from "./downloads";
 import type { Settings } from "./settings";
 import type { Front } from "./behavior";
 import type { Day } from "./screenTime";
@@ -193,6 +194,10 @@ type Commands = {
   replay_cut: [{ path: string; from: number; to: number; gif: boolean }, string];
   replay_state: [undefined, ReplayState | null];
   replay_control: [{ action: "save" | "mark" | "start" | "stop" }, void];
+  qbit_port: [undefined, number | null];
+  qbit_connect: [{ port: number; key: string }, void];
+  qbit_forget: [undefined, void];
+  qbit_download: [undefined, TorrentDownload | null];
   settings_get: [undefined, Settings];
   settings_save: [{ settings: Settings }, string[]];
   settings_open: [undefined, void];
