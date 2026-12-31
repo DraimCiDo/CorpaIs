@@ -132,8 +132,11 @@ export function mock(command: string, payload?: unknown): Promise<unknown> {
         args.paths!.map((path) => ({ path, name: fileName(path), exists: true, size: 1, icon: null })),
       );
     case "find_apps":
+    case "find_deep_files":
     case "find_files":
       return Promise.resolve([]);
+    case "deep_search_status":
+      return Promise.resolve({ supported: true, ready: false, phase: "off", roots: [], rows: 0, examined: 0, skipped: 0, partial: false, revision: 0, error: null });
     default:
       return Promise.resolve(answers[command]);
   }

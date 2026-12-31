@@ -7,6 +7,8 @@ mod capture;
 mod clipboard;
 mod convert;
 mod data;
+mod deep_index;
+mod deep_search;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
 mod events;
@@ -151,6 +153,11 @@ fn main() {
             files::file_info,
             files::find_apps,
             files::find_files,
+            deep_search::deep_search_status,
+            deep_search::deep_search_build,
+            deep_search::deep_search_clear,
+            deep_search::find_deep_files,
+            deep_search::deep_open,
             files::open_target,
             files::reveal,
             files::run_console,
@@ -283,6 +290,7 @@ fn main() {
             app.manage(clipboard::Store(Mutex::new(history::History::new(database)?)));
             app.manage(launcher::Launcher::load(data.join("launcher.json")));
             app.manage(data::DataDir(data.clone()));
+            app.manage(deep_search::DeepSearch::new(app.path().app_local_data_dir().ok(), app.handle().clone()));
             app.manage(capture::Shots::new(app.handle())?);
             clipboard::watch(app.handle().clone());
             events::watch(app.handle().clone());

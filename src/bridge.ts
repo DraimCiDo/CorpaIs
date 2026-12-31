@@ -51,6 +51,7 @@ export type ReplayState = {
 };
 export type Found = { name: string; target: string };
 export type SearchHit = Found & { rank: number; epic_url?: string };
+export type DeepSearchStatus = { supported: boolean; ready: boolean; phase: "off" | "loading" | "building" | "ready" | "error" | "cancelling"; roots: string[]; rows: number; examined: number; skipped: number; partial: boolean; revision: number; error: string | null };
 export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
 export type Device = { name: string; connected: boolean; battery: number | null };
 export type Screen = { name: string; level: number };
@@ -159,6 +160,11 @@ type Commands = {
   file_info: [{ paths: string[] }, FileInfo[]];
   find_apps: [{ query: string; limit: number }, SearchHit[]];
   find_files: [{ query: string; limit: number }, SearchHit[]];
+  find_deep_files: [{ query: string; limit: number }, SearchHit[]];
+  deep_search_status: [undefined, DeepSearchStatus];
+  deep_search_build: [{ roots: string[] }, void];
+  deep_search_clear: [undefined, void];
+  deep_open: [{ target: string; folder: boolean }, void];
   open_target: [{ target: string; admin: boolean }, void];
   reveal: [{ path: string }, void];
   run_console: [{ line: string }, void];

@@ -20,6 +20,7 @@ import { linux } from "./platform";
 import { Card, Choice, Colors, Folder, Lines, Picks, Programs, Query, Row, Slider, Switch, Toggle, matches } from "./window/controls";
 import { onSettingsPage } from "./settingsPage";
 import { DockPage } from "./window/DockPage";
+import { DeepSearchSettings } from "./window/DeepSearchSettings";
 import { PillPage } from "./window/PillPage";
 import { DockScene, DockView, viewOf } from "./window/DockScene";
 import { SAMPLE, Stage, StageState } from "./window/Stage";
@@ -486,6 +487,7 @@ function Modules({ settings, save }: PageProps) {
           ))}
         </Card>
       ))}
+      {!linux && <DeepSearchSettings />}
       <Card title="Поиск">
         <Row title="Где искать файлы" note="Полные пути папок по одной на строку. Пусто — стандартные папки пользователя"
           below={<Lines label="Папки поиска" value={settings.searchFolders} placeholder={"D:\\Work"} change={(searchFolders) => save({ searchFolders })} />} />

@@ -1,19 +1,32 @@
 // Общий поиск для строки острова и Пуска.
 import { useEffect, useMemo, useState } from "react";
-import { Result, allCommands, askResult, currencyResult, fileSearchConfig, instantResults, searchSource, webResult } from "./commands";
+import { Result, allCommands, askResult, currencyResult, fileSearchConfig, instantResults, searchDeep, searchSource, webResult } from "./commands";
+import { call, subscribe, type DeepSearchStatus } from "./bridge";
+import { linux } from "./platform";
 import { latestLane, mergeHits, scheduleSource, type Source } from "./searchFlow";
 
 export type Kind = Source | "commands";
 
-type Batch = { apps: Result[]; files: Result[]; first: Result[] };
-const empty: Batch = { apps: [], files: [], first: [] };
+type Batch = { apps: Result[]; files: Result[]; deep: Result[]; first: Result[] };
+const empty: Batch = { apps: [], files: [], deep: [], first: [] };
 
 export function useSearch(query: string, openTab: (tab: string) => void, onError: (message: string) => void, limit = 6, kind: Kind | null = null): Result[] {
   const text = query.trim();
   const { enabled: filesEnabled, folders } = fileSearchConfig();
   const [found, setFound] = useState({ key: "", ...empty });
-  const [lanes] = useState(() => ({ apps: latestLane(), files: latestLane() }));
-  const key = JSON.stringify([text, kind, limit, filesEnabled, folders]);
+  const [lanes] = useState(() => ({ apps: latestLane(), files: latestLane(), deep: latestLane() }));
+  const [deep, setDeep] = useState({ ready: false, revision: -1 });
+  useEffect(() => {
+    if (linux) return;
+    let stopped = false;
+    const apply = (status: DeepSearchStatus) => {
+      if (!stopped && status) setDeep((previous) => status.revision >= previous.revision ? { ready: status.ready, revision: status.revision } : previous);
+    };
+    const stop = subscribe<DeepSearchStatus>("deep-search", apply);
+    void call("deep_search_status").then(apply, () => {});
+    return () => { stopped = true; stop(); };
+  }, []);
+  const key = JSON.stringify([text, kind, limit, filesEnabled, folders, deep]);
   useEffect(() => {
     if (!text || text.startsWith(">") || /^qr\s/i.test(text)) return;
     const controller = new AbortController();
@@ -27,16 +40,19 @@ export function useSearch(query: string, openTab: (tab: string) => void, onError
       () => searchSource("apps", text, limit), update("apps"), onError);
     if ((!kind || kind === "files") && filesEnabled && text.length >= 2) scheduleSource(lanes.files, 35, controller.signal,
       () => searchSource("files", text, limit), update("files"), onError);
+    if ((!kind || kind === "files") && filesEnabled && deep.ready && text.length >= 2) scheduleSource(lanes.deep, 12, controller.signal,
+      () => searchDeep(text, limit), update("deep"), onError);
     if (!kind || kind === "commands") void currencyResult(text).then((rows) => { if (rows.length) update("first")(rows); });
     return () => controller.abort();
-  }, [text, kind, limit, key, filesEnabled, lanes, onError]);
+  }, [text, kind, limit, key, filesEnabled, deep.ready, lanes, onError]);
 
   const batch = found.key === key ? found : empty;
-  const rest = useMemo(() => mergeHits(batch.apps, batch.files), [batch.apps, batch.files]);
+  const files = useMemo(() => mergeHits([], [...batch.files, ...batch.deep]), [batch.files, batch.deep]);
+  const rest = useMemo(() => mergeHits(batch.apps, files), [batch.apps, files]);
   const instant = instantResults(query, { openTab });
   if (kind) {
     if (kind === "commands") return text ? [...batch.first, ...instant].slice(0, limit) : allCommands({ openTab });
-    return (kind === "apps" ? batch.apps : batch.files).slice(0, limit);
+    return (kind === "apps" ? batch.apps : files).slice(0, limit);
   }
   // Strong full-name/prefix matches precede island commands found only by keyword.
   const strong = (r: Result) => r.rank !== undefined && r.rank < 8;

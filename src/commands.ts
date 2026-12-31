@@ -225,6 +225,10 @@ export async function searchSource(source: Source, query: string, limit: number)
   return (await call(cmd, { query, limit })).map(found(source));
 }
 
+export async function searchDeep(query: string, limit: number): Promise<Result[]> {
+  return (await call("find_deep_files", { query, limit })).map((item) => ({ ...found("files")(item), run: ({ folder }) => call("deep_open", { target: item.target, folder }) }));
+}
+
 export const fileSearchConfig = () => {
   const settings = current();
   return { enabled: !settings.hiddenBlocks.includes("files"), folders: settings.searchFolders };
