@@ -113,19 +113,18 @@ export function nameOf(group: Pick<Group, "pin" | "app" | "exe" | "windows">, na
   return group.pin?.name || names.get(lower(group.app)) || group.windows[0]?.name || (group.exe.split("\\").pop() ?? "").replace(/\.exe$/i, "") || "Программа";
 }
 
-type TrayIcon = { key: string; promoted: boolean };
+type TrayIcon = { key: string; legacyKey?: string | null; aliasKey?: string | null; promoted: boolean };
 
-/** Рядом с часами ли значок: выбор человека важнее выбора Windows. */
-export const isShown = (icon: TrayIcon, shown: string[], hidden: string[]) =>
-  !hidden.includes(icon.key) && (icon.promoted || shown.includes(icon.key));
-
-/** Списки после переключения. Совпавшее с Windows не хранится и следует за ней. */
-export function chooseIcon(icon: TrayIcon, on: boolean, shown: string[], hidden: string[]): { trayShown: string[]; trayHidden: string[] } {
-  const without = (list: string[]) => list.filter((k) => k !== icon.key);
-  return {
-    trayShown: on && !icon.promoted ? [...without(shown), icon.key] : without(shown),
-    trayHidden: !on && icon.promoted ? [...without(hidden), icon.key] : without(hidden),
-  };
+/** A new explicit preference always overrides a legacy key and Windows. */
+export function isShown(icon: TrayIcon, shown: string[], hidden: string[]) {
+  // A unique path alias also carries the most recent choice made while an
+  // icon was a snapshot without its eventual GUID.
+  for (const key of [icon.aliasKey, icon.key, icon.legacyKey]) {
+    if (!key) continue;
+    if (hidden.includes(key)) return false;
+    if (shown.includes(key)) return true;
+  }
+  return icon.promoted;
 }
 
 /** Недели месяца с понедельника; чужие дни — `null`. */

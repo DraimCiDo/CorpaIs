@@ -60,9 +60,9 @@ export const answers: Record<string, unknown> = {
   },
   dock_end_task: null,
   dock_tray: [
-    { key: "steam.exe|1", id: "1", tip: "Steam", picture: null, promoted: true },
-    { key: "telegram.exe|1", id: "2", tip: "Telegram", picture: null, promoted: true },
-    { key: "nv.exe|1", id: "3", tip: "Параметры NVIDIA", picture: null, promoted: false },
+    { key: "steam.exe|1", movable: true, id: "1", tip: "Steam", picture: null, promoted: true },
+    { key: "telegram.exe|1", movable: true, id: "2", tip: "Telegram", picture: null, promoted: true },
+    { key: "nv.exe|1", movable: true, id: "3", tip: "Параметры NVIDIA", picture: null, promoted: false },
   ],
   dock_pin: { name: "Программа", target: "app", app: "", exe: "" },
   dock_windows_pins: [],
@@ -118,12 +118,21 @@ const stored: Record<string, string> = {
 };
 
 export function mock(command: string, payload?: unknown): Promise<unknown> {
-  const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[]; service?: string; config?: object; key?: string };
+  const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[]; service?: string; config?: object; key?: string; id?: string; shown?: boolean };
   switch (command) {
     // Браузерный предпросмотр не принимает и не сохраняет настоящие ключи.
     case "qbit_connect":
     case "qbit_forget":
       return Promise.reject("Подключение доступно в приложении CorpaIs");
+    case "dock_tray_place": {
+      const current = answers.settings_get as { dock?: { trayShown?: string[]; trayHidden?: string[] } };
+      const key = args.key!;
+      const shown = (current.dock?.trayShown ?? []).filter((k) => k !== key);
+      const hidden = (current.dock?.trayHidden ?? []).filter((k) => k !== key);
+      (args.shown ? shown : hidden).push(key);
+      answers.settings_get = { ...current, dock: { ...current.dock, trayShown: shown, trayHidden: hidden } };
+      return Promise.resolve();
+    }
     case "ai_config":
       return Promise.resolve(configs[args.service!] ?? { baseUrl: "", model: "", speechModel: "", speechEngine: "", proxy: "", speechLanguage: "", autoInsert: false, hasKey: false });
     case "ai_save":

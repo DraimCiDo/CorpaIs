@@ -248,6 +248,8 @@ fn main() {
             #[cfg(windows)]
             taskbar::dock_tray_click,
             #[cfg(windows)]
+            taskbar::dock_tray_place,
+            #[cfg(windows)]
             taskbar::dock_pin,
             #[cfg(windows)]
             taskbar::dock_windows_pins,

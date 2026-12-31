@@ -152,13 +152,25 @@ impl Icon {
         (0x400..=0xffff).contains(&self.callback) && self.click_version_at(Instant::now()).is_some()
     }
 
-    /// По чему значок узнаётся в настройках: окно у программы каждый раз новое.
-    fn key(&self) -> String {
+    /// Legacy basename identity only for reading old settings.
+    fn legacy_key(&self) -> String {
         match self.id {
             Id::Guid(guid) => format!("{guid:032x}"),
-            Id::Window(..) => {
-                format!("{}|{}", self.exe.rsplit('\\').next().unwrap_or_default().to_lowercase(), self.uid)
-            }
+            Id::Window(..) => format!("{}|{}", self.exe.rsplit('\\').next().unwrap_or_default().to_lowercase(), self.uid),
+        }
+    }
+
+    fn path_key(&self) -> Option<String> {
+        std::path::Path::new(&self.exe).is_absolute().then(|| {
+            format!("exe:{}|{}", self.exe.replace('/', "\\").to_lowercase(), self.uid)
+        })
+    }
+
+    /// Persistent identity never contains the callback HWND or registration token.
+    fn key(&self) -> Option<String> {
+        match self.id {
+            Id::Guid(guid) => Some(format!("{guid:032x}")),
+            Id::Window(..) => self.path_key(),
         }
     }
 }
@@ -447,9 +459,16 @@ fn promoted(saved: Option<&[Saved]>, icon: &Icon) -> bool {
 }
 
 #[derive(Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct View {
     key: String,
-    /// Кому слать щелчок; у одинаковых программ ключ общий.
+    /// Fallback for settings written before full-path identities.
+    legacy_key: Option<String>,
+    /// A snapshot can acquire its GUID later. Bridge that transition only
+    /// through a unique executable + UID, not its ephemeral callback HWND.
+    alias_key: Option<String>,
+    movable: bool,
+    /// Live token for callbacks, never persisted.
     id: String,
     tip: String,
     picture: Option<String>,
@@ -482,12 +501,29 @@ pub fn views() -> Vec<View> {
     let Some(shared) = shared() else { return Vec::new() };
     let icons = shared.icons.lock().map(|i| i.0.clone()).unwrap_or_default();
     let saved = saved(false);
-    icons
-        .into_iter()
-        .filter(|i| !i.hidden && !replaced(i.id))
-        .map(|i| View {
+    let icons: Vec<_> = icons.into_iter().filter(|i| !i.hidden && !replaced(i.id)).collect();
+    let mut keys = HashMap::new();
+    let mut legacy_keys = HashMap::new();
+    let mut path_keys = HashMap::new();
+    for icon in &icons {
+        if let Some(key) = icon.key() {
+            *keys.entry(key).or_insert(0usize) += 1;
+        }
+        *legacy_keys.entry(icon.legacy_key()).or_insert(0usize) += 1;
+        if let Some(path) = icon.path_key() {
+            *path_keys.entry(path).or_insert(0usize) += 1;
+        }
+    }
+    icons.into_iter().map(|i| {
+        let key = i.key().unwrap_or_default();
+        let legacy = i.legacy_key();
+        View {
             promoted: privacy(i.id).is_some() || promoted(saved.as_deref(), &i),
-            key: i.key(),
+            movable: keys.get(&key) == Some(&1) &&
+                (!matches!(i.id, Id::Window(..)) || path_keys.get(&key) == Some(&1)),
+            legacy_key: (key != legacy && !key.is_empty() && legacy_keys.get(&legacy) == Some(&1)).then_some(legacy),
+            alias_key: i.path_key().filter(|path| path != &key && path_keys.get(path) == Some(&1)),
+            key,
             id: i.token.to_string(),
             tip: if i.tip.is_empty() {
                 i.exe.rsplit('\\').next().unwrap_or_default().trim_end_matches(".exe").to_string()
@@ -495,8 +531,34 @@ pub fn views() -> Vec<View> {
                 i.tip
             },
             picture: i.picture,
-        })
-        .collect()
+        }
+    }).collect()
+}
+
+/// Confirm a live, unique durable identity. Re-registration/disappeared or
+/// ambiguous same-exe/UID icons do not silently change a different icon.
+pub fn placement_keys(id: &str, expected: &str) -> Result<Vec<String>, String> {
+    let shared = shared().ok_or("Значки не подключены")?;
+    let token: u64 = id.parse().map_err(|_| "Неверный значок")?;
+    let icons = shared.icons.lock().map_err(|e| e.to_string())?;
+    let visible = |i: &&Icon| !i.hidden && !replaced(i.id);
+    let icon = icons.0.iter().filter(visible)
+        .find(|i| i.token == token).ok_or("Значок изменился или исчез")?;
+    let key = icon.key().filter(|s| s == expected).ok_or("Значок изменился или не имеет постоянного идентификатора")?;
+    if checked_pid(icon).is_none() {
+        return Err("Значок изменился или исчез".into());
+    }
+    if icons.0.iter().filter(visible).filter(|i| i.key().as_ref() == Some(&key) ||
+        (matches!(icon.id, Id::Window(..)) && i.path_key().as_ref() == Some(&key))).count() != 1 {
+        return Err("У нескольких значков один идентификатор; их нельзя переместить отдельно".into());
+    }
+    let mut keys = vec![key.clone()];
+    if let Some(alias) = icon.path_key().filter(|p| p != &key) {
+        if icons.0.iter().filter(visible).filter(|i| i.path_key().as_ref() == Some(&alias)).count() == 1 {
+            keys.push(alias);
+        }
+    }
+    Ok(keys)
 }
 
 /// Перемены собираются: у некоторых программ значок мигает по много раз в секунду.
@@ -1170,7 +1232,8 @@ mod tests {
         assert_eq!(icons.apply(&add, None, 42, 100, exe), (true, true));
         // Реально принятый повторный ADD обновляет регистрацию, но не делает дубль.
         assert_eq!(icons.apply(&add, None, 42, 100, exe), (true, true));
-        assert_eq!(icons.0[0].key(), "telegram.exe|5");
+        assert_eq!(icons.0[0].legacy_key(), "telegram.exe|5");
+        assert_eq!(icons.0[0].key().as_deref(), Some(r"exe:c:\apps\telegram.exe|5"));
         let same = Message { op: MODIFY, ..add.clone() };
         assert_eq!(icons.apply(&same, None, 42, 100, exe), (true, false));
         let hide = Message { op: MODIFY, flags: HAS_STATE, state: HIDDEN, state_mask: HIDDEN, ..add.clone() };
@@ -1196,6 +1259,25 @@ mod tests {
             picture: None, tip: "qBittorrent".into(), hidden: false, version: None, legacy_ready_at: None,
             exe: r"C:\Apps\qbittorrent.exe".into(), adopted: true, refreshed_at: None,
         }
+    }
+
+    #[test]
+    fn placement_identity_is_stable_across_callback_windows() {
+        let old = snapshot();
+        let mut next = old.clone();
+        next.window = 88;
+        next.token = next_token();
+        next.id = Id::Window(next.window, next.uid);
+        next.exe = r"c:/Apps/QBITTORRENT.exe".into();
+        assert_eq!(next.key(), old.key());
+        next.id = Id::Guid(123);
+        assert_ne!(next.key(), old.key());
+        assert_eq!(next.path_key(), old.key());
+        next.id = Id::Window(next.window, next.uid);
+        next.exe = r"D:\other\qbittorrent.exe".into();
+        assert_ne!(next.key(), old.key());
+        next.exe.clear();
+        assert!(next.key().is_none());
     }
 
     #[test]

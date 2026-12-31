@@ -215,6 +215,24 @@
   object-fit: contain;
 }
 
+/* Only the tray icon strip and chevron/overflow are drop destinations. During
+   dragging, an empty visible strip remains a small reachable destination. */
+.dock-tray-icon { touch-action: none; }
+.dock-visible-tray { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.dock-visible-tray.is-droppable { min-width: 32px; min-height: 28px; outline: 1px dashed var(--dim); }
+.dock-tray-icon.is-dragged { opacity: .4; }
+.is-tray-dragging, .is-tray-dragging button { cursor: grabbing; }
+.dock-visible-tray.is-drop-target,
+.dock-tray.is-drop-target,
+.dock-more.is-drop-target { outline: 2px solid var(--accent); background: var(--panel); }
+.dock-tray-ghost {
+  position: absolute; z-index: 4; pointer-events: none; translate: -50% -50%;
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--accent);
+}
+.dock-tray-ghost img { width: 20px; height: 20px; object-fit: contain; }
+.dock-tray-empty { grid-column: 1 / -1; padding: 8px; text-align: center; color: var(--dim); }
+
 .dock-lang {
   font-size: 12px;
   font-weight: 600;

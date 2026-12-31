@@ -14,7 +14,9 @@ pub mod switcher;
 mod tray;
 pub mod windows;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
@@ -402,6 +404,11 @@ pub fn dock_tray() -> Vec<tray::View> {
 }
 
 #[tauri::command(async)]
+pub fn dock_tray_place(id: String, key: String, shown: bool, app: AppHandle) -> Result<(), String> {
+    crate::settings::save_tray_choice(&app, tray::placement_keys(&id, &key)?, shown)
+}
+
+#[tauri::command(async)]
 pub fn dock_tray_click(id: String, kind: String) -> Result<(), String> {
     tray::click(&id, &kind)
 }
@@ -434,30 +441,44 @@ pub fn dock_system(what: String) -> Result<(), String> {
     Ok(())
 }
 
-static WATCHING: AtomicBool = AtomicBool::new(false);
+// A panel is unfocusable, so its existing short-lived poll also handles
+// Escape during a captured drag. A drag may cross the transparent gap.
+static WATCHING: LazyLock<Mutex<HashMap<String, (u64, bool, u64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static WATCH_TOKEN: AtomicU64 = AtomicU64::new(1);
 
-/// Пока открыт список или меню, ждёт щелчка в стороне или Escape: фокуса у окна
-/// панели нет, и само оно об этом не узнает.
 #[tauri::command(async)]
-pub fn dock_watch_outside(on: bool, window: WebviewWindow) {
+pub fn dock_watch_outside(on: bool, dragging: Option<bool>, revision: Option<u64>, window: WebviewWindow) {
+    let label = window.label().to_string();
+    let Ok(mut watching) = WATCHING.lock() else { return; };
     if !on {
-        WATCHING.store(false, Ordering::Relaxed);
+        watching.remove(&label);
         return;
     }
-    if WATCHING.swap(true, Ordering::Relaxed) {
+    let dragging = dragging.unwrap_or(false);
+    let revision = revision.unwrap_or_default();
+    if let Some((_, mode, seq)) = watching.get_mut(&label) {
+        *mode = dragging;
+        *seq = revision;
         return;
     }
+    let token = WATCH_TOKEN.fetch_add(1, Ordering::Relaxed);
+    watching.insert(label.clone(), (token, dragging, revision));
+    drop(watching);
     thread::spawn(move || {
         let down = |key: u16| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
-        while WATCHING.load(Ordering::Relaxed) {
+        loop {
             thread::sleep(Duration::from_millis(40));
-            let outside = (down(VK_LBUTTON.0) || down(VK_RBUTTON.0)) && !under_cursor(&window);
-            if outside || down(VK_ESCAPE.0) {
-                let _ = window.emit("dock-close", ());
+            let Ok(mut watching) = WATCHING.lock() else { break; };
+            let Some(&(live, dragging, revision)) = watching.get(&label) else { break; };
+            if live != token { break; }
+            let outside = !dragging && (down(VK_LBUTTON.0) || down(VK_RBUTTON.0)) && !under_cursor(&window);
+            if outside || down(VK_ESCAPE.0) || window.app_handle().get_webview_window(&label).is_none() {
+                watching.remove(&label);
+                drop(watching);
+                let _ = window.emit_to(label.as_str(), "dock-close", revision);
                 break;
             }
         }
-        WATCHING.store(false, Ordering::Relaxed);
     });
 }
 
