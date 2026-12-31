@@ -49,7 +49,7 @@ const VITAL: [&str; 14] = [
     "svchost.exe", "dwm.exe", "fontdrvhost.exe", "systemd", "init", "kwin_wayland",
 ];
 
-fn is_vital(name: &str) -> bool {
+pub(crate) fn is_vital(name: &str) -> bool {
     VITAL.contains(&name.to_lowercase().as_str())
 }
 

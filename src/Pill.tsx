@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowBigUpDash, BatteryCharging, BatteryMedium, Check, Clapperboard, Download, Inbox, MicOff } from "lucide-react";
+import { ArrowBigUpDash, BatteryCharging, BatteryMedium, Check, Clapperboard, Inbox, MicOff } from "lucide-react";
 import { Battery, Indicators, Load, ReplayState, Track, call } from "./bridge";
+import { DownloadLine } from "./DownloadLine";
 import { bytes } from "./format";
 import { AGENT_NAMES, AgentEvent } from "./agents";
 import { DeviceBattery, Downloading } from "./live";
@@ -43,20 +44,6 @@ type Props = {
 const STEPS = 4;
 
 const STATES: Partial<Record<AgentEvent["state"], string>> = { working: "работает", waiting: "ждёт ответа", done: "закончил" };
-
-function DownloadLine({ download, alone }: { download: Downloading; alone?: boolean }) {
-  const { name, size, speed, percent } = download;
-  return (
-    <span className={alone ? "pill-download is-alone" : "pill-download"} title={name}>
-      <Download size={14} />
-      <span className="line">{name.replace(/\.(crdownload|part|partial|opdownload|download)$/i, "")}</span>
-      {/* Полный размер известен только у Steam: у браузера видно, сколько уже скачано. */}
-      {percent !== null ? <strong>{percent} %</strong> : alone && <strong>{bytes(size)}</strong>}
-      <span className="dim">{bytes(speed)}/с</span>
-      {alone && percent !== null && <i style={{ width: `${percent}%` }} />}
-    </span>
-  );
-}
 
 /** Камера и микрофон заняты. */
 export function PrivacyDots({ settings, indicators }: Pick<Props, "settings" | "indicators">) {

@@ -2,6 +2,7 @@
 // Правила сопоставления — из PixelPerch (MIT), см. THIRD_PARTY.md.
 
 export type Pin = { name: string; target: string; app: string; exe: string };
+export type TaskTarget = { id: number; pid: number; started: string };
 export type DockWindow = {
   id: number;
   title: string;
@@ -12,6 +13,7 @@ export type DockWindow = {
   active: boolean;
   flashing: boolean;
   minimized: boolean;
+  end_task?: TaskTarget | null;
 };
 export type DockState = { windows: DockWindow[]; covered: boolean[]; fullscreen: boolean[] };
 export type Group = { key: string; pin: Pin | null; app: string; exe: string; windows: DockWindow[] };
@@ -68,6 +70,12 @@ export function groupWindows(pins: Pin[], windows: DockWindow[]): Group[] {
     else groups.push({ key, pin: null, app: window.app, exe: window.exe, windows: [window] });
   }
   return groups;
+}
+
+/** Завершаем только процессы открытых окон выбранной группы; пустые и защищённые группы не трогаем. */
+export function taskTargets({ windows }: Pick<Group, "windows">): TaskTarget[] {
+  if (!windows.length || windows.some((w) => !w.end_task)) return [];
+  return windows.map((w) => w.end_task!);
 }
 
 export type Action = { do: "launch" } | { do: "choose" } | { do: "activate" | "minimize" | "close"; id: number };
@@ -128,3 +136,8 @@ export function monthDays(year: number, month: number): (number | null)[] {
   while (cells.length % 7) cells.push(null);
   return cells;
 }
+
+
+/** The second native click is DBLCLK + UP, not a second click plus DBLCLK. */
+export const trayClickKind = (detail: number): "left" | "double" =>
+  detail > 0 && detail % 2 === 0 ? "double" : "left";

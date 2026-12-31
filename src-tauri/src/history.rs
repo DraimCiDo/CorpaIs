@@ -2,7 +2,34 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Result};
 use serde::Serialize;
+use std::{path::PathBuf, sync::Mutex};
 
+
+/// Состояние доступно сразу, но база нужна лишь при первом обращении к буферу.
+pub struct Store {
+    path: PathBuf,
+    history: Mutex<Option<History>>,
+}
+
+impl Store {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, history: Mutex::new(None) }
+    }
+
+    pub fn access<T>(&self, action: impl FnOnce(&History) -> rusqlite::Result<T>) -> Result<T, String> {
+        let mut history = self.history.lock().map_err(|e| e.to_string())?;
+        let db = match &mut *history {
+            Some(db) => db,
+            slot @ None => {
+                let db = rusqlite::Connection::open(&self.path)
+                    .and_then(History::new)
+                    .map_err(|e| e.to_string())?;
+                slot.insert(db)
+            }
+        };
+        action(db).map_err(|e| e.to_string())
+    }
+}
 
 pub enum Content<'a> {
     Text(&'a str),
@@ -142,6 +169,23 @@ mod tests {
     use super::*;
 
     const LIMIT: i64 = 200;
+
+    #[test]
+    fn opening_the_history_is_deferred_and_a_failed_open_can_retry() {
+        let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("corpais-history-{}-{id}", std::process::id()));
+        let path = dir.join("test.db");
+        let store = Store::new(path.clone());
+        assert!(!path.exists());
+        assert!(store.access(|h| h.list("")).is_err());
+        std::fs::create_dir(&dir).unwrap();
+        store.access(|h| h.add(Content::Text("сохранено"), "test", 0, 10)).unwrap();
+        drop(store);
+        let reopened = Store::new(path);
+        assert_eq!(reopened.access(|h| h.list("")).unwrap()[0].text.as_deref(), Some("сохранено"));
+        drop(reopened);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn history() -> History {
         History::new(Connection::open_in_memory().unwrap()).unwrap()

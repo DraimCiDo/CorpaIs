@@ -392,6 +392,11 @@ pub fn dock_window(id: isize, action: String) {
 }
 
 #[tauri::command(async)]
+pub fn dock_end_task(targets: Vec<windows::TaskTarget>) -> Result<(), String> {
+    windows::end_tasks(targets)
+}
+
+#[tauri::command(async)]
 pub fn dock_tray() -> Vec<tray::View> {
     tray::views()
 }

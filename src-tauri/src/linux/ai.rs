@@ -32,7 +32,7 @@ fn store(id: &str, data: &[u8]) -> Result<Vec<u8>, String> {
         let collection = service.get_default_collection().map_err(failed)?;
         collection.ensure_unlocked().map_err(failed)?;
         collection
-            .create_item("CorpaIs: ключ ИИ", attributes(id), data, true, "text/plain")
+            .create_item(if id.ends_with(":qbittorrent") { "CorpaIs: qBittorrent" } else { "CorpaIs: ключ ИИ" }, attributes(id), data, true, "text/plain")
             .map_err(failed)?;
         Ok([MARK, id.as_bytes()].concat())
     })
@@ -67,6 +67,18 @@ fn id(service: &str) -> String {
 
 pub fn protect(service: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     store(&id(service), data)
+}
+
+pub fn unprotect_for(service: &str, sealed: &[u8]) -> Result<Vec<u8>, String> {
+    let own = id(service);
+    if sealed.strip_prefix(MARK) != Some(own.as_bytes()) {
+        return Err("Неверная запись в связке ключей".into());
+    }
+    find(&own, |item| item.get_secret())
+}
+
+pub fn forget_checked(service: &str) -> Result<(), String> {
+    find(&id(service), |item| item.delete())
 }
 
 pub fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, String> {

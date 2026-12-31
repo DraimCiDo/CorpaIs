@@ -1,17 +1,18 @@
 // Своя панель задач: Пуск, поиск, программы, значки и часы.
 import { CSSProperties, PointerEvent, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { BatteryCharging, BatteryMedium, ChevronDown, ChevronUp, EthernetPort, MicOff, Pin as PinIcon, PinOff, Search, Settings2, SquareActivity, Volume1, Volume2, VolumeX, Wifi, WifiOff, X } from "lucide-react";
+import { BatteryCharging, BatteryMedium, ChevronDown, ChevronUp, EthernetPort, MicOff, Pin as PinIcon, PinOff, Search, Settings2, SquareActivity, Skull, Volume1, Volume2, VolumeX, Wifi, WifiOff, X } from "lucide-react";
 import { formatClock } from "../behavior";
 import { Battery, Indicators, Rect, Switches, TrayView, Volume, call, inTauri, subscribe } from "../bridge";
 import { DockSettings, Settings, holidayNow, useSettings } from "../settings";
 import { openSettings } from "../settingsPage";
 import { usePoll } from "../usePoll";
+import { observe } from "../startup";
 import { AppIcon } from "./AppIcon";
 import { ClockPanel } from "./ClockPanel";
 import { DockHoliday } from "./DockHoliday";
 import { WindowCards } from "./WindowCards";
-import { Action, DockState, Group, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
+import { Action, DockState, Group, TaskTarget, taskTargets, trayClickKind, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
 import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
 import "./dock.css";
@@ -22,7 +23,7 @@ const NOTHING: DockState = { windows: [], covered: [], fullscreen: [] };
 const SLIDE = 220;
 
 type Popup =
-  | { kind: "app"; key: string; x: number }
+  | { kind: "app"; key: string; x: number; end?: TaskTarget[] }
   /** `hover` — открыт наведением и сам закроется. `at` — выбранное окно. */
   | { kind: "windows"; key: string; x: number; at: number; hover: boolean }
   | { kind: "tray" | "clock" | "sound" | "bar"; x: number };
@@ -48,11 +49,10 @@ export function Dock() {
 
   useEffect(() => {
     void call("dock_state").then((s) => s && setState(s));
-    void call("dock_tray").then(setTray);
     void call("all_apps").then((apps) => setNames(new Map(apps.map((a) => [a.target.replace(/^shell:AppsFolder\\/, "").toLowerCase(), a.name]))));
     const stops = [
       subscribe<DockState>("dock-state", setState),
-      subscribe<TrayView[]>("dock-tray", setTray),
+      observe<TrayView[]>("dock-tray", () => call("dock_tray"), setTray),
       subscribe<boolean>("dock-start", setStarted),
       subscribe("dock-close", () => setPopup(null)),
     ];
@@ -260,11 +260,17 @@ export function Dock() {
       className="dock-tray"
       aria-label={icon.tip}
       {...hint(icon.tip)}
-      onClick={() => void call("dock_tray_click", { id: icon.id, kind: "left" }).catch(fail)}
-      onDoubleClick={() => void call("dock_tray_click", { id: icon.id, kind: "double" }).catch(fail)}
+      // Chromium emits two click events and then dblclick. The second click
+      // is the native double-click part, not an additional complete left click.
+      onClick={(e) => {
+        setTip(null);
+        void call("dock_tray_click", { id: icon.id, kind: trayClickKind(e.detail) }).catch(fail);
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        setTip(null);
+        setPopup((p) => p?.kind === "tray" ? null : p);
         void call("dock_tray_click", { id: icon.id, kind: "right" }).catch(fail);
       }}
     >
@@ -436,6 +442,22 @@ export function Dock() {
                 <X size={16} />,
                 () => opened.windows.forEach((w) => void call("dock_window", { id: w.id, action: "close" })),
                 opened.windows.length > 1 ? "Закрыть все окна" : "Закрыть окно",
+              )}
+              {taskTargets(opened).length > 0 && (
+                <button
+                  className={`dock-item dock-end-task${popup.end ? " is-armed" : ""}`}
+                  title="Принудительно завершить процессы. Другие окна этих процессов могут закрыться, несохранённые данные — потеряться."
+                  onClick={() => {
+                    if (!popup.end) {
+                      setPopup({ ...popup, end: taskTargets(opened) });
+                      return;
+                    }
+                    setPopup(null);
+                    void call("dock_end_task", { targets: popup.end }).catch(fail);
+                  }}
+                >
+                  <Skull size={16} /><span className="line">{popup.end ? "Завершить принудительно?" : "Убить задачу"}</span>
+                </button>
               )}
             </>
           )}

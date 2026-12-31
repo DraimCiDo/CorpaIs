@@ -11,10 +11,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use windows::core::{w, BOOL, GUID, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, PROPERTYKEY, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, PROPERTYKEY, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -22,7 +22,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetProcessTimes, IsProcessCritical, OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -55,6 +56,7 @@ pub struct Window {
     active: bool,
     flashing: bool,
     minimized: bool,
+    end_task: Option<TaskTarget>,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize)]
@@ -191,8 +193,8 @@ fn package_app(pid: u32) -> Option<String> {
     }
 }
 
-/// Программа окна: идентификатор и путь.
-pub fn owner(window: HWND) -> (String, String) {
+/// Процесс окна; рамка приложения из Магазина принадлежит другому процессу.
+fn task_owner(window: HWND) -> (u32, String) {
     let mut pid = shell::pid_of(window);
     let mut exe = exe_path(pid).unwrap_or_default();
     // Рамка приложения из Магазина чужая, само оно — внутри.
@@ -204,6 +206,12 @@ pub fn owner(window: HWND) -> (String, String) {
             }
         }
     }
+    (pid, exe)
+}
+
+/// Программа окна: идентификатор и путь.
+pub fn owner(window: HWND) -> (String, String) {
+    let (pid, exe) = task_owner(window);
     let named = unsafe {
         SHGetPropertyStoreForWindow::<IPropertyStore>(window)
             .and_then(|store| store.GetValue(&PKEY_APP_ID))
@@ -211,6 +219,89 @@ pub fn owner(window: HWND) -> (String, String) {
             .unwrap_or_default()
     };
     (if named.is_empty() { package_app(pid).unwrap_or_default() } else { named }, exe)
+}
+
+/// Устаревший номер процесса не должен завершить уже другую программу.
+/// Время создания передаётся строкой: FILETIME не помещается точно в JS number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskTarget {
+    id: isize,
+    pid: u32,
+    started: String,
+}
+
+struct ProcessHandle(HANDLE);
+impl Drop for ProcessHandle {
+    fn drop(&mut self) {
+        unsafe { let _ = CloseHandle(self.0); }
+    }
+}
+
+fn started(handle: HANDLE) -> Result<String, String> {
+    let (mut created, mut exited, mut kernel, mut user) = Default::default();
+    unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) }
+        .map_err(|e| e.message())?;
+    Ok(((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)).to_string())
+}
+
+/// A live process identity, independent of HWND reuse and path spelling.
+pub(super) fn birth_stamp(pid: u32) -> Option<u64> {
+    let process = ProcessHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    started(process.0).ok()?.parse().ok()
+}
+
+fn can_end(pid: u32, path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    pid != 0 && pid != std::process::id() && !name.is_empty()
+        && !crate::programs::is_vital(name)
+        // Проводник также держит рабочий стол, а чужая рамка — другие приложения.
+        && !["explorer.exe", "applicationframehost.exe"].iter().any(|blocked| name.eq_ignore_ascii_case(blocked))
+}
+
+fn end_task_target(window: HWND) -> Option<TaskTarget> {
+    let (pid, path) = task_owner(window);
+    if !can_end(pid, &path) {
+        return None;
+    }
+    let handle = ProcessHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    Some(TaskTarget { id: window.0 as isize, pid, started: started(handle.0).ok()? })
+}
+
+/// Сначала проверяются все окна и фиксируются дескрипторы процессов.
+/// Только затем завершаются уникальные процессы, принадлежащие выбранным окнам.
+pub fn end_tasks(targets: Vec<TaskTarget>) -> Result<(), String> {
+    if targets.is_empty() {
+        return Err("Нет запущенной задачи".into());
+    }
+    let mut processes = HashMap::new();
+    for target in targets {
+        let window = HWND(target.id as *mut _);
+        if !is_task(window) {
+            return Err("Список окон изменился. Откройте меню заново".into());
+        }
+        let (pid, path) = task_owner(window);
+        if pid != target.pid || !can_end(pid, &path) {
+            return Err("Нельзя завершить этот процесс или список окон изменился".into());
+        }
+        let handle = ProcessHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, false, pid) }
+            .map_err(|_| "Windows не даёт завершить этот процесс. Проверьте права доступа".to_string())?);
+        if started(handle.0)? != target.started || task_owner(window).0 != pid {
+            return Err("Список окон изменился. Откройте меню заново".into());
+        }
+        let mut critical = BOOL::default();
+        unsafe { IsProcessCritical(handle.0, &mut critical) }.map_err(|e| e.message())?;
+        if critical.as_bool() {
+            return Err("Этот процесс нужен Windows".into());
+        }
+        processes.entry(pid).or_insert(handle);
+    }
+    let mut refused = None;
+    for handle in processes.values() {
+        if let Err(e) = unsafe { TerminateProcess(handle.0, 1) } {
+            refused = Some(e.message());
+        }
+    }
+    refused.map_or(Ok(()), Err)
 }
 
 /// Все окна с кнопками, верхние первыми.
@@ -313,6 +404,7 @@ impl Context {
                     active: self.active == *id,
                     flashing: self.flashing.contains(id),
                     minimized: unsafe { IsIconic(window) }.as_bool(),
+                    end_task: end_task_target(window),
                 }
             })
             .collect();
@@ -554,6 +646,97 @@ pub fn activate(window: HWND) {
     }
 }
 
+/// Для значка из снимка трея доступен лишь процесс-владелец. Скрытое окно
+/// программы может не входить в tasks(), но должно оставаться обычным окном с
+/// заголовком. Окна таймеров, диалоги, служебные окна и другие рабочие столы не трогаем.
+fn is_restore_target(style: u32, exstyle: u32, owned: bool, uncloaked: bool, title: &str, class: String) -> bool {
+    let info = Facts {
+        visible: true, // Окно как раз могло быть скрыто вместо сворачивания.
+        cloaked: !uncloaked,
+        owned,
+        tool: exstyle & WS_EX_TOOLWINDOW.0 != 0,
+        app_window: exstyle & WS_EX_APPWINDOW.0 != 0,
+        no_activate: exstyle & WS_EX_NOACTIVATE.0 != 0,
+        class,
+        ..Default::default()
+    };
+    info.is_task() && !info.owned && !info.tool && !info.no_activate
+        && style & WS_CHILD.0 == 0 && !title.trim().is_empty()
+        && (info.app_window || style & WS_CAPTION.0 == WS_CAPTION.0)
+}
+
+fn can_restore(window: HWND, pid: u32) -> bool {
+    unsafe {
+        if !IsWindow(Some(window)).as_bool() || shell::pid_of(window) != pid {
+            return false;
+        }
+        let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
+        let exstyle = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+        let mut cloaked = 0u32;
+        let uncloaked = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4).is_ok()
+            && cloaked == 0;
+        is_restore_target(style, exstyle, GetWindow(window, GW_OWNER).is_ok_and(|o| !o.is_invalid()),
+            uncloaked, &title_of(window), class_of(window))
+    }
+}
+
+fn only_window(mut windows: impl Iterator<Item = HWND>) -> Option<HWND> {
+    let first = windows.next()?;
+    windows.next().is_none().then_some(first)
+}
+
+/// Осторожный запасной путь: открыть уже существующее пользовательское окно,
+/// не запускать EXE заново и не выбирать произвольно из нескольких окон.
+pub fn restore_tray_window(pid: u32, birth: u64, exe: &str) -> bool {
+    let same_process = || pid != 0 && birth != 0 && birth_stamp(pid) == Some(birth) && !exe.is_empty()
+        && exe_path(pid).is_some_and(|path| path.eq_ignore_ascii_case(exe));
+    if !same_process() {
+        return false;
+    }
+    unsafe extern "system" fn add(window: HWND, list: LPARAM) -> BOOL {
+        (*(list.0 as *mut Vec<HWND>)).push(window);
+        true.into()
+    }
+    let mut list: Vec<HWND> = Vec::new();
+    if unsafe { EnumWindows(Some(add), LPARAM(&mut list as *mut _ as isize)) }.is_err() {
+        return false;
+    }
+    let Some(window) = only_window(list.into_iter().filter(|w| can_restore(*w, pid))) else { return false };
+    if !same_process() || !can_restore(window, pid) {
+        return false;
+    }
+    unsafe {
+        let show = if IsIconic(window).as_bool() {
+            Some(SW_RESTORE)
+        } else if !IsWindowVisible(window).as_bool() {
+            Some(SW_SHOW)
+        } else {
+            None
+        };
+        if let Some(command) = show {
+            if !ShowWindowAsync(window, command).as_bool() {
+                return false;
+            }
+            // Не ждём зависшее окно; проверяем, что просьба действительно сработала.
+            for _ in 0..10 {
+                if IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        if !same_process() || !can_restore(window, pid)
+            || !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+            return false;
+        }
+    }
+    activate(window);
+    unsafe {
+        same_process() && shell::pid_of(window) == pid && IsWindowVisible(window).as_bool()
+            && !IsIconic(window).as_bool() && shell::pid_of(GetForegroundWindow()) == pid
+    }
+}
+
 pub fn minimize(window: HWND) {
     unsafe {
         let _ = ShowWindowAsync(window, SW_MINIMIZE);
@@ -568,10 +751,50 @@ pub fn close(window: HWND) {
 
 #[cfg(test)]
 mod tests {
-    use super::Facts;
+    use super::*;
+
+    #[test]
+    fn protected_tasks_cannot_be_ended() {
+        let pid = if std::process::id() == 123 { 124 } else { 123 };
+        assert!(can_end(pid, r"C:\Apps\notepad.exe"));
+        assert!(!can_end(pid, r"C:\Windows\explorer.EXE"));
+        assert!(!can_end(pid, r"C:\Windows\System32\LSASS.exe"));
+        assert!(!can_end(pid, r"C:\Windows\System32\ApplicationFrameHost.exe"));
+        assert!(!can_end(0, r"C:\Apps\notepad.exe"));
+        assert!(!can_end(std::process::id(), r"C:\Apps\corpais.exe"));
+        assert!(!can_end(pid, ""));
+    }
+
 
     fn window() -> Facts {
         Facts { visible: true, class: "Notepad".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn tray_restore_excludes_service_windows() {
+        let allowed = |style, exstyle, owned, uncloaked, title, class: &str| {
+            is_restore_target(style, exstyle, owned, uncloaked, title, class.into())
+        };
+        let frame = WS_CAPTION.0;
+        assert!(allowed(frame, 0, false, true, "qBittorrent", "QtWindow"));
+        assert!(allowed(0, WS_EX_APPWINDOW.0, false, true, "App", "Custom"));
+        assert!(!allowed(frame, 0, false, true, "", "QtWindow"));
+        assert!(!allowed(0, 0, false, true, "Message window", "Internal"));
+        assert!(!allowed(frame, WS_EX_TOOLWINDOW.0, false, true, "Tool", "QtWindow"));
+        assert!(!allowed(frame, WS_EX_NOACTIVATE.0, false, true, "Tool", "QtWindow"));
+        assert!(!allowed(frame, WS_EX_APPWINDOW.0, true, true, "Owned dialog", "QtWindow"));
+        assert!(!allowed(frame, 0, false, false, "Other desktop", "QtWindow"));
+        assert!(!allowed(frame | WS_CHILD.0, 0, false, true, "Child", "QtWindow"));
+        assert!(!allowed(frame, 0, false, true, "Tray", "Shell_TrayWnd"));
+    }
+
+    #[test]
+    fn tray_restore_requires_exactly_one_window() {
+        let a = HWND(1usize as *mut _);
+        let b = HWND(2usize as *mut _);
+        assert_eq!(only_window([a].into_iter()), Some(a));
+        assert_eq!(only_window([a, b].into_iter()), None);
+        assert_eq!(only_window([].into_iter()), None);
     }
 
     #[test]

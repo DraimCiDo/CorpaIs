@@ -1,0 +1,70 @@
+// A slow disk scan must not block app hits or queue work for every discarded keystroke.
+export function latestLane() {
+  let running = false;
+  let next: (() => Promise<void>) | undefined;
+  const drain = async () => {
+    running = true;
+    try {
+      while (next) {
+        const job = next;
+        next = undefined;
+        await job();
+      }
+    } finally { running = false; }
+  };
+  return (job: () => Promise<void>) => {
+    next = job;
+    if (!running) void drain();
+  };
+}
+
+export type SearchLane = ReturnType<typeof latestLane>;
+
+export function scheduleSource<T>(lane: SearchLane, delay: number, signal: AbortSignal, read: () => Promise<T>, show: (value: T) => void, fail: (message: string) => void) {
+  const timer = setTimeout(() => lane(async () => {
+    if (signal.aborted) return;
+    try {
+      const value = await read();
+      if (!signal.aborted) show(value);
+    } catch (e) {
+      if (!signal.aborted) fail(String(e));
+    }
+  }), delay);
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+}
+
+export type Source = "apps" | "files";
+
+type Ranked = { target?: string; title: string; rank?: number; source?: Source; epicUrl?: string };
+
+// Compare real destinations, never just display names. Old Epic shortcuts sometimes
+// use only the artifact name instead of namespace:catalog:artifact.
+function gameId(raw?: string): string[] | null {
+  if (!raw?.startsWith("com.epicgames.launcher://apps/")) return null;
+  try {
+    const url = new URL(raw);
+    if (url.searchParams.get("action") !== "launch") return null;
+    const ids = decodeURIComponent(url.pathname.slice(1)).split(":");
+    return (ids.length === 1 || ids.length === 3) && ids.every(Boolean) ? ids : null;
+  } catch { return null; }
+}
+
+const sameGame = (a: string[], b: string[]) => a.length === b.length
+  ? a.every((part, i) => part === b[i])
+  : a[a.length - 1] === b[b.length - 1];
+
+export function mergeHits<T extends Ranked>(apps: T[], files: T[]): T[] {
+  const games = apps.map((r) => gameId(r.target)).filter((id) => id !== null);
+  const seen = new Set<string>();
+  const entries = [...apps, ...files.filter((f) => {
+    const id = gameId(f.epicUrl);
+    return !id || !games.some((app) => sameGame(id, app));
+  })].filter((r) => {
+    if (!r.target || seen.has(r.target)) return false;
+    seen.add(r.target);
+    return true;
+  });
+  // Each source is already in deterministic relevance order from Rust. Stable
+  // sort only interleaves them (the source is included in the score).
+  return entries.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
+}

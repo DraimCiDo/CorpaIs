@@ -31,7 +31,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos,
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindowVisible, IsZoomed, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
+    GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
 };
 
 #[cfg(target_os = "linux")]
@@ -308,11 +308,11 @@ pub fn front_window(window: WebviewWindow) -> Front {
 #[cfg(windows)]
 #[tauri::command]
 pub fn set_window_visible(on: bool, window: WebviewWindow) -> Result<(), String> {
-    let handle = window.hwnd().map_err(|e| e.to_string())?;
-    unsafe {
-        let _ = ShowWindow(HWND(handle.0), if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
-    }
-    Ok(())
+    // Нельзя менять видимость HWND напрямую: Tao хранит собственный флаг
+    // VISIBLE. При смене click-through под курсором Tao снова применит свои
+    // флаги, и вручную показанное окно исчезнет. Вызываем тот же API Tauri,
+    // через который меняется пропуск кликов. focusable=false остаётся в силе.
+    (if on { window.show() } else { window.hide() }).map_err(|e| e.to_string())
 }
 
 #[cfg(target_os = "linux")]
@@ -412,4 +412,56 @@ fn hit(window: &WebviewWindow, cursor: Cursor) -> bool {
         .lock()
         .map(|area| area.contains(cursor.x, cursor.y))
         .unwrap_or(false)
+}
+
+#[cfg(all(test, windows))]
+mod visibility_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    /// Нужна интерактивная сессия Windows с WebView2, а не headless runner.
+    #[test]
+    #[ignore = "requires an interactive Windows desktop"]
+    fn visibility_survives_cursor_and_fullscreen_transitions() {
+        let (send, received) = mpsc::channel();
+        let app = tauri::Builder::default()
+            .any_thread()
+            .setup(move |app| {
+                let island = app.get_webview_window("island").unwrap();
+                let handle = app.handle().clone();
+                thread::spawn(move || {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let own = HWND(island.hwnd().unwrap().0);
+                        let visible = |want| assert_eq!(island.is_visible().unwrap(), want);
+
+                        visible(false);
+                        island.set_ignore_cursor_events(true).unwrap();
+                        set_window_visible(true, island.clone()).unwrap();
+                        visible(true);
+                        // Вход/выход курсора меняют стиль. Окно должно остаться видимым.
+                        for ignore in [false, true, false] {
+                            island.set_ignore_cursor_events(ignore).unwrap();
+                            visible(true);
+                            assert_ne!(unsafe { GetForegroundWindow() }, own);
+                        }
+                        set_window_visible(false, island.clone()).unwrap();
+                        visible(false);
+                        island.set_ignore_cursor_events(true).unwrap();
+                        visible(false);
+                        set_window_visible(true, island.clone()).unwrap();
+                        visible(true);
+                        island.set_ignore_cursor_events(false).unwrap();
+                        visible(true);
+                        assert_ne!(unsafe { GetForegroundWindow() }, own);
+                    }));
+                    let _ = send.send(result.is_ok());
+                    handle.exit(0);
+                });
+                Ok(())
+            })
+            .build(tauri::generate_context!())
+            .unwrap();
+        app.run_return(|_, _| {});
+        assert!(received.recv_timeout(Duration::from_secs(5)).unwrap());
+    }
 }

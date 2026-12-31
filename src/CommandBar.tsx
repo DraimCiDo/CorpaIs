@@ -3,6 +3,7 @@ import { CornerDownLeft, Search } from "lucide-react";
 import QRCode from "qrcode";
 import type { Result } from "./commands";
 import { useSearch } from "./useSearch";
+import { useResultSelection } from "./useResultSelection";
 import { startTyping, typingProps } from "./typing";
 
 type Props = {
@@ -17,19 +18,18 @@ type Props = {
 export function CommandBar({ initial = "", close, openTab, onError }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(initial);
-  const [selected, setSelected] = useState(0);
   const [armed, setArmed] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
 
   useEffect(() => void startTyping(input.current!), []);
 
   useEffect(() => {
-    setSelected(0);
     setArmed(null);
     setQr(null);
   }, [query]);
 
   const results = useSearch(query, openTab, onError);
+  const { selected, select, move } = useResultSelection(results, query);
 
   const run = async (result: Result, admin: boolean, folder: boolean) => {
     if (result.confirm && armed !== result.id) return setArmed(result.id);
@@ -49,7 +49,7 @@ export function CommandBar({ initial = "", close, openTab, onError }: Props) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      setSelected((selected + step + results.length) % (results.length || 1));
+      move(step);
       setArmed(null);
     } else if (e.key === "Enter" && results[selected]) {
       e.preventDefault();
@@ -80,7 +80,7 @@ export function CommandBar({ initial = "", close, openTab, onError }: Props) {
             <li key={result.id}>
               <button
                 className={index === selected ? "is-selected" : undefined}
-                onMouseEnter={() => setSelected(index)}
+                onPointerMove={() => select(index)}
                 onClick={() => void run(result, false, false)}
               >
                 <result.icon size={18} />

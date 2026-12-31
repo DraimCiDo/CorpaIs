@@ -131,7 +131,7 @@ export function Stage({ settings, mood, state, setState, track }: {
                 </div>
               </header>
               <div className="content">
-                <Home active replay={null} close={ignore} onRecord={ignore} onCommand={ignore} onError={ignore} />
+                <Home settings={settings} save={async () => {}} active replay={null} close={ignore} onRecord={ignore} onCommand={ignore} onError={ignore} />
               </div>
             </div>
           )}

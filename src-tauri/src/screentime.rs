@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -42,8 +42,24 @@ impl Log {
     }
 }
 
-#[derive(Default)]
-pub struct ScreenTime(Mutex<Log>);
+pub struct ScreenTime {
+    path: PathBuf,
+    log: OnceLock<Mutex<Log>>,
+}
+
+impl ScreenTime {
+    fn new(dir: &Path) -> Self {
+        Self { path: file(dir), log: OnceLock::new() }
+    }
+
+    fn log(&self) -> &Mutex<Log> {
+        self.log.get_or_init(|| {
+            let log = fs::read(&self.path).ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+            Mutex::new(log)
+        })
+    }
+}
 
 #[derive(Serialize)]
 pub struct Used {
@@ -87,8 +103,7 @@ fn today() -> String {
 
 pub fn watch(app: AppHandle) {
     let dir = app.state::<DataDir>().0.clone();
-    let log = fs::read_to_string(file(&dir)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    app.manage(ScreenTime(Mutex::new(log)));
+    app.manage(ScreenTime::new(&dir));
     thread::spawn(move || {
         let mut saved = Instant::now();
         let mut changed = false;
@@ -97,7 +112,7 @@ pub fn watch(app: AppHandle) {
             let on = app.state::<Current>().0.lock().is_ok_and(|s| s.screen_time);
             if on && !system::away(AWAY) {
                 if let Some((program, path)) = system::front() {
-                    if let Ok(mut log) = app.state::<ScreenTime>().0.lock() {
+                    if let Ok(mut log) = app.state::<ScreenTime>().log().lock() {
                         log.add(&today(), &program, path, STEP.as_secs());
                         changed = true;
                     }
@@ -114,14 +129,16 @@ pub fn watch(app: AppHandle) {
 /// Записывает накопленное: раз в минуту и при выходе.
 pub fn save(app: &AppHandle) {
     let (Some(dir), Some(time)) = (app.try_state::<DataDir>(), app.try_state::<ScreenTime>()) else { return };
-    if let Ok(log) = time.0.lock() {
+    // При раннем выходе не затираем ещё не прочитанный журнал пустым.
+    let Some(loaded) = time.log.get() else { return };
+    if let Ok(log) = loaded.lock() {
         write(&dir.0, &log);
     };
 }
 
 #[tauri::command(async)]
 pub fn screen_time(time: State<'_, ScreenTime>) -> Result<Vec<Day>, String> {
-    let log = time.0.lock().map_err(|e| e.to_string())?;
+    let log = time.log().lock().map_err(|e| e.to_string())?;
     let name = |program: &str| log.paths.get(program).map_or_else(|| program.to_string(), |path| crate::programs::title(path));
     Ok(log
         .days
@@ -143,7 +160,7 @@ pub fn screen_time(time: State<'_, ScreenTime>) -> Result<Vec<Day>, String> {
 
 #[tauri::command(async)]
 pub fn screen_time_clear(app: AppHandle, time: State<'_, ScreenTime>) -> Result<(), String> {
-    *time.0.lock().map_err(|e| e.to_string())? = Log::default();
+    *time.log().lock().map_err(|e| e.to_string())? = Log::default();
     save(&app);
     Ok(())
 }

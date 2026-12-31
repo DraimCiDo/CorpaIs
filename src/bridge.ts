@@ -4,11 +4,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { answers, mock } from "./mock";
+import type { TorrentDownload } from "./downloads";
 import type { Settings } from "./settings";
 import type { Front } from "./behavior";
 import type { Day } from "./screenTime";
 import type { ServiceId } from "./services";
-import type { DockState, Pin } from "./dock/groups";
+import type { DockState, TaskTarget, Pin } from "./dock/groups";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -50,6 +51,8 @@ export type ReplayState = {
   status: string;
 };
 export type Found = { name: string; target: string };
+export type SearchHit = Found & { rank: number; epic_url?: string };
+export type DeepSearchStatus = { supported: boolean; ready: boolean; phase: "off" | "loading" | "building" | "ready" | "error" | "cancelling"; roots: string[]; rows: number; examined: number; skipped: number; partial: boolean; revision: number; error: string | null };
 export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
 export type Device = { name: string; connected: boolean; battery: number | null };
 export type Screen = { name: string; level: number };
@@ -133,6 +136,7 @@ type Commands = {
   dock_region: [{ rects: Rect[] }, void];
   dock_icon: [{ app: string; exe: string; window: number }, string | null];
   dock_window: [{ id: number; action: "activate" | "minimize" | "close" }, void];
+  dock_end_task: [{ targets: TaskTarget[] }, void];
   dock_tray: [undefined, TrayView[]];
   dock_tray_click: [{ id: string; kind: "left" | "right" | "double" }, void];
   dock_pin: [{ name: string; target: string }, Pin];
@@ -156,8 +160,13 @@ type Commands = {
   load: [{ name: string }, string | null];
   save: [{ name: string; data: string }, void];
   file_info: [{ paths: string[] }, FileInfo[]];
-  find_apps: [{ query: string }, Found[]];
-  find_files: [{ query: string }, Found[]];
+  find_apps: [{ query: string; limit: number }, SearchHit[]];
+  find_files: [{ query: string; limit: number }, SearchHit[]];
+  find_deep_files: [{ query: string; limit: number }, SearchHit[]];
+  deep_search_status: [undefined, DeepSearchStatus];
+  deep_search_build: [{ roots: string[] }, void];
+  deep_search_clear: [undefined, void];
+  deep_open: [{ target: string; folder: boolean }, void];
   open_target: [{ target: string; admin: boolean }, void];
   reveal: [{ path: string }, void];
   run_console: [{ line: string }, void];
@@ -193,6 +202,10 @@ type Commands = {
   replay_cut: [{ path: string; from: number; to: number; gif: boolean }, string];
   replay_state: [undefined, ReplayState | null];
   replay_control: [{ action: "save" | "mark" | "start" | "stop" }, void];
+  qbit_port: [undefined, number | null];
+  qbit_connect: [{ port: number; key: string }, void];
+  qbit_forget: [undefined, void];
+  qbit_download: [undefined, TorrentDownload | null];
   settings_get: [undefined, Settings];
   settings_save: [{ settings: Settings }, string[]];
   settings_open: [undefined, void];
@@ -272,14 +285,28 @@ if (!inTauri && import.meta.env.DEV) {
   Object.assign(window, { answers, emit: (name: string, detail: unknown) => local.dispatchEvent(new CustomEvent(name, { detail })) });
 }
 
-export function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
+export function subscribe<T>(name: string, handler: (payload: T) => void, ready?: () => void): () => void {
   if (!inTauri) {
     const listener = (e: Event) => handler((e as CustomEvent<T>).detail);
     local.addEventListener(name, listener);
+    ready?.();
     return () => local.removeEventListener(name, listener);
   }
+  let stopped = false;
   const unlisten = listen<T>(name, (event) => handler(event.payload));
-  return () => void unlisten.then((stop) => stop());
+  void unlisten.then(() => {
+    if (!stopped) ready?.();
+  }, (e) => {
+    console.error(name, e);
+    if (!stopped) ready?.();
+  });
+  return () => {
+    if (!stopped) {
+      stopped = true;
+      // После получения unlisten ровно один раз снимаем подписку.
+      void unlisten.then((stop) => stop(), () => {});
+    }
+  };
 }
 
 /** Событие остальным окнам программы. */

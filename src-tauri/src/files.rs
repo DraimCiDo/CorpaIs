@@ -1,13 +1,17 @@
 //! Файлы и программы для полки и командной строки.
 
+#[cfg(any(windows, test))]
+mod epic;
+
 use std::fs;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::process::Command;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+#[path = "search_index.rs"]
+mod search_index;
+use search_index::Cache;
 
 use serde::Serialize;
 use tauri::State;
@@ -70,25 +74,28 @@ pub struct Found {
 
 #[derive(Default)]
 pub struct Index {
-    apps: Mutex<Option<(Instant, Vec<Found>)>>,
-    files: Mutex<Option<(Instant, Vec<Found>)>>,
+    apps: Cache,
+    files: Cache,
 }
 
-fn cached(
-    slot: &Mutex<Option<(Instant, Vec<Found>)>>,
-    build: impl FnOnce() -> Vec<Found>,
-    filter: impl FnOnce(&[Found]) -> Vec<Found>,
-) -> Vec<Found> {
-    let Ok(mut slot) = slot.lock() else {
-        return Vec::new();
-    };
-    let fresh = slot
-        .as_ref()
-        .is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(300));
-    if !fresh {
-        *slot = Some((Instant::now(), build()));
-    }
-    slot.as_ref().map(|(_, items)| filter(items)).unwrap_or_default()
+#[derive(Serialize)]
+pub struct Match {
+    #[serde(flatten)]
+    entry: Found,
+    rank: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    epic_url: Option<String>,
+}
+
+fn matches(rows: &search_index::Catalog, query: &str, limit: Option<usize>) -> Vec<Match> {
+    rows.matching(query, limit.unwrap_or(14).clamp(1, 32))
+        .into_iter()
+        .map(|(rank, row)| Match {
+            rank,
+            entry: row.item.clone(),
+            epic_url: row.epic_url(),
+        })
+        .collect()
 }
 
 #[cfg(windows)]
@@ -129,7 +136,9 @@ fn installed_apps() -> Vec<Found> {
             Ok(found)
         }
     };
-    list().unwrap_or_default()
+    let mut found = list().unwrap_or_default();
+    found.extend(epic::installed());
+    found
 }
 
 fn walk(folder: &Path, depth: u8, found: &mut Vec<Found>) {
@@ -189,43 +198,19 @@ fn default_folders() -> Vec<PathBuf> {
     os::user_folders()
 }
 
-/// Совпадения по всем словам запроса; начинающиеся с запроса идут первыми.
-fn matching(items: &[Found], query: &str, limit: usize) -> Vec<Found> {
-    let query = query.trim().to_lowercase();
-    let words: Vec<&str> = query.split_whitespace().collect();
-    if words.is_empty() {
+#[tauri::command(async)]
+pub fn find_apps(query: String, limit: Option<usize>, index: State<'_, Index>) -> Vec<Match> {
+    if query.trim().is_empty() {
         return Vec::new();
     }
-    let mut ranked: Vec<(u8, usize, &Found)> = items
-        .iter()
-        .filter_map(|item| {
-            let name = item.name.to_lowercase();
-            if !words.iter().all(|w| name.contains(w)) {
-                return None;
-            }
-            let rank = if name.starts_with(&query) {
-                0
-            } else if name.split_whitespace().any(|part| part.starts_with(words[0])) {
-                1
-            } else {
-                2
-            };
-            Some((rank, name.len(), item))
-        })
-        .collect();
-    ranked.sort_by_key(|(rank, length, _)| (*rank, *length));
-    ranked.into_iter().take(limit).map(|(_, _, item)| item.clone()).collect()
-}
-
-#[tauri::command(async)]
-pub fn find_apps(query: String, index: State<'_, Index>) -> Vec<Found> {
-    cached(&index.apps, installed_apps, |items| matching(items, &query, 5))
+    matches(&index.apps.get(&[], true, installed_apps), &query, limit)
 }
 
 /// Все программы для своего Пуска, по алфавиту.
 #[tauri::command(async)]
 pub fn all_apps(index: State<'_, Index>) -> Vec<Found> {
-    let mut apps = cached(&index.apps, installed_apps, <[Found]>::to_vec);
+    let catalog = index.apps.get(&[], true, installed_apps);
+    let mut apps: Vec<_> = catalog.apps().cloned().collect();
     apps.sort_by_key(|a| a.name.to_lowercase());
     apps
 }
@@ -233,9 +218,10 @@ pub fn all_apps(index: State<'_, Index>) -> Vec<Found> {
 #[tauri::command(async)]
 pub fn find_files(
     query: String,
+    limit: Option<usize>,
     index: State<'_, Index>,
     settings: State<'_, Current>,
-) -> Vec<Found> {
+) -> Vec<Match> {
     if query.trim().chars().count() < 2 {
         return Vec::new();
     }
@@ -244,7 +230,7 @@ pub fn find_files(
         .lock()
         .map(|s| s.search_folders.clone())
         .unwrap_or_default();
-    cached(&index.files, || user_files(&folders), |items| matching(items, &query, 5))
+    matches(&index.files.get(&folders, false, || user_files(&folders)), &query, limit)
 }
 
 #[tauri::command(async)]
@@ -349,31 +335,4 @@ pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
 #[tauri::command]
 pub fn beep(sound: String) {
     os::beep(&sound);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn found(names: &[&str]) -> Vec<Found> {
-        names
-            .iter()
-            .map(|n| Found { name: n.to_string(), target: n.to_string() })
-            .collect()
-    }
-
-    fn names(items: Vec<Found>) -> Vec<String> {
-        items.into_iter().map(|f| f.name).collect()
-    }
-
-    #[test]
-    fn prefix_beats_middle_and_all_words_are_required() {
-        let items = found(&["Мой блокнот", "Блокнот", "Заблокировать", "Paint"]);
-        assert_eq!(
-            names(matching(&items, "БЛОК", 5)),
-            ["Блокнот", "Мой блокнот", "Заблокировать"]
-        );
-        assert_eq!(names(matching(&items, "мой блок", 5)), ["Мой блокнот"]);
-        assert!(matching(&items, "  ", 5).is_empty());
-    }
 }
