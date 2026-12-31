@@ -35,29 +35,31 @@ export function scheduleSource<T>(lane: SearchLane, delay: number, signal: Abort
 
 export type Source = "apps" | "files";
 
-type Ranked = { target?: string; title: string; rank?: number; source?: Source; epicUrl?: string };
+type Ranked = { target?: string; title: string; rank?: number; source?: Source; gameUrl?: string };
 
 // Compare real destinations, never just display names. Old Epic shortcuts sometimes
 // use only the artifact name instead of namespace:catalog:artifact.
 function gameId(raw?: string): string[] | null {
+  const steam = raw?.match(/^steam:\/\/(?:rungameid|run)\/([1-9][0-9]{0,9})\/?$/i);
+  if (steam && Number(steam[1]) <= 0xffffffff) return ["steam", steam[1]];
   if (!raw?.startsWith("com.epicgames.launcher://apps/")) return null;
   try {
     const url = new URL(raw);
     if (url.searchParams.get("action") !== "launch") return null;
     const ids = decodeURIComponent(url.pathname.slice(1)).split(":");
-    return (ids.length === 1 || ids.length === 3) && ids.every(Boolean) ? ids : null;
+    return (ids.length === 1 || ids.length === 3) && ids.every(Boolean) ? ["epic", ...ids] : null;
   } catch { return null; }
 }
 
-const sameGame = (a: string[], b: string[]) => a.length === b.length
+const sameGame = (a: string[], b: string[]) => a[0] === b[0] && (a.length === b.length
   ? a.every((part, i) => part === b[i])
-  : a[a.length - 1] === b[b.length - 1];
+  : a[a.length - 1] === b[b.length - 1]);
 
 export function mergeHits<T extends Ranked>(apps: T[], files: T[]): T[] {
-  const games = apps.map((r) => gameId(r.target)).filter((id) => id !== null);
+  const games = apps.map((r) => gameId(r.gameUrl ?? r.target)).filter((id) => id !== null);
   const seen = new Set<string>();
   const entries = [...apps, ...files.filter((f) => {
-    const id = gameId(f.epicUrl);
+    const id = gameId(f.gameUrl);
     return !id || !games.some((app) => sameGame(id, app));
   })].filter((r) => {
     if (!r.target || seen.has(r.target)) return false;

@@ -326,7 +326,7 @@ pub(super) fn installed() -> Vec<super::Found> {
     }
     catalog(roots)
         .into_iter()
-        .map(|(target, name)| super::Found { name, target })
+        .map(|(target, name)| super::Found { name, target, game_url: None })
         .collect()
 }
 

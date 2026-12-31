@@ -1,7 +1,6 @@
 //! In-memory index for scoped search; no drive-wide scan, services or elevation.
 use super::Found;
 use std::collections::{BinaryHeap, HashSet};
-use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -11,82 +10,18 @@ pub(super) struct Row {
     folded: String,
     /// 0: application, 1: launch shortcut, 2: ordinary file/folder.
     source: u8,
-    epic_url: OnceLock<Option<String>>,
+    game_url: OnceLock<Option<String>>,
 }
 
 impl Row {
-    /// Resolve only shortlisted .url files, once per snapshot. Never follow the URL.
-    pub(super) fn epic_url(&self) -> Option<String> {
-        if self.source != 1 || !self.folded.ends_with(".url") {
-            return None;
+    pub(super) fn game_url(&self) -> Option<String> {
+        if self.source == 0 { return self.item.game_url.clone(); }
+        #[cfg(any(windows, test))]
+        if self.source == 1 && (self.folded.ends_with(".url") || self.folded.ends_with(".lnk")) {
+            return self.game_url.get_or_init(|| super::game_links::shortcut(Path::new(&self.item.target))).clone();
         }
-        self.epic_url
-            .get_or_init(|| shortcut_epic_url(Path::new(&self.item.target)))
-            .clone()
+        None
     }
-}
-
-fn shortcut_epic_url(path: &Path) -> Option<String> {
-    let path_text = path.to_str()?;
-    if path_text.starts_with(r"\\") || path_text.starts_with("//") {
-        return None;
-    }
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > 16_384 {
-        return None;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        // Don't hydrate offline files or follow reparse points just for search.
-        if meta.file_attributes() & (0x1000 | 0x400 | 0x40000 | 0x400000) != 0 {
-            return None;
-        }
-    }
-    let mut bytes = vec![];
-    std::fs::File::open(path)
-        .ok()?
-        .take(16_385)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() > 16_384 {
-        return None;
-    }
-    let text = if let Some(utf16) = bytes.strip_prefix(&[0xff, 0xfe]) {
-        if utf16.len() % 2 != 0 {
-            return None;
-        }
-        String::from_utf16(
-            &utf16
-                .chunks_exact(2)
-                .map(|p| u16::from_le_bytes([p[0], p[1]]))
-                .collect::<Vec<_>>(),
-        )
-        .ok()?
-    } else {
-        String::from_utf8_lossy(&bytes).into_owned()
-    };
-    epic_url_from_ini(&text)
-}
-
-fn epic_url_from_ini(text: &str) -> Option<String> {
-    let mut shortcut = false;
-    for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
-        if line.starts_with('[') {
-            shortcut = line.eq_ignore_ascii_case("[InternetShortcut]");
-        }
-        if shortcut {
-            if let Some((key, value)) = line.split_once('=') {
-                let value = value.trim();
-                if key.trim().eq_ignore_ascii_case("URL") {
-                    return value
-                        .starts_with("com.epicgames.launcher://apps/")
-                        .then(|| value.to_owned());
-                }
-            }
-        }
-    }
-    None
 }
 
 fn fold(name: &str) -> String {
@@ -116,7 +51,7 @@ impl Catalog {
                 item,
                 folded,
                 source,
-                epic_url: OnceLock::new(),
+                game_url: OnceLock::new(),
             });
         }
         Self(rows)
@@ -248,6 +183,7 @@ mod tests {
                 .map(|s| Found {
                     name: s.to_string(),
                     target: s.to_string(),
+                    game_url: None,
                 })
                 .collect(),
             apps,
@@ -313,18 +249,6 @@ mod tests {
         assert!(names(&c, "  ", 5).is_empty());
     }
     #[test]
-    fn only_a_real_epic_internet_shortcut_has_an_alias() {
-        let uri = "com.epicgames.launcher://apps/Fortnite?action=launch&silent=true";
-        assert_eq!(
-            epic_url_from_ini(&format!("[InternetShortcut]\nURL={uri}")),
-            Some(uri.into())
-        );
-        assert!(epic_url_from_ini(&format!("[Other]\nURL={uri}")).is_none());
-        assert!(
-            epic_url_from_ini("[InternetShortcut]\nURL=https://example.com/Fortnite").is_none()
-        );
-    }
-    #[test]
     fn bounded_typos() {
         for (a, b) in [
             ("fortnite", "forntite"),
@@ -347,7 +271,8 @@ mod tests {
                 vec![
                     Found {
                         name: "x".into(),
-                        target: folder.into()
+                        target: folder.into(),
+                        game_url: None
                     };
                     2
                 ]

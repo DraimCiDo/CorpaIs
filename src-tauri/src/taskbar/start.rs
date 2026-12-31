@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn only_new_programs_and_the_latest_first() {
         let day = |n: u32| SystemTime::UNIX_EPOCH + n * DAY;
-        let app = |name: &str, n| (Found { name: name.into(), target: name.into() }, day(n));
+        let app = |name: &str, n| (Found { name: name.into(), target: name.into(), game_url: None }, day(n));
         let list = vec![app("Старая", 1), app("Игра", 11), app("Uninstall Игра", 12), app("Редактор", 14), app("Удалить", 14)];
         let names: Vec<_> = newest(list, day(10)).into_iter().map(|f| f.name).collect();
         assert_eq!(names, ["Редактор", "Игра"]);

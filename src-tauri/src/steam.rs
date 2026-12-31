@@ -99,7 +99,7 @@ fn parse(manifest: &str) -> Option<Update> {
 }
 
 #[cfg(windows)]
-fn root() -> Option<PathBuf> {
+pub(crate) fn root() -> Option<PathBuf> {
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Software\Valve\Steam")
         .and_then(|key| key.get_value::<String, _>("SteamPath"))
