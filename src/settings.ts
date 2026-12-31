@@ -192,6 +192,7 @@ export type Settings = {
   evDevices: boolean;
   evNotices: boolean;
   screenTime: boolean;
+  loadHistory: boolean;
   dock: DockSettings;
   hotkeys: Record<string, string>;
 };
@@ -375,6 +376,7 @@ export const DEFAULTS: Settings = {
   evDevices: true,
   evNotices: false,
   screenTime: true,
+  loadHistory: true,
   dock: DOCK,
   hotkeys: {},
 };
@@ -411,11 +413,11 @@ function paint({ theme, accent, islandColor }: Settings, themed: boolean): () =>
 
 /** `themed: false` — окно не перекрашивается в тему острова, берётся только цвет. */
 export function useSettings(themed = true, initial?: Settings) {
-  const [settings, setSettings] = useState<Settings>(() => initial ? remember({ ...DEFAULTS, ...initial }) : DEFAULTS);
+  const [settings, setSettings] = useState<Settings>(() => initial ? remember({ ...DEFAULTS, ...initial, dock: { ...DOCK, ...initial.dock } }) : DEFAULTS);
   const [ready, setReady] = useState(Boolean(initial));
 
   useEffect(() => {
-    const apply = (saved: Settings) => { setSettings(remember({ ...DEFAULTS, ...saved })); setReady(true); };
+    const apply = (saved: Settings) => { setSettings(remember({ ...DEFAULTS, ...saved, dock: { ...DOCK, ...saved.dock } })); setReady(true); };
     void call("system_24h").then(setSystemClock);
     // Командной строке и погоде настройки нужны вне компонентов.
     return observe("settings", () => call("settings_get"), apply);

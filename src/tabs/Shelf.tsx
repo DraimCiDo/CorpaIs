@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { File as FileIcon, GripVertical, Trash2, X } from "lucide-react";
+import { File as FileIcon, GripVertical, Maximize2, Trash2, X } from "lucide-react";
 import { FileInfo, call } from "../bridge";
 import { useDragOut } from "../drag";
 import { useStore } from "../store";
@@ -85,6 +85,13 @@ export function Shelf({ active, settings, save, onError }: Props) {
       {!linux && <PhoneLink active={active} settings={settings} save={save} onError={onError} />}
       <div className="column">
         <PhonePanel onError={onError} />
+        {!linux && (
+          <div className="shelf-bar">
+            <button onClick={() => void call("fx_open", { folder: null }).catch((e) => onError(String(e)))}>
+              <Maximize2 size={16} /> Окно «Файлы»
+            </button>
+          </div>
+        )}
         {list}
       </div>
     </div>

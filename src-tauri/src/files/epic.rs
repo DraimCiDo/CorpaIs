@@ -12,7 +12,8 @@ use serde::Deserialize;
 
 const ITEM_LIMIT: usize = 256 * 1024;
 const JOURNAL_LIMIT: usize = 8 * 1024 * 1024;
-type Games = BTreeMap<String, String>; // canonical launcher URI -> display name
+// Keep the checked executable only as an icon resource, never as the launch target.
+type Games = BTreeMap<String, (String, PathBuf)>;
 
 fn bounded_file(path: &Path, limit: usize) -> Option<Vec<u8>> {
     let meta = fs::symlink_metadata(path).ok()?;
@@ -89,7 +90,7 @@ fn insert(games: &mut Games, name: &str, ids: [&str; 3], dir: &str, executable: 
         path.push(part);
     }
     if path.is_file() {
-        games.entry(uri).or_insert_with(|| name.to_owned());
+        games.entry(uri).or_insert_with(|| (name.to_owned(), path));
     }
 }
 
@@ -262,8 +263,9 @@ fn read_journal(root: &Path, games: &mut Games, claimed: &mut BTreeSet<String>) 
         // The earlier roots (per-user registry first) have priority if another
         // journal contains the same triple. Keep a legacy display name if known.
         if claimed.insert(uri.clone()) {
-            if let Some(name) = current.remove(&uri) {
-                games.entry(uri).or_insert(name);
+            if let Some((name, exe)) = current.remove(&uri) {
+                // Prefer the localized legacy name, but the latest verified installation's EXE.
+                games.entry(uri).or_insert_with(|| (name, PathBuf::new())).1 = exe;
             } else {
                 games.remove(&uri);
             }
@@ -290,7 +292,7 @@ fn catalog(roots: Vec<PathBuf>) -> Games {
 }
 
 #[cfg(windows)]
-pub(super) fn installed() -> Vec<super::Found> {
+pub(super) fn installed() -> Games {
     use winreg::{
         enums::{
             HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY,
@@ -302,7 +304,7 @@ pub(super) fn installed() -> Vec<super::Found> {
         .open_subkey("com.epicgames.launcher")
         .is_err()
     {
-        return Vec::new();
+        return Games::new();
     }
     let mut roots = Vec::new();
     for (hive, view) in [
@@ -325,9 +327,6 @@ pub(super) fn installed() -> Vec<super::Found> {
         }
     }
     catalog(roots)
-        .into_iter()
-        .map(|(target, name)| super::Found { name, target })
-        .collect()
 }
 
 #[cfg(test)]
@@ -394,7 +393,8 @@ mod tests {
         .unwrap();
         let games = lib.results();
         assert_eq!(games.len(), 1);
-        assert_eq!(games.get(TARGET).map(String::as_str), Some("Фортнайт"));
+        assert_eq!(games[TARGET].1, lib.game_dir().join("Binaries/game.exe"));
+        assert_eq!(games.get(TARGET).map(|row| row.0.as_str()), Some("Фортнайт"));
     }
 
     #[test]
@@ -476,7 +476,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            lib.results().get(TARGET).map(String::as_str),
+            lib.results().get(TARGET).map(|row| row.0.as_str()),
             Some("Фортнайт")
         );
 
@@ -511,9 +511,11 @@ mod tests {
         assert_eq!(results.len(), 2);
         let game_uri = TARGET.replace("test%3A", "fn%3A");
         let editor_uri = game_uri.replace("sample-id%3AFortnite?", "editor-id%3AFortnite_Studio?");
-        assert_eq!(results.get(&game_uri).map(String::as_str), Some("Fortnite"));
+        assert_eq!(results[&game_uri].1, lib.game_dir().join("Binaries/game.exe"));
+        assert_eq!(results[&editor_uri].1, lib.game_dir().join("Binaries/editor.exe"));
+        assert_eq!(results.get(&game_uri).map(|row| row.0.as_str()), Some("Fortnite"));
         assert_eq!(
-            results.get(&editor_uri).map(String::as_str),
+            results.get(&editor_uri).map(|row| row.0.as_str()),
             Some("Unreal Editor for Fortnite")
         );
     }
@@ -531,7 +533,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            lib.results().get(TARGET).map(String::as_str),
+            lib.results().get(TARGET).map(|row| row.0.as_str()),
             Some("Fortnite")
         );
         fs::write(&path, format!("{header}\n{done}\n{not_done}")).unwrap();

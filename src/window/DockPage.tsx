@@ -3,7 +3,7 @@ import { ChangeEvent, useEffect, useState } from "react";
 import { Pin as PinIcon, X } from "lucide-react";
 import { Found, TrayView, call, subscribe } from "../bridge";
 import { AppIcon, iconSource } from "../dock/AppIcon";
-import { chooseIcon, isShown, move } from "../dock/groups";
+import { isShown, move } from "../dock/groups";
 import { StartLogo } from "../dock/StartLogo";
 import { linux } from "../platform";
 import Select from "../Select";
@@ -236,11 +236,11 @@ export function DockPage({ settings, save, peek, onError }: Props) {
           <Row key={icon.id} title={icon.tip || icon.key}>
             <span className="links dock-pinned">
               {icon.picture ? <img src={icon.picture} alt="" width={18} height={18} /> : <PinIcon size={16} />}
-              <Toggle label={icon.tip || icon.key} on={isShown(icon, dock.trayShown, dock.trayHidden)} change={(on) => change(chooseIcon(icon, on, dock.trayShown, dock.trayHidden))} />
+              <Toggle label={icon.tip || icon.key} on={isShown(icon, dock.trayShown, dock.trayHidden)} disabled={!icon.movable} change={(shown) => void call("dock_tray_place", { id: icon.id, key: icon.key, shown }).catch((error) => onError(String(error)))} />
             </span>
           </Row>
         ))}
-        {dock.tray !== "off" && <p className="dock-note">{icons.length ? "Включённые стоят рядом с часами, остальные — под стрелкой." : "Список появится, когда панель включена и программы пришлют ей свои значки."}</p>}
+        {dock.tray !== "off" && <p className="dock-note">{icons.length ? "Включённые стоят рядом с часами, остальные — под стрелкой. Значки можно перетаскивать между панелью и списком под стрелкой." : "Список появится, когда панель включена и программы пришлют ей свои значки."}</p>}
       </Card>
       <Card title="Что ещё на панели">
         {flag("Раскладка", "layout", "Щелчок меняет язык")}

@@ -61,3 +61,5 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      # Сведения для диспетчера: части PixelR.
+      - run: cargo test --manifest-path src-tauri/Cargo.toml -p pixelr

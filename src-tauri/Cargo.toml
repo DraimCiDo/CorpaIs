@@ -1,6 +1,6 @@
 [package]
 name = "corpais"
-version = "0.13.3"
+version = "0.14.0"
 edition = "2021"
 
 [build-dependencies]
@@ -45,6 +45,7 @@ x11rb = { version = "0.13", features = ["xkb", "xtest", "xfixes"] }
 zbus = "5"
 
 [target.'cfg(windows)'.dependencies]
+pixelr = { path = "pixelr" }
 tokio = { version = "1", features = ["io-util", "net", "sync"] }
 windows-capture = "2.0.1"
 windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
@@ -98,6 +99,7 @@ windows = { version = "0.62", features = [
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_ProcessStatus",
+  "Win32_System_StationsAndDesktops",
   "Win32_System_Threading",
   "Win32_System_Variant",
   "Win32_UI_Accessibility",
@@ -115,3 +117,6 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Сюда входит и pixelr рядом.
+[workspace]

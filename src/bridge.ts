@@ -10,12 +10,20 @@ import type { Front } from "./behavior";
 import type { Day } from "./screenTime";
 import type { ServiceId } from "./services";
 import type { DockState, TaskTarget, Pin } from "./dock/groups";
+import type * as Manager from "./taskmgr/model";
+import type * as Past from "./taskmgr/history";
+import type * as Explorer from "./files/model";
+import type { Same } from "./files/groups";
+import type * as Pairs from "./files/pairs";
+import type * as Transfers from "./files/transfer";
+import type { SpaceMap } from "./files/treemap";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
 /** Положение курсора в логических пикселях относительно окна. */
 export type Cursor = { x: number; y: number };
 export type Rect = { x: number; y: number; width: number; height: number };
+export type DockViewport = { width: number; height: number; scale: number };
 export type Battery = { percent: number; charging: boolean };
 export type Clip = {
   id: number;
@@ -50,8 +58,8 @@ export type ReplayState = {
   length: number;
   status: string;
 };
-export type Found = { name: string; target: string };
-export type SearchHit = Found & { rank: number; epic_url?: string };
+export type Found = { name: string; target: string; game_url?: string };
+export type SearchHit = Found & { rank: number };
 export type DeepSearchStatus = { supported: boolean; ready: boolean; phase: "off" | "loading" | "building" | "ready" | "error" | "cancelling"; roots: string[]; rows: number; examined: number; skipped: number; partial: boolean; revision: number; error: string | null };
 export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
 export type Device = { name: string; connected: boolean; battery: number | null };
@@ -110,7 +118,7 @@ export type PhoneNotice = { id: number; title: string; text: string; time: numbe
 export type PhoneLink = { installed: boolean; allowed: boolean; notices: PhoneNotice[] };
 
 /** Значок программы рядом с часами. */
-export type TrayView = { key: string; id: string; tip: string; picture: string | null; promoted: boolean };
+export type TrayView = { key: string; legacyKey?: string | null; aliasKey?: string | null; movable: boolean; id: string; tip: string; picture: string | null; promoted: boolean };
 /** Ряд своего Alt+Tab. `ratio` 0 — окно свёрнуто. */
 export type SwitcherView = { open: boolean; windows: { id: number; title: string; app: string; exe: string; ratio: number }[]; step: number };
 export type Recent = { name: string; path: string; time: number };
@@ -128,21 +136,78 @@ type Commands = {
   screen_time_clear: [undefined, void];
   task_list: [undefined, Task[]];
   task_end: [{ members: Member[] }, void];
+  tm_open: [undefined, void];
+  tm_read: [undefined, Manager.View | null];
+  tm_about: [undefined, Manager.About];
+  tm_details: [{ id: string }, Manager.Details];
+  tm_threads: [{ id: string }, Manager.Threads];
+  tm_files: [{ id: string }, string[] | null];
+  tm_signed: [{ path: string }, string];
+  tm_startup: [undefined, Manager.StartupEntry[]];
+  tm_services: [undefined, Manager.Service[]];
+  tm_tasks: [undefined, Manager.Scheduled[]];
+  tm_sockets: [undefined, Manager.Socket[]];
+  tm_disks: [undefined, Manager.DiskInfo[]];
+  tm_holders: [{ query: string }, { rows: Manager.Holder[]; cut: boolean }];
+  tm_pick: [{ folder: boolean }, string | null];
+  tm_act: [{ act: Manager.Act }, void];
+  tm_windows: [undefined, void];
+  instead_now: [undefined, { folders: boolean; tasks: boolean }];
+  instead_set: [{ what: "folders" | "tasks"; on: boolean }, void];
+  tm_history: [undefined, Past.History];
+  tm_history_net: [{ day: number | null }, void];
+  tm_history_clear: [undefined, void];
+  fx_open: [{ folder: string | null }, void];
+  fx_places: [undefined, Explorer.Places];
+  fx_list: [{ folder: string }, Explorer.Row[]];
+  fx_watch: [{ pane: number; folder: string | null }, void];
+  fx_pictures: [{ paths: string[]; size: number }, (string | null)[]];
+  fx_peek: [{ path: string }, Explorer.Peek];
+  fx_size: [{ paths: string[] }, [bytes: number, files: number]];
+  fx_find: [{ typed: string }, void];
+  fx_copy: [{ paths: string[]; cut: boolean }, void];
+  fx_held: [undefined, { paths: string[]; cut: boolean; number: number }];
+  fx_forget: [undefined, void];
+  fx_act: [{ id: number; act: Explorer.Act; sure: boolean }, Explorer.Outcome];
+  fx_stop: [{ id: number }, void];
+  fx_names: [{ names: string[]; pattern: string; taken: string[] }, string[]];
+  fx_far_list: [{ folder: string }, Explorer.Answer];
+  fx_far: [{ id: number; far: Explorer.Far; sure: boolean }, Explorer.Answer];
+  fx_servers: [undefined, Explorer.Server[]];
+  fx_server_enter: [{ address: string; user: string | null; password: string | null; keep: boolean }, string];
+  fx_server_trust: [{ address: string; print: string }, void];
+  fx_server_forget: [{ address: string }, void];
+  fx_away: [undefined, Transfers.Table];
+  fx_away_send: [{ files: string[] }, void];
+  fx_away_get: [{ code: string; into: string }, void];
+  fx_away_again: [{ id: string }, void];
+  fx_away_forget: [{ id: string }, void];
+  fx_away_end: [{ id: number }, void];
+  fx_map: [{ id: number; folder: string }, SpaceMap];
+  fx_same: [{ id: number; folder: string }, Same];
+  fx_tags: [undefined, string[]];
+  fx_tag: [{ paths: string[]; tag: string | null }, void];
+  fx_pairs: [undefined, Pairs.Couple[]];
+  fx_pair_forget: [{ id: string }, void];
+  fx_compare: [{ id: number; a: string; b: string }, Pairs.Compared];
+  fx_sync: [{ id: number; a: string; b: string; much: "ask" | "go" | "back" }, Pairs.Synced];
+  fx_shell: [{ path: string; verb: "properties" | "openas" }, void];
   convert: [{ path: string; to: string }, string];
   convert_pick: [undefined, string[]];
   convert_stop: [undefined, void];
   dock_status: [undefined, { rival: string }];
   dock_state: [undefined, DockState | null];
-  dock_region: [{ rects: Rect[] }, void];
+  dock_region: [{ rects: Rect[]; viewport: DockViewport }, void];
   dock_icon: [{ app: string; exe: string; window: number }, string | null];
   dock_window: [{ id: number; action: "activate" | "minimize" | "close" }, void];
   dock_end_task: [{ targets: TaskTarget[] }, void];
   dock_tray: [undefined, TrayView[]];
   dock_tray_click: [{ id: string; kind: "left" | "right" | "double" }, void];
+  dock_tray_place: [{ id: string; key: string; shown: boolean }, void];
   dock_pin: [{ name: string; target: string }, Pin];
   dock_windows_pins: [undefined, Pin[]];
   dock_system: [{ what: "start" | "search" | "desktop" | "network" | "sound" | "clock" | "taskmgr" }, void];
-  dock_watch_outside: [{ on: boolean }, void];
+  dock_watch_outside: [{ on: boolean; dragging?: boolean; revision?: number }, void];
   start_toggle: [{ view: "start" | "search"; x: number; inset: number }, void];
   start_view: [undefined, "start" | "search"];
   start_hidden: [undefined, void];
@@ -269,7 +334,10 @@ export function call<K extends keyof Commands>(
   ...args: Commands[K][0] extends undefined ? [] : [Commands[K][0]]
 ): Promise<Commands[K][1]> {
   const payload = args[0] as Record<string, unknown> | undefined;
-  return (inTauri ? invoke(command, payload) : mock(command, payload)) as Promise<Commands[K][1]>;
+  return (inTauri ? invoke(command, payload) : mock(command, payload).then((value) => {
+    if (command === "dock_tray_place") announce("settings", answers.settings_get);
+    return value;
+  })) as Promise<Commands[K][1]>;
 }
 
 /** Снимок уходит телом запроса, без превращения в JSON. */

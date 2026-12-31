@@ -1,0 +1,837 @@
+/* Окно «Диспетчер». Цвета — из темы острова: своих здесь только предупреждения. */
+.tm {
+  --warning: #ff9f43;
+  --danger: #e5484d;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: color-mix(in srgb, var(--bg), var(--text) 5%);
+  font-size: 13px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+[data-theme="light"] .tm {
+  --warning: #b45309;
+}
+.tm small {
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 400;
+}
+.tm .is-warning {
+  color: var(--warning);
+}
+.tm > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 10px 10px;
+  overflow-y: auto;
+  border-right: 1px solid var(--panel);
+}
+.tm > nav .spacer {
+  flex: 1;
+}
+.tm > nav button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  text-align: left;
+}
+.tm > nav button:hover {
+  background: var(--panel);
+}
+.tm > nav button[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--card);
+}
+.tm > nav button[aria-current] svg {
+  color: var(--accent);
+}
+.tm main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.tm-error {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  left: 50%;
+  max-width: 80%;
+  translate: -50%;
+  padding: 9px 16px;
+  border-radius: 12px;
+  color: #fff;
+  background: var(--danger);
+}
+.tm-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 12px 18px;
+}
+.tm-head h1 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 19px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-head h1 small {
+  margin-left: 10px;
+  font-size: 12px;
+}
+.tm .switch button {
+  padding: 5px 11px;
+  white-space: nowrap;
+}
+.tm-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 230px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+  color: var(--dim);
+  background: var(--card);
+}
+.tm-find:focus-within {
+  outline: 2px solid var(--accent);
+}
+.tm-find input {
+  flex: 1;
+}
+.tm-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--card);
+  white-space: nowrap;
+}
+.tm-button:hover:not(:disabled) {
+  background: var(--line);
+}
+.tm-button.is-main {
+  color: #000;
+  background: var(--accent);
+}
+.tm-button.is-armed,
+.tm-button.is-armed:hover:not(:disabled) {
+  color: #fff;
+  background: var(--danger);
+}
+.tm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tm-empty {
+  padding: 32px 18px;
+  color: var(--dim);
+  text-align: center;
+}
+
+/* Таблицы */
+.tm-split {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.tm-table,
+.tm-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 12px 14px;
+  overflow-y: auto;
+}
+.tm-table h2 {
+  padding: 14px 10px 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.tm-row {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 3px 10px;
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.tm-row:not(.is-head):hover {
+  background: var(--panel);
+}
+.tm-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-row.is-head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  min-height: 34px;
+  border-radius: 0;
+  color: var(--dim);
+  background: color-mix(in srgb, var(--bg), var(--text) 5%);
+  box-shadow: 0 1px var(--card);
+}
+.tm-row.is-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  font-size: 12px;
+}
+.tm-row.is-head [aria-sort] button {
+  color: var(--text);
+}
+.tm-two {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tm-two > svg,
+.tm-two > img {
+  flex: none;
+}
+.tm-two > span,
+.tm-card header > div {
+  display: grid;
+  min-width: 0;
+}
+.tm-two b,
+.tm-two small,
+.tm-card header b,
+.tm-card header small {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--dim);
+}
+.tm-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.tm-state.is-on {
+  color: var(--text);
+}
+.tm-state.is-on::before {
+  background: var(--accent);
+}
+.tm-state.is-bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+.tm-state.is-bad::before {
+  display: none;
+}
+.tm-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--card);
+}
+
+/* Процессы */
+.tm-process {
+  grid-template-columns: minmax(0, 3.4fr) repeat(var(--columns), minmax(90px, 1fr));
+  gap: 3px;
+  min-height: 30px;
+  padding: 0 0 0 8px;
+  cursor: default;
+}
+.tm-process.is-head {
+  min-height: 48px;
+}
+.tm-process.is-head button {
+  display: grid;
+  justify-items: end;
+  width: 100%;
+  padding-right: 10px;
+}
+.tm-process.is-head > :first-child button {
+  justify-items: start;
+}
+.tm-process.is-head strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tm-process.is-head button span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+.tm-process[aria-selected="true"],
+.tm-process[aria-selected="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.tm-process:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tm-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tm-name > * {
+  flex: none;
+}
+.tm-name b {
+  flex: 0 1 auto;
+  min-width: 40px;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.tm-expand {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+}
+.tm-expand[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+.tm-heat {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 1px 0;
+  padding: 0 10px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) calc(var(--heat) * 62%), transparent);
+}
+
+/* Сведения о выбранном */
+.tm-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 320px;
+  padding: 4px 16px 16px;
+  overflow-y: auto;
+  border-left: 1px solid var(--panel);
+}
+.tm-side > * {
+  flex: none;
+}
+.tm-side header,
+.tm-card header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tm-side header > div,
+.tm-card header > div {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+}
+.tm-side header b {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.tm-side h3 {
+  font-size: 12px;
+  font-weight: 600;
+}
+.tm-side dl {
+  display: grid;
+  gap: 8px;
+}
+.tm-side dt,
+.tm-facts dt {
+  color: var(--dim);
+  font-size: 11px;
+}
+.tm-side dd {
+  margin: 0 0 2px;
+  max-height: 96px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.tm-side ul,
+.tm-card ul {
+  max-height: 220px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border-radius: 9px;
+  background: var(--panel);
+  font-size: 11px;
+  line-height: 1.6;
+  list-style: none;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.tm-note {
+  display: flex;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--panel);
+  line-height: 1.4;
+}
+.tm-note svg {
+  flex: none;
+}
+.tm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tm-chips button {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+}
+.tm-chips button[aria-pressed="true"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.tm-chips.is-cores button {
+  min-width: 32px;
+  padding: 5px 0;
+}
+.tm-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tm-switch small {
+  display: block;
+}
+
+/* Производительность */
+.tm-perf {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  min-height: 0;
+}
+.tm-perf nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 4px 14px 12px;
+  overflow-y: auto;
+}
+.tm-perf nav button {
+  flex: none;
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: center;
+  gap: 11px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  color: var(--text);
+  text-align: left;
+}
+.tm-perf nav button:hover {
+  background: var(--panel);
+}
+.tm-perf nav button[aria-current] {
+  background: var(--card);
+}
+.tm-perf nav span {
+  display: grid;
+}
+.tm-perf nav strong {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.tm-perf nav small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-perf section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0 18px 20px 12px;
+  overflow-y: auto;
+}
+.tm-perf section > * {
+  flex: none;
+}
+.tm-perf .switch {
+  align-self: flex-start;
+}
+.tm-spark {
+  width: 62px;
+  height: 40px;
+  border-radius: 7px;
+  background: var(--panel);
+}
+.tm-line,
+.tm-grid {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.tm-spark .tm-line {
+  stroke-width: 1.5;
+}
+.tm-line.is-dashed {
+  stroke: var(--text);
+  stroke-dasharray: 5 5;
+}
+.tm-grid {
+  stroke: var(--panel);
+  stroke-width: 1;
+}
+.tm-area {
+  fill: var(--accent);
+  opacity: 0.12;
+}
+.tm-graph {
+  margin: 0;
+}
+.tm-graph figcaption {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-bottom: 7px;
+}
+.tm-graph figcaption b {
+  font-weight: 600;
+}
+.tm-graph figcaption span {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.tm-graph figcaption strong,
+.tm-tip strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.tm-graph figcaption small {
+  margin-left: auto;
+}
+.tm-graph figcaption i {
+  display: inline-block;
+  width: 16px;
+  margin-right: 6px;
+  border-top: 2px solid var(--accent);
+  vertical-align: middle;
+}
+.tm-graph figcaption i.is-dashed {
+  border-top: 2px dashed var(--text);
+}
+.tm-plot {
+  position: relative;
+  height: 190px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+.tm-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.tm-graph footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.tm-many {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 10px;
+}
+.tm-graph.is-small figcaption {
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+.tm-graph.is-small figcaption b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-graph.is-small figcaption span {
+  flex: none;
+}
+.tm-graph.is-small .tm-plot {
+  height: 58px;
+  border-radius: 8px;
+}
+.tm-tip {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--dim);
+  pointer-events: none;
+}
+.tm-tip > span {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  display: grid;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--solid);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tm-tip.is-left > span {
+  right: 8px;
+  left: auto;
+}
+.tm-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+}
+.tm-facts:empty {
+  display: none;
+}
+.tm-facts .is-wide {
+  grid-column: 1 / -1;
+}
+.tm-facts dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+/* Один цвет от густого к бледному: чем правее, тем свободнее память. */
+.tm-pieces > div {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+}
+.tm-pieces i {
+  display: block;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.tm-pieces li:nth-child(2) > i,
+.tm-pieces div > :nth-child(2) {
+  opacity: 0.65;
+}
+.tm-pieces li:nth-child(3) > i,
+.tm-pieces div > :nth-child(3) {
+  opacity: 0.38;
+}
+.tm-pieces li:nth-child(4) > i,
+.tm-pieces div > :nth-child(4) {
+  opacity: 0.16;
+}
+.tm-pieces ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 9px 0 0;
+  padding: 0;
+  color: var(--dim);
+  list-style: none;
+}
+.tm-pieces li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tm-pieces li i {
+  width: 10px;
+  height: 10px;
+}
+.tm-pieces strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Кто держит и диски */
+.tm-ask {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 0 18px 14px;
+}
+.tm-ask .tm-find {
+  flex: 1;
+}
+.tm-ask .tm-button {
+  height: 34px;
+}
+.tm-scroll {
+  padding: 0 18px 18px;
+}
+.tm-card {
+  display: grid;
+  gap: 11px;
+  margin-bottom: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+.tm-card header b {
+  font-size: 14px;
+}
+.tm-card p {
+  color: var(--dim);
+  font-size: 12px;
+}
+.tm-room {
+  display: grid;
+  grid-template-columns: 26px 1fr 200px;
+  align-items: center;
+  gap: 10px;
+}
+.tm-room i {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent) var(--full), var(--card) 0);
+}
+.tm-room small {
+  text-align: right;
+}
+
+@media (max-width: 960px) {
+  .tm {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .tm > nav button {
+    justify-content: center;
+    padding: 9px 0;
+    font-size: 0;
+  }
+  .tm-side {
+    width: 270px;
+  }
+}
+.tm input[role="switch"]:not(:checked) {
+  background: var(--line);
+}
+
+/* История */
+.tm-past {
+  margin-bottom: 14px;
+}
+.tm-past figcaption {
+  align-items: center;
+  min-height: 30px;
+}
+.tm-past figcaption .tm-button {
+  height: 26px;
+}
+.tm-bars {
+  display: flex;
+  gap: 2px;
+  height: 150px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: linear-gradient(var(--card), var(--card)) 0 50% / 100% 1px no-repeat var(--panel);
+}
+.tm-bars button {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+}
+.tm-bars button:hover {
+  background: var(--card);
+}
+.tm-bars i {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.tm-bars:has([aria-pressed="true"]) button:not([aria-pressed="true"]) i {
+  opacity: 0.4;
+}
+.tm-used {
+  grid-template-columns: 22px minmax(0, 1fr) 130px;
+  width: 100%;
+  color: var(--text);
+  text-align: left;
+}
+.tm-used[aria-pressed="true"],
+.tm-used[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.tm-used b {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.tm-used span i {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.tm-used > :last-child {
+  text-align: right;
+}
+.tm-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+}
+.tm-foot small {
+  flex: 1;
+}

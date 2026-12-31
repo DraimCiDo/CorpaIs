@@ -3,7 +3,7 @@ import { selectedIndex } from "./useResultSelection";
 import { latestLane, mergeHits, scheduleSource } from "./searchFlow";
 
 const game = "com.epicgames.launcher://apps/ns%3Aitem%3AFortnite?action=launch&silent=true";
-type Hit = { title: string; target: string; rank: number; epicUrl?: string };
+type Hit = { title: string; target: string; rank: number; gameUrl?: string };
 const app: Hit = { title: "Fortnite", target: game, rank: 4 };
 const tools = { title: "Tools for UWP Apps", target: "shell:AppsFolder\\tools", rank: 8 };
 const folder = { title: "Forest", target: "C:\\work\\Forest", rank: 6 };
@@ -12,13 +12,17 @@ const legacy = "com.epicgames.launcher://apps/Fortnite?action=launch";
 afterEach(() => vi.useRealTimers());
 
 it("orders by title relevance across sources; removes only a matching Epic shortcut", () => {
-  for (const epicUrl of [game, legacy]) {
-    expect(mergeHits([app, tools], [folder, { ...link, epicUrl }])).toEqual([app, folder, tools]);
+  for (const gameUrl of [game, legacy]) {
+    expect(mergeHits([app, tools], [folder, { ...link, gameUrl }])).toEqual([app, folder, tools]);
   }
   expect(mergeHits([tools], [folder, link])).toEqual([link, folder, tools]);
   expect(mergeHits([app], [link])).toEqual([app, link]); // unrelated .url with same title stays
-  expect(mergeHits([app], [{ ...link, epicUrl: game.replace("item", "other") }])).toHaveLength(2);
-  expect(mergeHits([app], [{ ...link, epicUrl: game.replace("action=launch", "action=other") }])).toHaveLength(2);
+  expect(mergeHits([app], [{ ...link, gameUrl: game.replace("item", "other") }])).toHaveLength(2);
+  expect(mergeHits([app], [{ ...link, gameUrl: game.replace("action=launch", "action=other") }])).toHaveLength(2);
+  for (const suffix of ["&args=-safe", "&silent=false", "#custom", "&action=other"]) {
+    expect(mergeHits([app], [{ ...link, gameUrl: game + suffix }])).toHaveLength(2);
+  }
+  expect(mergeHits([app, { ...app, target: game.replace("ns", "another") }], [{ ...link, gameUrl: legacy }])).toHaveLength(3);
   expect(mergeHits([app], [link, { ...folder, target: "C:\\other\\Forest" }, folder])).toHaveLength(4);
 });
 
@@ -67,4 +71,21 @@ it("keeps a manually selected app when files arrive ahead; a removed hit cannot 
   expect(selectedIndex([app], "For", { key: "For", id: link.id })).toBe(-1);
   expect(selectedIndex([exactFile, app], "Fort", pick)).toBe(0);
   expect(selectedIndex([], "Fort", null)).toBe(-1);
+});
+
+it("collapses confirmed Steam app and shortcut only in mixed results", () => {
+  const uri = "steam://rungameid/1422450";
+  const game: Hit = { title: "Deadlock", target: uri, rank: 4 };
+  const file = { title: "Deadlock.url", target: "C:\\Desktop\\Deadlock.url", rank: 5 };
+  const shell = { ...game, target: "shell:AppsFolder\\opaque", gameUrl: uri };
+  for (const app of [game, shell]) {
+    for (const alias of [uri, "steam://run/1422450/"]) {
+      expect(mergeHits([app], [{ ...file, gameUrl: alias }])).toEqual([app]);
+    }
+    for (const other of [undefined, "steam://run/1422451", "steam://run/1422450/-safe", uri + "?x=y", "steam://store/1422450", "com.epicgames.launcher://apps/1422450?action=launch"]) {
+      expect(mergeHits([app], [{ ...file, gameUrl: other }])).toHaveLength(2);
+    }
+  }
+  expect(mergeHits([], [{ ...file, gameUrl: uri }])).toHaveLength(1);
+  expect(mergeHits([{ ...game, target: "shell:AppsFolder\\unverified" }], [{ ...file, gameUrl: uri }])).toHaveLength(2);
 });

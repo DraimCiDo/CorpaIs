@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 /// Что делал процесс к моменту снимка.
-struct Process {
+pub(crate) struct Process {
     pid: u32,
     /// Имя файла или команды.
     name: String,
@@ -141,7 +141,7 @@ pub fn running(names: &[&str]) -> Option<String> {
 }
 
 #[cfg(windows)]
-mod system {
+pub(crate) mod system {
     use std::collections::HashSet;
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
@@ -215,13 +215,19 @@ mod system {
 
     /// Открытые программы: те, у кого есть окно, и те, кто живёт значком у часов.
     pub fn sort_out(tasks: &mut [Task]) {
+        let found = kinds(tasks.iter().map(|t| (t.path.as_str(), t.vital)));
+        for (task, kind) in tasks.iter_mut().zip(found) {
+            task.kind = kind;
+        }
+    }
+
+    /// То же для любого списка: путь программы и нужна ли она системе.
+    pub fn kinds<'a>(programs: impl Iterator<Item = (&'a str, bool)>) -> Vec<&'static str> {
         let open: HashSet<String> =
             list::tasks().into_iter().map(|w| list::owner(w).1.to_lowercase()).filter(|p| !p.is_empty()).collect();
         let tray = in_tray();
         let own = std::env::var("WINDIR").unwrap_or_default().to_lowercase() + "\\";
-        for task in tasks {
-            task.kind = kind_of(&task.path.to_lowercase(), task.vital, &open, &tray, &own);
-        }
+        programs.map(|(path, vital)| kind_of(&path.to_lowercase(), vital, &open, &tray, &own)).collect()
     }
 
     fn kind_of(path: &str, vital: bool, open: &HashSet<String>, tray: &HashSet<String>, own: &str) -> &'static str {

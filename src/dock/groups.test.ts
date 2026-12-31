@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DockWindow, Pin, chooseIcon, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram, taskTargets, trayClickKind } from "./groups";
+import { DockWindow, Pin, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram, taskTargets, trayClickKind } from "./groups";
 
 const pin = (name: string, app = "", exe = ""): Pin => ({ name, target: name, app, exe });
 const win = (id: number, change: Partial<DockWindow> = {}): DockWindow => ({ id, title: `Окно ${id}`, app: "", exe: "", name: "", screen: 0, active: false, flashing: false, minimized: false, ...change });
@@ -71,14 +71,18 @@ describe("значки у часов", () => {
   it("отправляет одну последовательность нативных событий на двойной щелчок", () => {
     expect([0, 1, 2, 3].map(trayClickKind)).toEqual(["left", "left", "double", "left"]);
   });
-  it("выбор человека важнее выбора Windows, а совпавший не хранится", () => {
-    const icon = { key: "a", promoted: false };
+  it("явный выбор переживает изменение Windows и старого ключа", () => {
+    const icon = { key: "path", legacyKey: "a", promoted: false };
     expect(isShown(icon, [], [])).toBe(false);
-    const on = chooseIcon(icon, true, [], []);
-    expect(on).toEqual({ trayShown: ["a"], trayHidden: [] });
-    expect(isShown(icon, on.trayShown, on.trayHidden)).toBe(true);
-    expect(chooseIcon(icon, false, ["a"], [])).toEqual({ trayShown: [], trayHidden: [] });
-    expect(chooseIcon({ key: "b", promoted: true }, false, [], [])).toEqual({ trayShown: [], trayHidden: ["b"] });
+    expect(isShown(icon, ["a"], [])).toBe(true);
+    expect(isShown(icon, ["path"], ["a"])).toBe(true);
+    expect(isShown({ ...icon, promoted: true }, ["a"], ["path"])).toBe(false);
+    expect(isShown({ ...icon, key: "", legacyKey: null }, [""], [])).toBe(false);
+    // A was shown with path alias, B made the path ambiguous, A was
+    // hidden by GUID alone; B quits and the old alias must NOT show A again.
+    expect(isShown({ key: "guid", aliasKey: "path", promoted: false }, ["path"], ["guid"])).toBe(false);
+    expect(isShown({ key: "guid", aliasKey: "path", promoted: false }, ["path"], [])).toBe(true);
+    expect(isShown({ key: "guid", aliasKey: null, promoted: true }, ["path"], ["guid"])).toBe(false);
   });
 });
 

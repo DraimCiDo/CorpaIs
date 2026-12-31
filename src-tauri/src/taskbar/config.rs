@@ -216,6 +216,17 @@ impl Dock {
         }
     }
 
+    /// An explicit placement survives a change in the Windows promotion hint.
+    pub fn place_tray(&mut self, key: String, shown: bool) {
+        self.tray_shown.retain(|k| k != &key);
+        self.tray_hidden.retain(|k| k != &key);
+        if shown {
+            self.tray_shown.push(key);
+        } else {
+            self.tray_hidden.push(key);
+        }
+    }
+
     /// Сколько места держит у края: столько же не займут развёрнутые окна.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn reserve(&self) -> u32 {
@@ -239,6 +250,19 @@ mod tests {
         assert_eq!((dock.size, dock.gap, dock.offset), (72, 40, -50.0));
         assert!(dock.start_image.is_empty() && dock.start_tint.is_empty());
         assert_eq!((dock.search_tint.as_str(), dock.alt_size), ("#12abEF", 60));
+    }
+
+    #[test]
+    fn tray_placement_is_explicit_and_survives_reload() {
+        let mut dock = Dock::default();
+        let key = r"exe:c:\apps\steam.exe|5".to_string();
+        dock.place_tray(key.clone(), true);
+        dock.place_tray(key.clone(), true);
+        assert_eq!(dock.tray_shown, vec![key.clone()]);
+        dock.place_tray(key.clone(), false);
+        assert!(dock.tray_shown.is_empty());
+        let reload: Dock = serde_json::from_str(&serde_json::to_string(&dock).unwrap()).unwrap();
+        assert_eq!(reload.tray_hidden, vec![key]);
     }
 
     #[test]

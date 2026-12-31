@@ -12,6 +12,8 @@ mod deep_search;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
 mod events;
+#[cfg(windows)]
+mod explorer;
 mod files;
 mod history;
 mod image;
@@ -45,6 +47,7 @@ mod steam;
 mod system;
 #[cfg_attr(target_os = "linux", path = "linux/taskbar.rs")]
 mod taskbar;
+mod taskmgr;
 mod update;
 mod voice;
 mod volkeys;
@@ -66,6 +69,7 @@ pub(crate) fn run_hotkey(app: &tauri::AppHandle, action: String) {
             "mic" => audio::toggle_microphones(&app).and_then(|muted| {
                 app.emit("mic-toggled", muted).map_err(|e| e.to_string())
             }),
+            "taskmgr" => taskmgr::open_window(&app),
             _ => app.emit(&action, ()).map_err(|e| e.to_string()),
         };
         if let Err(error) = result {
@@ -90,6 +94,16 @@ fn main() {
     if taskbar::shell::handle_watchdog_call() {
         return;
     }
+    // Одно действие диспетчера с правами администратора.
+    #[cfg(windows)]
+    if taskmgr::act::handle_call() {
+        return;
+    }
+    // Вместо диспетчера Windows — и обратно перед удалением программы.
+    #[cfg(windows)]
+    if explorer::instead::handle_call() {
+        return;
+    }
     #[cfg(windows)]
     if !settings::gpu_wanted() {
         std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
@@ -102,6 +116,10 @@ fn main() {
         .device_event_filter(tauri::DeviceEventFilter::Always)
         // Второй запуск не создаёт второй остров.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            #[cfg(windows)]
+            if explorer::instead::open(app, &args) {
+                return;
+            }
             run_hotkey(app, action_of(&args).unwrap_or("toggle").to_string());
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -248,6 +266,8 @@ fn main() {
             #[cfg(windows)]
             taskbar::dock_tray_click,
             #[cfg(windows)]
+            taskbar::dock_tray_place,
+            #[cfg(windows)]
             taskbar::dock_pin,
             #[cfg(windows)]
             taskbar::dock_windows_pins,
@@ -282,6 +302,117 @@ fn main() {
             phonelink::notices_remove,
             programs::task_list,
             programs::task_end,
+            taskmgr::tm_open,
+            #[cfg(windows)]
+            explorer::instead::instead_now,
+            #[cfg(windows)]
+            explorer::instead::instead_set,
+            #[cfg(windows)]
+            explorer::instead::tm_windows,
+            #[cfg(windows)]
+            taskmgr::past::tm_history,
+            #[cfg(windows)]
+            taskmgr::past::tm_history_net,
+            #[cfg(windows)]
+            taskmgr::past::tm_history_clear,
+            #[cfg(windows)]
+            taskmgr::look::tm_read,
+            #[cfg(windows)]
+            taskmgr::look::tm_about,
+            #[cfg(windows)]
+            taskmgr::look::tm_details,
+            #[cfg(windows)]
+            taskmgr::look::tm_threads,
+            #[cfg(windows)]
+            taskmgr::look::tm_files,
+            #[cfg(windows)]
+            taskmgr::look::tm_signed,
+            #[cfg(windows)]
+            taskmgr::look::tm_startup,
+            #[cfg(windows)]
+            taskmgr::look::tm_services,
+            #[cfg(windows)]
+            taskmgr::look::tm_tasks,
+            #[cfg(windows)]
+            taskmgr::look::tm_sockets,
+            #[cfg(windows)]
+            taskmgr::look::tm_disks,
+            #[cfg(windows)]
+            taskmgr::look::tm_holders,
+            #[cfg(windows)]
+            taskmgr::look::tm_pick,
+            #[cfg(windows)]
+            taskmgr::act::tm_act,
+            #[cfg(windows)]
+            explorer::fx_open,
+            #[cfg(windows)]
+            explorer::look::fx_list,
+            #[cfg(windows)]
+            explorer::look::fx_watch,
+            #[cfg(windows)]
+            explorer::look::fx_places,
+            #[cfg(windows)]
+            explorer::look::fx_pictures,
+            #[cfg(windows)]
+            explorer::look::fx_peek,
+            #[cfg(windows)]
+            explorer::look::fx_size,
+            #[cfg(windows)]
+            explorer::look::fx_find,
+            #[cfg(windows)]
+            explorer::clip::fx_copy,
+            #[cfg(windows)]
+            explorer::clip::fx_held,
+            #[cfg(windows)]
+            explorer::clip::fx_forget,
+            #[cfg(windows)]
+            explorer::act::fx_act,
+            #[cfg(windows)]
+            explorer::act::fx_stop,
+            #[cfg(windows)]
+            explorer::act::fx_names,
+            #[cfg(windows)]
+            explorer::act::fx_shell,
+            #[cfg(windows)]
+            explorer::far::fx_far_list,
+            #[cfg(windows)]
+            explorer::far::fx_far,
+            #[cfg(windows)]
+            explorer::far::fx_servers,
+            #[cfg(windows)]
+            explorer::far::fx_server_enter,
+            #[cfg(windows)]
+            explorer::far::fx_server_trust,
+            #[cfg(windows)]
+            explorer::far::fx_server_forget,
+            #[cfg(windows)]
+            explorer::away::fx_away,
+            #[cfg(windows)]
+            explorer::away::fx_away_send,
+            #[cfg(windows)]
+            explorer::away::fx_away_get,
+            #[cfg(windows)]
+            explorer::away::fx_away_again,
+            #[cfg(windows)]
+            explorer::away::fx_away_forget,
+            #[cfg(windows)]
+            explorer::away::fx_away_end,
+            #[cfg(windows)]
+            explorer::tools::fx_map,
+            #[cfg(windows)]
+            explorer::tools::fx_same,
+            #[cfg(windows)]
+            explorer::tools::fx_tags,
+            #[cfg(windows)]
+            explorer::tools::fx_tag,
+            #[cfg(windows)]
+            explorer::tools::fx_pairs,
+            #[cfg(windows)]
+            explorer::tools::fx_pair_forget,
+            #[cfg(windows)]
+            explorer::tools::fx_compare,
+            #[cfg(windows)]
+            explorer::tools::fx_sync,
             screentime::screen_time,
             screentime::screen_time_clear,
             convert::convert,
@@ -317,6 +448,28 @@ fn main() {
             screentime::watch(app.handle().clone());
             app.manage(programs::Tasks::default());
             #[cfg(windows)]
+            app.manage(taskmgr::look::Watch::default());
+            #[cfg(windows)]
+            app.manage(explorer::look::Eye::default());
+            #[cfg(windows)]
+            {
+                app.manage(explorer::act::Desk::default());
+                app.manage(explorer::away::Ways::default());
+                app.manage(explorer::tools::Colours::default());
+                pixelr::kept::keep_in(data.clone());
+                app.manage(taskmgr::past::Past::default());
+                taskmgr::past::watch(app.handle().clone());
+            }
+            #[cfg(windows)]
+            {
+                explorer::instead::start();
+                // Первый запуск — уже с папкой или вместо диспетчера Windows.
+                let args: Vec<String> = std::env::args().collect();
+                if !explorer::instead::open(app.handle(), &args) && action_of(&args) == Some("taskmgr") {
+                    run_hotkey(app.handle(), "taskmgr".into());
+                }
+            }
+            #[cfg(windows)]
             window.set_ignore_cursor_events(true)?;
             #[cfg(target_os = "linux")]
             {
@@ -344,9 +497,12 @@ fn main() {
             island::watch_front(window.clone());
             island::watch_cursor(window);
             let toggle = MenuItem::with_id(app, "toggle", "Открыть или закрыть", true, None::<&str>)?;
+            let manager = MenuItem::with_id(app, "taskmgr", "Диспетчер", true, None::<&str>)?;
             let preferences = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&toggle, &preferences, &quit])?;
+            #[cfg(windows)]
+            let files = MenuItem::with_id(app, "files", "Файлы", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&toggle, #[cfg(windows)] &files, &manager, &preferences, &quit])?;
             let mut tray = TrayIconBuilder::new()
                 .tooltip("CorpaIs")
                 .menu(&menu)
@@ -358,6 +514,15 @@ fn main() {
                         let app = app.clone();
                         // Не из обработчика меню: создание окна ждёт поток событий.
                         std::thread::spawn(move || settings::open_window(&app));
+                    }
+                    "taskmgr" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || taskmgr::open_window(&app));
+                    }
+                    #[cfg(windows)]
+                    "files" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || explorer::open_window(&app, None));
                     }
                     "quit" => app.exit(0),
                     _ => {}
@@ -382,6 +547,8 @@ fn main() {
             }
             #[cfg(windows)]
             if let tauri::RunEvent::Exit = event {
+                taskmgr::past::save(app);
+                explorer::away::leave(app);
                 taskbar::stop(app);
             }
         });

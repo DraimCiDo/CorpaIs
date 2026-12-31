@@ -2592,6 +2592,90 @@ kbd {
   font-size: 13px;
 }
 
+
+/* В Windows заголовок занимает свою строку той же поверхности, без
+   отдельной рамки над настройками. Linux сохраняет системный заголовок. */
+.settings.is-custom-frame {
+  grid-template-rows: 48px minmax(0, 1fr);
+}
+
+.settings-titlebar {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(180px, 340px) minmax(146px, 1fr);
+  align-items: stretch;
+  min-width: 0;
+  background: inherit;
+}
+
+.settings-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 0 14px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.settings-title > * {
+  pointer-events: none;
+}
+
+.settings-title img {
+  flex: none;
+}
+
+.settings-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-titlebar .find {
+  align-self: center;
+  min-width: 0;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.settings-heading-right {
+  display: flex;
+  min-width: 0;
+}
+
+.settings-drag-space {
+  flex: 1;
+  min-width: 8px;
+}
+
+.settings-caption-buttons {
+  flex: none;
+  display: flex;
+}
+
+.settings-caption-buttons button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  padding: 0;
+  color: var(--text);
+  border-radius: 0;
+}
+
+.settings-caption-buttons button:hover:not(:disabled) {
+  background: #ffffff16;
+}
+
+.settings-caption-buttons .settings-close:hover:not(:disabled) {
+  color: white;
+  background: #c42b1c;
+}
+
+.settings-caption-buttons button:focus-visible {
+  outline-offset: -3px;
+}
+
 .settings nav {
   display: flex;
   flex-direction: column;
@@ -3088,7 +3172,7 @@ kbd {
   }
 }
 
-.settings input[role="switch"] {
+:is(.settings, .tm) input[role="switch"] {
   appearance: none;
   position: relative;
   width: 38px;
@@ -3099,7 +3183,7 @@ kbd {
   transition: background 0.15s;
 }
 
-.settings input[role="switch"]::after {
+:is(.settings, .tm) input[role="switch"]::after {
   content: "";
   position: absolute;
   top: 3px;
@@ -3111,11 +3195,11 @@ kbd {
   transition: translate 0.15s;
 }
 
-.settings input[role="switch"]:checked {
+:is(.settings, .tm) input[role="switch"]:checked {
   background: var(--accent);
 }
 
-.settings input[role="switch"]:checked::after {
+:is(.settings, .tm) input[role="switch"]:checked::after {
   translate: 16px 0;
 }
 
