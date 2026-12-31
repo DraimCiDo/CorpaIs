@@ -48,7 +48,9 @@ mod kept {
             let dir = std::env::temp_dir().join(format!("corpais-test-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            TestDir(dir)
+            // TEMP may have a short name in it (RUNNER~1); Windows answers with long ones.
+            let whole = dir.canonicalize().unwrap().display().to_string();
+            TestDir(whole.trim_start_matches(r"\\?\").into())
         }
     }
 
