@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import { send } from "./ai";
 import { setService } from "./services";
-import { Found, call } from "./bridge";
+import { SearchHit, call } from "./bridge";
+import type { Source } from "./searchFlow";
 import { calculate, convertUnits, currencyRequest, exchange, formatNumber } from "./calc";
 import { parseDuration, parseReminder, parseTimer } from "./phrase";
 import { addReminder, countdown, startTimer } from "./schedule";
@@ -37,6 +38,9 @@ export type Result = {
   confirm?: boolean;
   /** Программа или файл: по нему берётся значок. */
   target?: string;
+  source?: Source;
+  rank?: number;
+  epicUrl?: string;
   /** Показывает QR-код вместо закрытия. */
   qr?: string;
 };
@@ -200,42 +204,40 @@ function currencyRates(): Promise<Record<string, number>> {
   return rates.values;
 }
 
-const found = (kind: "app" | "file") => (item: Found): Result => ({
+const found = (source: Source) => (item: SearchHit): Result => ({
   id: item.target,
   target: item.target,
-  icon: kind === "app" ? AppWindow : File,
+  source,
+  rank: item.rank,
+  epicUrl: item.epic_url,
+  icon: source === "apps" ? AppWindow : File,
   title: item.name,
-  hint: kind === "app" ? "Программа" : item.target,
+  hint: source === "files" ? item.target : item.target.startsWith("com.epicgames.launcher://apps/") ? "Игра · Epic Games" : "Программа",
   launches: true,
   run: ({ admin, folder }) =>
-    folder && kind === "file"
+    folder && source === "files"
       ? call("reveal", { path: item.target })
       : call("open_target", { target: item.target, admin }),
 });
 
-/** Программы, файлы и курсы валют: приходят чуть позже. */
-export async function searchResults(query: string): Promise<{ first: Result[]; rest: Result[] }> {
-  const text = query.trim();
-  if (!text || text.startsWith(">") || /^qr\s/i.test(text)) return { first: [], rest: [] };
+export async function searchSource(source: Source, query: string, limit: number): Promise<Result[]> {
+  const cmd = source === "apps" ? "find_apps" : "find_files";
+  return (await call(cmd, { query, limit })).map(found(source));
+}
 
-  const first: Result[] = [];
+export const fileSearchConfig = () => {
+  const settings = current();
+  return { enabled: !settings.hiddenBlocks.includes("files"), folders: settings.searchFolders };
+};
+
+export async function currencyResult(text: string): Promise<Result[]> {
   const request = currencyRequest(text);
-  if (request) {
-    try {
-      const value = exchange(request, await currencyRates());
-      if (value !== null) {
-        first.push({ id: "money", icon: Ruler, title: `= ${formatNumber(value)} ${request.to}`, hint: "Курс ЦБ РФ · копировать", run: copy(value) });
-      }
-    } catch (error) {
-      console.error(error);
-    }
-  }
-  const search = !current().hiddenBlocks.includes("files");
-  const [apps, files] = await Promise.all([
-    call("find_apps", { query: text }),
-    search ? call("find_files", { query: text }) : Promise.resolve([]),
-  ]);
-  return { first, rest: [...apps.map(found("app")), ...files.map(found("file"))] };
+  if (!request) return [];
+  try {
+    const value = exchange(request, await currencyRates());
+    if (value !== null) return [{ id: "money", icon: Ruler, title: `= ${formatNumber(value)} ${request.to}`, hint: "Курс ЦБ РФ · копировать", run: copy(value) }];
+  } catch (error) { console.error(error); }
+  return [];
 }
 
 export const askResult = (query: string, { openTab }: Actions): Result => ({

@@ -50,6 +50,7 @@ export type ReplayState = {
   status: string;
 };
 export type Found = { name: string; target: string };
+export type SearchHit = Found & { rank: number; epic_url?: string };
 export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
 export type Device = { name: string; connected: boolean; battery: number | null };
 export type Screen = { name: string; level: number };
@@ -156,8 +157,8 @@ type Commands = {
   load: [{ name: string }, string | null];
   save: [{ name: string; data: string }, void];
   file_info: [{ paths: string[] }, FileInfo[]];
-  find_apps: [{ query: string }, Found[]];
-  find_files: [{ query: string }, Found[]];
+  find_apps: [{ query: string; limit: number }, SearchHit[]];
+  find_files: [{ query: string; limit: number }, SearchHit[]];
   open_target: [{ target: string; admin: boolean }, void];
   reveal: [{ path: string }, void];
   run_console: [{ line: string }, void];
