@@ -58,7 +58,7 @@ export type ReplayState = {
   status: string;
 };
 export type Found = { name: string; target: string };
-export type SearchHit = Found & { rank: number; epic_url?: string };
+export type SearchHit = Found & { rank: number; game_url?: string };
 export type DeepSearchStatus = { supported: boolean; ready: boolean; phase: "off" | "loading" | "building" | "ready" | "error" | "cancelling"; roots: string[]; rows: number; examined: number; skipped: number; partial: boolean; revision: number; error: string | null };
 export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
 export type Device = { name: string; connected: boolean; battery: number | null };
