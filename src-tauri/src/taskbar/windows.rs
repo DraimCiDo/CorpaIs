@@ -41,6 +41,8 @@ const SETTLE: u32 = 90;
 const TIMER_LIST: usize = 1;
 const TIMER_SCREENS: usize = 2;
 const TIMER_RIVAL: usize = 3;
+const TIMER_KEEPER: usize = 4;
+const KEEPER_INTERVAL_MS: u32 = 2_000;
 const MSG_NUDGE: u32 = WM_APP + 1;
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -411,6 +413,12 @@ impl Context {
         State { windows, covered, fullscreen }
     }
 
+    fn reconcile_trays(&mut self) {
+        if let Some(keeper) = &mut self.keeper {
+            keeper.reconcile();
+        }
+    }
+
     fn update(&mut self) {
         let next = self.read();
         if self.last.as_ref() != Some(&next) {
@@ -471,6 +479,12 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, _: u32, window: HWND, objec
 unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_TIMER => {
+            // У Keeper свой редкий периодический таймер. Не перечисляет приложения
+            // и не проверяет курсор: только две известные категории окон панели.
+            if wparam.0 == TIMER_KEEPER {
+                with(Context::reconcile_trays);
+                return LRESULT(0);
+            }
             let _ = KillTimer(Some(window), wparam.0);
             match wparam.0 {
                 TIMER_LIST => with(Context::update),
@@ -518,12 +532,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
     }
     // Проводник перезапустился: его новая панель прячется заново.
     if message >= 0xC000 && message == CREATED.load(Ordering::Relaxed) {
-        with(|c| {
-            if c.keeper.is_some() {
-                shell::hide_again();
-                c.keeper = Keeper::start();
-            }
-        });
+        with(Context::reconcile_trays);
         return LRESULT(0);
     }
     DefWindowProcW(window, message, wparam, lparam)
@@ -580,10 +589,13 @@ impl Watch {
                 flashing: HashSet::new(),
                 active: 0,
                 last: None,
-                keeper: hiding.then(Keeper::start).flatten(),
+                keeper: hiding.then(Keeper::start),
                 screens: screens(),
             }));
             with(Context::update);
+            if hiding {
+                SetTimer(Some(window), TIMER_KEEPER, KEEPER_INTERVAL_MS, None);
+            }
             if retry {
                 SetTimer(Some(window), TIMER_RIVAL, 10_000, None);
             }
