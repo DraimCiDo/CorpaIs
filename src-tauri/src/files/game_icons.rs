@@ -135,10 +135,15 @@ fn registered_ico(root: &Path, value: &str) -> Option<PathBuf> {
         .unwrap_or(raw);
     let path = PathBuf::from(raw);
     let folder = root.join("steam").join("games");
+    // SteamPath commonly uses forward slashes; DisplayIcon commonly uses
+    // backslashes. Compare native components, not raw string spelling.
     if !path
         .parent()?
-        .to_str()?
-        .eq_ignore_ascii_case(folder.to_str()?)
+        .components()
+        .map(|c| c.as_os_str().to_ascii_lowercase())
+        .eq(folder
+            .components()
+            .map(|c| c.as_os_str().to_ascii_lowercase()))
         || !path.extension()?.eq_ignore_ascii_case("ico")
     {
         return None;
@@ -228,6 +233,14 @@ mod tests {
             registered_ico(&root, &format!("\"{}\",0", ico.display())),
             Some(ico.clone())
         );
+        #[cfg(windows)]
+        {
+            let slashed = root.to_str().unwrap().replace('\\', "/");
+            assert_eq!(
+                registered_ico(Path::new(&slashed), ico.to_str().unwrap()),
+                Some(ico.clone())
+            );
+        }
         assert!(registered_ico(&root, named.to_str().unwrap()).is_none());
         assert!(registered_ico(&root, &format!("{},-5", ico.display())).is_none());
         assert!(registered_ico(&root, r"\\server\share\icon.ico").is_none());
