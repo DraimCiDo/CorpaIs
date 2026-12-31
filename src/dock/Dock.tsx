@@ -7,11 +7,12 @@ import { Battery, Indicators, Rect, Switches, TrayView, Volume, call, inTauri, s
 import { DockSettings, Settings, holidayNow, useSettings } from "../settings";
 import { openSettings } from "../settingsPage";
 import { usePoll } from "../usePoll";
+import { observe } from "../startup";
 import { AppIcon } from "./AppIcon";
 import { ClockPanel } from "./ClockPanel";
 import { DockHoliday } from "./DockHoliday";
 import { WindowCards } from "./WindowCards";
-import { Action, DockState, Group, TaskTarget, taskTargets, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
+import { Action, DockState, Group, TaskTarget, taskTargets, trayClickKind, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
 import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
 import "./dock.css";
@@ -48,11 +49,10 @@ export function Dock() {
 
   useEffect(() => {
     void call("dock_state").then((s) => s && setState(s));
-    void call("dock_tray").then(setTray);
     void call("all_apps").then((apps) => setNames(new Map(apps.map((a) => [a.target.replace(/^shell:AppsFolder\\/, "").toLowerCase(), a.name]))));
     const stops = [
       subscribe<DockState>("dock-state", setState),
-      subscribe<TrayView[]>("dock-tray", setTray),
+      observe<TrayView[]>("dock-tray", () => call("dock_tray"), setTray),
       subscribe<boolean>("dock-start", setStarted),
       subscribe("dock-close", () => setPopup(null)),
     ];
@@ -260,11 +260,17 @@ export function Dock() {
       className="dock-tray"
       aria-label={icon.tip}
       {...hint(icon.tip)}
-      onClick={() => void call("dock_tray_click", { id: icon.id, kind: "left" }).catch(fail)}
-      onDoubleClick={() => void call("dock_tray_click", { id: icon.id, kind: "double" }).catch(fail)}
+      // Chromium emits two click events and then dblclick. The second click
+      // is the native double-click part, not an additional complete left click.
+      onClick={(e) => {
+        setTip(null);
+        void call("dock_tray_click", { id: icon.id, kind: trayClickKind(e.detail) }).catch(fail);
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        setTip(null);
+        setPopup((p) => p?.kind === "tray" ? null : p);
         void call("dock_tray_click", { id: icon.id, kind: "right" }).catch(fail);
       }}
     >

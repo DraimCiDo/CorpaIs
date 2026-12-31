@@ -136,3 +136,8 @@ export function monthDays(year: number, month: number): (number | null)[] {
   while (cells.length % 7) cells.push(null);
   return cells;
 }
+
+
+/** The second native click is DBLCLK + UP, not a second click plus DBLCLK. */
+export const trayClickKind = (detail: number): "left" | "double" =>
+  detail > 0 && detail % 2 === 0 ? "double" : "left";

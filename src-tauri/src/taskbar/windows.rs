@@ -244,6 +244,12 @@ fn started(handle: HANDLE) -> Result<String, String> {
     Ok(((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)).to_string())
 }
 
+/// A live process identity, independent of HWND reuse and path spelling.
+pub(super) fn birth_stamp(pid: u32) -> Option<u64> {
+    let process = ProcessHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    started(process.0).ok()?.parse().ok()
+}
+
 fn can_end(pid: u32, path: &str) -> bool {
     let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
     pid != 0 && pid != std::process::id() && !name.is_empty()
@@ -681,8 +687,8 @@ fn only_window(mut windows: impl Iterator<Item = HWND>) -> Option<HWND> {
 
 /// Осторожный запасной путь: открыть уже существующее пользовательское окно,
 /// не запускать EXE заново и не выбирать произвольно из нескольких окон.
-pub fn restore_tray_window(pid: u32, exe: &str) -> bool {
-    let same_process = || pid != 0 && !exe.is_empty()
+pub fn restore_tray_window(pid: u32, birth: u64, exe: &str) -> bool {
+    let same_process = || pid != 0 && birth != 0 && birth_stamp(pid) == Some(birth) && !exe.is_empty()
         && exe_path(pid).is_some_and(|path| path.eq_ignore_ascii_case(exe));
     if !same_process() {
         return false;

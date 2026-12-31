@@ -3,9 +3,10 @@
 //! сообщение уходит дальше, панели Windows, — у неё всё остаётся как было.
 //!
 //! Разбор сообщений и правила — из PixelPerch (MIT), см. THIRD_PARTY.md.
+//! Настоящие NIM-запросы идут Explorer; результат оболочки не подменяем.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,14 +14,15 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use windows::core::w;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
-use super::{icons, shell, windows::{claim_foreground, exe_path, restore_tray_window}};
+use super::{icons, shell, windows::{birth_stamp, claim_foreground, exe_path, restore_tray_window}};
 use crate::image;
 
 const SIGNATURE: u32 = 0x3475_3423;
@@ -112,6 +114,9 @@ impl Message {
 #[derive(Clone, Debug, PartialEq)]
 struct Icon {
     id: Id,
+    token: u64,
+    birth: u64,
+    registered_at: Instant,
     window: u32,
     pid: u32,
     uid: u32,
@@ -130,13 +135,21 @@ struct Icon {
     refreshed_at: Option<Instant>,
 }
 
+static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+fn next_token() -> u64 { NEXT_TOKEN.fetch_add(1, Ordering::Relaxed) }
+
 impl Icon {
+    fn same_process(&self, other: &Self) -> bool {
+        self.pid == other.pid && self.birth == other.birth && self.birth != 0
+    }
+
     fn click_version_at(&self, now: Instant) -> Option<u32> {
         self.version.or_else(|| self.legacy_ready_at.filter(|at| now >= *at).map(|_| 0))
     }
 
     fn ready(&self) -> bool {
-        self.callback != 0 && self.click_version_at(Instant::now()).is_some()
+        (0x400..=0xffff).contains(&self.callback) && self.click_version_at(Instant::now()).is_some()
     }
 
     /// По чему значок узнаётся в настройках: окно у программы каждый раз новое.
@@ -154,47 +167,90 @@ impl Icon {
 struct Icons(Vec<Icon>);
 
 impl Icons {
-    /// Возвращает, приняла бы Windows такое обращение и изменилось ли видимое.
-    fn apply(&mut self, m: &Message, picture: Option<String>, pid: u32, exe: impl FnOnce() -> String) -> (bool, bool) {
-        let id = m.id();
-        // Смена владельца дескриптора обнуляет прежнюю регистрацию, даже
-        // если новый процесс запустил тот же EXE и получил тот же HWND/UID.
-        if m.window != 0 && pid == 0 {
-            return (false, false);
-        }
-        let mut owner_changed = false;
-        let registering = matches!(m.op, ADD | MODIFY) && m.window != 0;
-        if registering {
-            let before = self.0.len();
-            self.0.retain(|i| i.window != m.window || i.pid == pid);
-            owner_changed = self.0.len() != before;
-        }
-        let mut at = self.0.iter().position(|i| i.id == id);
-        if let Some(i) = at {
-            if m.window != 0 && (self.0[i].window != m.window || self.0[i].pid != pid) {
-                if !registering {
-                    return (false, owner_changed);
+    fn learn(&mut self, explorer_accepted: bool, m: &Message, picture: Option<String>,
+        pid: u32, birth: u64, exe: impl FnOnce() -> String) -> bool {
+        if !explorer_accepted {
+            // Failure is not a registration. If a previously tracked icon is
+            // now rejected by Explorer, stop trusting its old callback. A
+            // DELETE for an already absent native icon also cleans our view.
+            let matches = |i: &Icon| i.pid == pid && i.birth == birth && birth != 0
+                && (i.id == m.id() || (m.guid.is_none() && i.window == m.window && i.uid == m.uid));
+            if m.op == DELETE {
+                let before = self.0.len();
+                self.0.retain(|i| !matches(i));
+                return before != self.0.len();
+            }
+            if m.op == MODIFY {
+                let mut candidates = self.0.iter_mut().filter(|i| matches(i));
+                if let Some(icon) = candidates.next() {
+                    if candidates.next().is_none() {
+                        icon.adopted = true;
+                        icon.callback = 0;
+                        icon.version = None;
+                        icon.legacy_ready_at = None;
+                        icon.refreshed_at = None;
+                    }
                 }
+            }
+            return false;
+        }
+        let (accepted, changed) = self.apply(m, picture, pid, birth, exe);
+        if accepted && m.op == ADD {
+            self.finish_add(m, pid, birth, Instant::now());
+        }
+        changed
+    }
+
+    /// Updates are learned only when Explorer accepted the original request.
+    /// A rejected unknown MODIFY must remain false so the client tries NIM_ADD.
+    fn apply(&mut self, m: &Message, picture: Option<String>, pid: u32, birth: u64, exe: impl FnOnce() -> String) -> (bool, bool) {
+        if pid == 0 || birth == 0 { return (false, false); }
+        let now = Instant::now();
+        let id = m.id();
+        let owns = |i: &Icon| i.pid == pid && i.birth == birth;
+        let registering = matches!(m.op, ADD | MODIFY) && m.window != 0;
+        let before = self.0.len();
+        if registering {
+            self.0.retain(|i| i.window != m.window || owns(i));
+        }
+        let mut owner_changed = before != self.0.len();
+        let mut at = self.0.iter().position(|i| i.id == id);
+        // GUID is Windows' identity; don't require HWND/UID to stay unchanged.
+        // The same process can legitimately re-create its callback window.
+        if let Some(i) = at {
+            if !owns(&self.0[i]) {
+                // A stale local entry of a GUID may survive until notification
+                // cleanup. Explorer's accepted ADD establishes its new owner.
+                if m.op != ADD { return (false, owner_changed); }
                 self.0.remove(i);
-                at = None;
                 owner_changed = true;
+                at = None;
+            } else if m.op != ADD && m.window != 0 && self.0[i].window != m.window {
+                return (false, owner_changed);
             }
         }
-        // В реестре имя окна и UID известны, а GUID может быть старым.
-        // Поздняя настоящая регистрация с GUID заменяет такой снимок, не
-        // создавая второй, по-прежнему неработающий значок.
-        let mut identified = false;
-        if at.is_none() && matches!(m.op, ADD | MODIFY) && m.flags & HAS_MESSAGE != 0 {
-            at = self.0.iter().position(|i| i.adopted && i.window == m.window && i.pid == pid && i.uid == m.uid);
-            if let Some(i) = at {
-                self.0[i].id = id;
-                identified = true;
+        // Some apps omit NIF_GUID in later requests. A GUID migration or a
+        // GUID-less update is allowed only for a unique exact owner/HWND/UID.
+        if at.is_none() && m.window != 0 {
+            let mut candidates = self.0.iter().enumerate().filter(|(_, i)| {
+                owns(i) && i.window == m.window && i.uid == m.uid
+                    && (i.adopted || m.guid.is_none())
+            });
+            if let Some((i, _)) = candidates.next() {
+                if candidates.next().is_none() {
+                    at = Some(i);
+                    if let Some(guid) = m.guid {
+                        self.0[i].id = Id::Guid(guid);
+                        owner_changed = true;
+                    }
+                }
             }
         }
         let (accepted, changed) = match (m.op, at) {
             (ADD, None) | (MODIFY, None) if registering && (m.op == ADD || m.flags & HAS_MESSAGE != 0) => {
                 self.0.push(Icon {
-                    id, window: m.window, pid, uid: m.uid, callback: 0, picture: None, tip: String::new(),
+                    id, token: next_token(), birth, registered_at: now,
+                    window: m.window, pid, uid: m.uid, callback: 0, picture: None, tip: String::new(),
                     hidden: false, version: None, legacy_ready_at: None, exe: exe(),
                     adopted: m.op != ADD, refreshed_at: None,
                 });
@@ -202,24 +258,31 @@ impl Icons {
                 self.change(last, m, picture);
                 (true, true)
             }
-            // Взятый из реестра значок программа наконец прислала сама.
-            (ADD, Some(i)) if self.0[i].callback == 0 || self.0[i].adopted => {
-                // Каждое NIM_ADD начинает с прежней схемы уведомлений, пока
-                // программа не пришлёт NIM_SETVERSION.
-                self.0[i].version = None;
-                self.0[i].legacy_ready_at = None;
-                self.0[i].adopted = false;
-                self.0[i].refreshed_at = None;
+            // Accepted re-ADD replaces the previous registration, including
+            // callback window and version. Keep our view token for this lineage.
+            (ADD, Some(i)) => {
+                let entry = &mut self.0[i];
+                entry.window = m.window;
+                entry.uid = m.uid;
+                entry.callback = 0;
+                entry.version = None;
+                entry.legacy_ready_at = None;
+                entry.hidden = false;
+                entry.adopted = false;
+                entry.registered_at = now;
                 self.change(i, m, picture);
                 (true, true)
             }
-            (MODIFY, Some(i)) => (true, self.change(i, m, picture) || identified),
+            (MODIFY, Some(i)) => {
+                self.0[i].registered_at = now;
+                (true, self.change(i, m, picture))
+            }
             (DELETE, Some(i)) => {
                 self.0.remove(i);
                 (true, true)
             }
             (SET_FOCUS, _) => (true, false),
-            (SET_VERSION, Some(i)) => {
+            (SET_VERSION, Some(i)) if m.version <= 4 => {
                 self.0[i].version = Some(m.version);
                 self.0[i].legacy_ready_at = None;
                 (true, false)
@@ -229,8 +292,9 @@ impl Icons {
         (accepted, changed || owner_changed)
     }
 
-    fn finish_add(&mut self, m: &Message, pid: u32, at: Instant) {
-        if let Some(icon) = self.0.iter_mut().find(|i| i.id == m.id() && i.pid == pid && i.window == m.window) {
+    fn finish_add(&mut self, m: &Message, pid: u32, birth: u64, at: Instant) {
+        if let Some(icon) = self.0.iter_mut().find(|i| i.pid == pid && i.birth == birth &&
+            i.window == m.window && i.uid == m.uid && (m.guid.is_none() || i.id == m.id())) {
             if icon.version.is_none() {
                 icon.legacy_ready_at = Some(at + Duration::from_millis(100));
             }
@@ -367,6 +431,9 @@ pub struct View {
 
 struct Shared {
     app: AppHandle,
+    capture: AtomicIsize,
+    routing: Mutex<()>,
+    gestures: Mutex<()>,
     icons: Mutex<Icons>,
     stopping: AtomicBool,
     dirty: AtomicBool,
@@ -383,13 +450,6 @@ fn wide(handle: u32) -> HWND {
     HWND(handle as i32 as isize as *mut _)
 }
 
-fn id_text(id: Id) -> String {
-    match id {
-        Id::Guid(g) => format!("{g:032x}"),
-        Id::Window(w, u) => format!("{w}:{u}"),
-    }
-}
-
 pub fn views() -> Vec<View> {
     let Some(shared) = shared() else { return Vec::new() };
     let icons = shared.icons.lock().map(|i| i.0.clone()).unwrap_or_default();
@@ -400,7 +460,7 @@ pub fn views() -> Vec<View> {
         .map(|i| View {
             promoted: privacy(i.id).is_some() || promoted(saved.as_deref(), &i),
             key: i.key(),
-            id: id_text(i.id),
+            id: i.token.to_string(),
             tip: if i.tip.is_empty() {
                 i.exe.rsplit('\\').next().unwrap_or_default().trim_end_matches(".exe").to_string()
             } else {
@@ -429,37 +489,26 @@ fn announce(shared: &Arc<Shared>) {
 fn forward(message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let Some(tray) = shell::main_tray() else { return LRESULT(0) };
     let mut answer = 0;
-    let sent = unsafe { SendMessageTimeoutW(tray, message, wparam, lparam, SMTO_ABORTIFHUNG, 2000, Some(&mut answer)) };
+    let sent = unsafe { SendMessageTimeoutW(tray, message, wparam, lparam, SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, Some(&mut answer)) };
     LRESULT(if sent.0 == 0 { 0 } else { answer as isize })
 }
 
 fn on_icon(m: &Message, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let answer = |accepted: bool| {
-        let theirs = forward(WM_COPYDATA, wparam, lparam);
-        LRESULT(isize::from(accepted || theirs.0 != 0))
-    };
-    let Some(shared) = shared() else { return answer(false) };
-    // Картинка снимается до ответа: после него программа вправе её уничтожить.
+    let Some(shared) = shared() else { return forward(WM_COPYDATA, wparam, lparam) };
+    // Capture HICON before the sending app can destroy it.
     let picture = (m.flags & HAS_ICON != 0 && m.icon != 0)
-        .then(|| icons::icon_url(HICON(wide(m.icon).0)))
-        .flatten();
-    // MODIFY сам по себе ещё не сообщает версию; Icons::apply сохраняет это
-    // отличие, пока программа не прислала настоящий NIM_ADD или SET_VERSION.
-    let pid = shell::pid_of(wide(m.window));
-    let (accepted, changed) = shared
-        .icons
-        .lock()
-        .map(|mut icons| icons.apply(m, picture, pid, || exe_path(pid).unwrap_or_default()))
-        .unwrap_or_default();
-    let answer = answer(accepted);
-    if m.op == ADD && accepted {
-        if let Ok(mut icons) = shared.icons.lock() {
-            icons.finish_add(m, pid, Instant::now());
-        }
-    }
-    if changed {
-        announce(&shared);
-    }
+        .then(|| icons::icon_url(HICON(wide(m.icon).0))).flatten();
+    let owner = if m.window != 0 { wide(m.window) } else { HWND(wparam.0 as *mut _) };
+    let pid = shell::pid_of(owner);
+    let birth = birth_stamp(pid);
+    let answer = forward(WM_COPYDATA, wparam, lparam);
+    // Especially for unknown NIM_MODIFY, do not claim success merely
+    // because we saw a tray request: SDKs use false to retry with ADD.
+    let Some(birth) = birth else { return answer };
+    if shell::pid_of(owner) != pid || birth_stamp(pid) != Some(birth) { return answer; }
+    let changed = shared.icons.lock().is_ok_and(|mut icons|
+        icons.learn(answer.0 != 0, m, picture, pid, birth, || exe_path(pid).unwrap_or_default()));
+    if changed { announce(&shared); }
     answer
 }
 
@@ -526,88 +575,100 @@ fn is_first(window: HWND) -> bool {
     unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.is_ok_and(|first| first == window)
 }
 
-/// Значки, которые программы не прислали заново: берутся из памяти Windows, если
-/// программа запущена. Работают они со следующего обращения самой программы.
-fn adopt(shared: &Arc<Shared>) {
+/// Message-only owner windows are not returned by EnumWindows. Bound the
+/// enumeration; don't read Explorer memory or guess private window messages.
+fn owner_windows() -> Vec<HWND> {
     unsafe extern "system" fn add(window: HWND, list: LPARAM) -> windows::core::BOOL {
-        (*(list.0 as *mut Vec<HWND>)).push(window);
+        let windows = &mut *(list.0 as *mut Vec<HWND>);
+        if windows.len() >= 8192 { return false.into(); }
+        windows.push(window);
         true.into()
     }
-    let mut windows: Vec<HWND> = Vec::new();
+    let mut windows = Vec::new();
     unsafe {
         let _ = EnumWindows(Some(add), LPARAM(&mut windows as *mut _ as isize));
+        let mut after = None;
+        for _ in 0..8192 {
+            let Ok(window) = FindWindowExW(Some(HWND_MESSAGE), after, None, None) else { break };
+            if window.is_invalid() || after == Some(window) { break; }
+            windows.push(window);
+            after = Some(window);
+        }
     }
+    windows
+}
+
+/// The public Shell API proves the current native icon identity and rectangle;
+/// it does not expose a callback message or notification version.
+fn holds(window: HWND, uid: u32) -> bool {
+    let identity = NOTIFYICONIDENTIFIER {
+        cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: window, uID: uid,
+        ..Default::default()
+    };
+    unsafe { Shell_NotifyIconGetRect(&identity) }.is_ok()
+}
+
+/// Recover only uniquely confirmed native HWND+UID icons from the registry.
+fn adopt(shared: &Arc<Shared>) {
     let Some(saved) = saved(true) else { return };
-    let mut paths: HashMap<u32, String> = HashMap::new();
-    let owners: Vec<(HWND, u32, String)> = windows
-        .into_iter()
-        .map(|w| {
-            let pid = shell::pid_of(w);
-            (w, pid, paths.entry(pid).or_insert_with(|| exe_path(pid).unwrap_or_default().to_lowercase()).clone())
-        })
-        .collect();
+    let mut paths: HashMap<u32, (String, Option<u64>)> = HashMap::new();
+    let owners: Vec<(HWND, u32, String, u64)> = owner_windows().into_iter()
+        .filter_map(|window| {
+            let pid = shell::pid_of(window);
+            let (path, birth) = paths.entry(pid).or_insert_with(|| (
+                exe_path(pid).unwrap_or_default().to_lowercase(), birth_stamp(pid),
+            ));
+            Some((window, pid, path.clone(), (*birth)?))
+        }).collect();
+    let known = shared.icons.lock().map(|icons| icons.0.clone()).unwrap_or_default();
     let mut found = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut probes = 0;
     for item in saved {
+        if shared.stopping.load(Ordering::Relaxed) { return; }
+        if Instant::now() >= deadline || probes >= 256 { break; }
         let Some(uid) = item.uid else { continue };
         let exe = item.exe.to_lowercase();
-        let known = shared.icons.lock().is_ok_and(|i| {
-            i.0.iter().any(|i| i.uid == uid && i.exe.eq_ignore_ascii_case(&item.exe))
+        if exe.is_empty() { continue; }
+        let mut candidates = owners.iter().filter(|(w, pid, path, birth)| {
+            *pid != 0 && *path == exe && shell::pid_of(*w) == *pid &&
+            // Known entries do not need a potentially expensive native query.
+            (known.iter().any(|i| i.window == w.0 as isize as u32 && i.uid == uid
+                && i.pid == *pid && i.birth == *birth && !i.adopted) ||
+                (probes < 256 && Instant::now() < deadline && {
+                    probes += 1;
+                    holds(*w, uid)
+                }))
         });
-        if known || exe.is_empty() {
+        let first = candidates.next();
+        let ambiguous = candidates.next().is_some();
+        drop(candidates);
+        if Instant::now() >= deadline || probes >= 256 { break; }
+        let Some((window, pid, _, birth)) = first else { continue };
+        if ambiguous || birth_stamp(*pid) != Some(*birth) { continue; }
+        let handle = window.0 as isize as u32;
+        if known.iter().any(|i| i.window == handle && i.uid == uid && i.pid == *pid && i.birth == *birth) {
             continue;
         }
-        // Чьё из окон программы завело значок, знает только сама панель Windows.
-        let Some((window, pid, _)) = owners.iter().find(|(w, pid, path)| {
-            *pid != 0 && *path == exe && holds(*w, uid) && shell::pid_of(*w) == *pid
-        }) else { continue };
-        let handle = window.0 as isize as u32;
         found.push(Icon {
-            id: Id::Window(handle, uid),
-            window: handle,
-            pid: *pid,
-            uid,
-            callback: 0,
+            id: Id::Window(handle, uid), token: next_token(), birth: *birth, registered_at: Instant::now(),
+            window: handle, pid: *pid, uid, callback: 0,
             picture: item.picture.map(|png| image::data_url("image/png", &png)),
-            tip: item.tip,
-            hidden: false,
-            version: None,
-            legacy_ready_at: None,
-            exe: item.exe,
-            adopted: true,
-            refreshed_at: None,
+            tip: item.tip, hidden: false, version: None, legacy_ready_at: None,
+            exe: item.exe, adopted: true, refreshed_at: None,
         });
     }
-    if found.is_empty() {
-        return;
-    }
+    if found.is_empty() { return; }
     if let Ok(mut icons) = shared.icons.lock() {
         for icon in found {
-            // Пока читали реестр, программа могла уже прислать настоящий GUID.
+            // The real NIM_ADD may have arrived while the registry was read.
             if !icons.0.iter().any(|i| i.window == icon.window && i.uid == icon.uid)
-                && shell::pid_of(wide(icon.window)) == icon.pid {
+                && checked_pid(&icon).is_some() {
                 icons.0.push(icon);
             }
         }
     }
     announce(shared);
-}
-
-/// Есть ли у панели Windows значок этого окна: вопрос «где он на экране».
-fn holds(window: HWND, uid: u32) -> bool {
-    let Some(tray) = shell::main_tray() else { return false };
-    let query: Vec<u8> = [SIGNATURE, 2, 32, 0, window.0 as isize as u32, uid, 0, 0, 0, 0]
-        .iter()
-        .flat_map(|v| v.to_le_bytes())
-        .collect();
-    let data = COPYDATASTRUCT { dwData: 3, cbData: query.len() as u32, lpData: query.as_ptr() as *mut _ };
-    let mut answer = 0;
-    unsafe {
-        SendMessageTimeoutW(
-            tray, WM_COPYDATA, WPARAM(window.0 as usize), LPARAM(&data as *const _ as isize),
-            SMTO_ABORTIFHUNG, 500, Some(&mut answer),
-        );
-    }
-    answer != 0
 }
 
 pub struct Tray {
@@ -620,6 +681,9 @@ impl Tray {
     pub fn start(app: AppHandle) -> Result<Self, String> {
         let shared = Arc::new(Shared {
             app,
+            capture: AtomicIsize::new(0),
+            routing: Mutex::new(()),
+            gestures: Mutex::new(()),
             icons: Mutex::default(),
             stopping: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
@@ -662,37 +726,43 @@ impl Tray {
             }
         });
         let window = started.recv().map_err(|e| e.to_string())??;
+        shared.capture.store(window, Ordering::Release);
         let tray = Self { window, shared: shared.clone(), thread: Some(thread) };
         thread::spawn(move || {
             let window = HWND(window as *mut _);
-            // Как после перезапуска Проводника: программы присылают значки заново.
-            unsafe {
-                let created = RegisterWindowMessageW(w!("TaskbarCreated"));
-                let _ = SendNotifyMessageW(HWND_BROADCAST, created, WPARAM(0), LPARAM(0));
-            }
-            for (second, _) in (1u32..).zip(std::iter::repeat(())) {
-                thread::sleep(Duration::from_secs(1));
-                if shared.stopping.load(Ordering::Relaxed) {
-                    return;
-                }
-                if matches!(second, 3 | 10 | 40) {
-                    adopt(&shared);
-                }
-                if second % 3 != 0 {
-                    continue;
-                }
+            // Make the capture window first before asking programs to register.
+            if let Ok(_guard) = shared.routing.lock() {
                 unsafe {
-                    if !is_first(window) {
-                        link_buttons(window);
-                        put(window, HWND_TOPMOST);
+                    link_buttons(window);
+                    put(window, HWND_TOPMOST);
+                    let created = RegisterWindowMessageW(w!("TaskbarCreated"));
+                    if created != 0 {
+                        let _ = SendNotifyMessageW(HWND_BROADCAST, created, WPARAM(0), LPARAM(0));
                     }
                 }
+            }
+            let mut explorer = shell::main_tray().map(|w| w.0 as isize);
+            for second in 1u32.. {
+                thread::sleep(Duration::from_secs(1));
+                if shared.stopping.load(Ordering::Relaxed) { return; }
+                let native = shell::main_tray().map(|w| w.0 as isize);
+                let recreated = native.is_some() && native != explorer;
+                explorer = native;
+                if let Ok(_guard) = shared.routing.lock() {
+                    if recreated || !is_first(window) {
+                        unsafe { link_buttons(window); put(window, HWND_TOPMOST); }
+                    }
+                }
+                // Retry a bounded registry snapshot after Explorer starts late,
+                // or after a program registered during the brief appbar aside.
+                if recreated || matches!(second, 3 | 10 | 40) || second % 30 == 0 {
+                    adopt(&shared);
+                }
+                if second % 3 != 0 { continue; }
                 // Программа могла закончиться, не убрав значок.
                 let gone = shared.icons.lock().is_ok_and(|mut icons| {
                     let before = icons.0.len();
-                    icons.0.retain(|i| {
-                        i.pid != 0 && unsafe { IsWindow(Some(wide(i.window))) }.as_bool() && shell::pid_of(wide(i.window)) == i.pid
-                    });
+                    icons.0.retain(|i| checked_pid(i).is_some());
                     icons.0.len() != before
                 });
                 if gone {
@@ -706,6 +776,7 @@ impl Tray {
     /// Выполняет `ask`, пока первой стоит панель Windows: место на экране она
     /// раздаёт сама, через нас просьба теряет данные.
     pub fn aside<R>(&self, ask: impl FnOnce() -> R) -> R {
+        let _guard = self.shared.routing.lock().unwrap_or_else(|e| e.into_inner());
         let window = HWND(self.window as *mut _);
         unsafe { put(window, HWND_BOTTOM) };
         let answer = ask();
@@ -749,33 +820,47 @@ fn click_messages(version: u32, kind: &str, uid: u32, x: i32, y: i32) -> Vec<(us
         .collect()
 }
 
-/// Сам HWND из старого снимка не доказывает личность процесса: Windows может
-/// повторно выдать тот же дескриптор уже другому окну.
-fn checked_pid(icon: &Icon) -> Option<u32> {
-    let window = wide(icon.window);
-    if !unsafe { IsWindow(Some(window)) }.as_bool() || icon.exe.is_empty() {
-        return None;
-    }
-    let pid = shell::pid_of(window);
-    (pid != 0 && pid == icon.pid && exe_path(pid).is_some_and(|path| path.eq_ignore_ascii_case(&icon.exe))).then_some(pid)
+/// HWND and PID alone are reusable. Check the actual process creation stamp.
+fn process_alive(icon: &Icon) -> bool {
+    icon.pid != 0 && icon.birth != 0 && birth_stamp(icon.pid) == Some(icon.birth)
 }
 
-/// После NIM_ADD снимок с UID мог получить настоящий GUID. Сверяем живую
-/// регистрацию, а не угадываем номер сообщения или версию по имени приложения.
+fn checked_pid(icon: &Icon) -> Option<u32> {
+    let window = wide(icon.window);
+    (unsafe { IsWindow(Some(window)) }.as_bool() && shell::pid_of(window) == icon.pid
+        && process_alive(icon)).then_some(icon.pid)
+}
+
+/// A view token is independent of the protocol GUID/HWND/UID and survives
+/// exact re-registration within the same process, but not a new process.
 fn current_icon(icons: &Icons, before: &Icon) -> Option<Icon> {
     let mut matching = icons.0.iter().filter(|i| {
-        (before.adopted || i.id == before.id)
-            && i.window == before.window && i.pid == before.pid && i.uid == before.uid && i.exe.eq_ignore_ascii_case(&before.exe)
+        i.same_process(before) && (i.token == before.token ||
+            (matches!(before.id, Id::Guid(_)) && i.id == before.id) ||
+            (before.adopted && i.window == before.window && i.uid == before.uid))
     });
     let found = matching.next()?;
     (matching.next().is_none() && !found.hidden).then(|| found.clone())
+}
+
+/// Some apps destroy their callback window and create a fresh non-GUID icon
+/// in response to TaskbarCreated. During this one recovery only, a new icon
+/// may replace the old one if the verified process owned exactly one before
+/// the request and owns exactly one freshly registered, visible icon now.
+fn recovered_icon(icons: &Icons, before: &Icon, since: Instant, single: bool) -> Option<Icon> {
+    if let Some(current) = current_icon(icons, before) { return Some(current); }
+    if !single || matches!(before.id, Id::Guid(_)) { return None; }
+    let mut candidates = icons.0.iter().filter(|i| i.same_process(before));
+    let found = candidates.next()?;
+    (candidates.next().is_none() && !found.hidden && found.callback != 0 &&
+        found.registered_at >= since && found.token != before.token).then(|| found.clone())
 }
 
 fn registered(icons: &Icons, before: &Icon) -> Option<Icon> {
     current_icon(icons, before).filter(Icon::ready)
 }
 
-const REFRESH_WAIT: Duration = Duration::from_millis(350);
+const REFRESH_WAIT: Duration = Duration::from_millis(1200);
 const REFRESH_COOLDOWN: Duration = Duration::from_secs(10);
 
 fn refresh_request(entry: &mut Icon, now: Instant) -> (bool, Duration) {
@@ -790,123 +875,158 @@ fn refresh_request(entry: &mut Icon, now: Instant) -> (bool, Duration) {
     }
 }
 
-/// Программа могла не услышать TaskbarCreated при запуске панели. Просим только
-/// подтверждённое окно-владельца этого значка повторить регистрацию. Это то же
-/// уведомление, которое Windows рассылает после перезапуска своей панели.
-fn reconnect(shared: &Shared, icon: &Icon) -> Result<Option<Icon>, String> {
-    let pid = checked_pid(icon).ok_or("Значка уже нет")?;
-    let window = wide(icon.window);
-    // Для одного лишь реестрового снимка повторно подтверждаем HWND/UID у
-    // Explorer. Свежий NIF_MESSAGE уже является регистрацией от программы.
-    if icon.adopted && icon.callback == 0 && !holds(window, icon.uid) {
-        return Err("Значка уже нет в области уведомлений Windows".into());
+/// TaskbarCreated normally goes to all top-level windows. The callback
+/// owner may be a separate or message-only HWND (Steam, Qt, etc). Notify
+/// only windows of this verified process, not all other programs.
+fn post_refresh(shared: &Shared, icon: &Icon) -> bool {
+    let mut targets = vec![wide(icon.window)];
+    targets.extend(owner_windows().into_iter().filter(|w| shell::pid_of(*w) == icon.pid));
+    targets.truncate(128);
+    let Ok(_guard) = shared.routing.lock() else { return false };
+    if shared.stopping.load(Ordering::Relaxed) || !process_alive(icon) { return false; }
+    let proxy = HWND(shared.capture.load(Ordering::Acquire) as *mut _);
+    unsafe {
+        if !is_first(proxy) {
+            link_buttons(proxy);
+            put(proxy, HWND_TOPMOST);
+        }
+        if !is_first(proxy) { return false; }
+        let created = RegisterWindowMessageW(w!("TaskbarCreated"));
+        if created == 0 { return false; }
+        let mut sent = false;
+        let mut seen = Vec::new();
+        for window in targets {
+            if seen.contains(&window) || shell::pid_of(window) != icon.pid || !process_alive(icon) { continue; }
+            seen.push(window);
+            sent |= PostMessageW(Some(window), created, WPARAM(0), LPARAM(0)).is_ok();
+        }
+        sent
     }
+}
+
+fn reconnect(shared: &Shared, icon: &Icon) -> Result<Option<Icon>, String> {
+    if !process_alive(icon) { return Ok(None); }
     let now = Instant::now();
-    let (refresh, wait) = {
+    let (refresh, wait, single, since, original) = {
         let mut icons = shared.icons.lock().map_err(|e| e.to_string())?;
         if let Some(known) = registered(&icons, icon) {
-            drop(icons);
-            return Ok((checked_pid(&known) == Some(pid)).then_some(known));
+            if checked_pid(&known).is_some() { return Ok(Some(known)); }
         }
-        let current = current_icon(&icons, icon).ok_or("Значок изменился или исчез")?;
-        let entry = icons.0.iter_mut().find(|i| i.id == current.id).ok_or("Значка уже нет")?;
-        if !entry.adopted {
-            return Ok(None);
-        }
-        refresh_request(entry, now)
+        let single = icons.0.iter().filter(|i| i.same_process(icon)).count() == 1;
+        let Some(current) = current_icon(&icons, icon) else { return Ok(None); };
+        let Some(entry) = icons.0.iter_mut().find(|i| i.token == current.token) else { return Ok(None); };
+        let (refresh, wait) = refresh_request(entry, now);
+        (refresh, wait, single, entry.refreshed_at.unwrap_or(now), current)
     };
-    if refresh {
-        unsafe {
-            let created = RegisterWindowMessageW(w!("TaskbarCreated"));
-            if created != 0 && checked_pid(icon) == Some(pid) {
-                let _ = PostMessageW(Some(window), created, WPARAM(0), LPARAM(0));
+    if original.adopted && original.callback == 0 && checked_pid(&original).is_some()
+        && !holds(wide(original.window), original.uid) {
+        // The native icon may change during recovery. Don't invent a callback.
+        eprintln!("[tray] native identity not found; checking real re-registration");
+    }
+    if refresh && !post_refresh(shared, &original) {
+        if let Ok(mut icons) = shared.icons.lock() {
+            if let Some(entry) = icons.0.iter_mut().find(|i| i.token == original.token) {
+                entry.refreshed_at = None; // a later click may retry a failed request
             }
         }
+        eprintln!("[tray] TaskbarCreated could not be delivered");
+        return Ok(None);
     }
-    // Не держим mutex, пока окно программы отвечает через Shell_NotifyIcon.
-    // Команда dock_tray_click асинхронная; поток сообщений трея не блокируется.
-    if !wait.is_zero() {
-        thread::sleep(wait);
-    }
-    let current = {
-        let icons = shared.icons.lock().map_err(|e| e.to_string())?;
-        current_icon(&icons, icon).ok_or("Значок изменился или исчез")?
-    };
-    if checked_pid(&current) != Some(pid) {
-        return Err("Значка уже нет".into());
-    }
-    Ok(current.ready().then_some(current))
-}
-
-fn send_click(shared: &Shared, icon: &Icon, kind: &str) -> Result<(), String> {
-    let version = icon.click_version_at(Instant::now()).ok_or("Программа ещё не сообщила формат щелчка")?;
-    let pid = checked_pid(icon).ok_or("Значка уже нет")?;
-    let window = wide(icon.window);
-    unsafe {
-        let mut at = windows::Win32::Foundation::POINT::default();
-        let _ = GetCursorPos(&mut at);
-        // Меню или окно программы должны выйти вперёд.
-        claim_foreground();
-        let _ = AllowSetForegroundWindow(pid);
-        for (wparam, lparam) in click_messages(version, kind, icon.uid, at.x, at.y) {
-            let current = shared.icons.lock().ok().and_then(|icons| current_icon(&icons, icon));
-            if !current.is_some_and(|i| i.id == icon.id && i.callback == icon.callback && i.click_version_at(Instant::now()) == Some(version))
-                || checked_pid(icon) != Some(pid) {
-                return Err("Значок изменился или исчез".into());
+    let deadline = Instant::now() + wait;
+    loop {
+        if shared.stopping.load(Ordering::Relaxed) || !process_alive(icon) { return Ok(None); }
+        let current = {
+            let icons = shared.icons.lock().map_err(|e| e.to_string())?;
+            let live = Icons(icons.0.iter().filter(|i| i.same_process(&original) && checked_pid(i).is_some()).cloned().collect());
+            recovered_icon(&live, &original, since, single)
+        };
+        if let Some(current) = current {
+            if current.ready() && checked_pid(&current).is_some() {
+                return Ok(Some(current));
             }
-            PostMessageW(Some(window), icon.callback, WPARAM(wparam), LPARAM(lparam))
-                .map_err(|_| "Программа запущена от имени администратора: щелчок до неё не доходит")?;
         }
+        if Instant::now() >= deadline { break; }
+        thread::sleep(Duration::from_millis(25));
     }
-    Ok(())
+    eprintln!("[tray] no confirmed callback after TaskbarCreated");
+    Ok(None)
 }
 
-/// Маршрут щелчка общий для настоящих и восстановленных значков. Меню открываем
-/// только через подтверждённый callback; иначе можно лишь вернуть существующее
-/// обычное окно программы, и только если оно однозначно.
+/// Queue an entire native gesture against one verified registration. Holding
+/// the icon lock across nonblocking PostMessage calls prevents a normal
+/// callback-induced re-registration from invalidating the second event.
+/// Stop if the owner itself disappears. Never replay a partially queued click.
+fn send_click(shared: &Shared, icon: &Icon, kind: &str, at: POINT) -> Result<bool, String> {
+    // The WebView owns the last input; give foreground permission to the
+    // real callback process, within Windows' ordinary foreground/UIPI rules.
+    claim_foreground();
+    let icons = shared.icons.lock().map_err(|e| e.to_string())?;
+    let Some(current) = registered(&icons, icon) else { return Ok(false); };
+    let Some(version) = current.click_version_at(Instant::now()) else { return Ok(false); };
+    let Some(pid) = checked_pid(&current) else { return Ok(false); };
+    let window = wide(current.window);
+    unsafe { let _ = AllowSetForegroundWindow(pid); }
+    let mut queued = 0;
+    for (wparam, lparam) in click_messages(version, kind, current.uid, at.x, at.y) {
+        if checked_pid(&current).is_none() {
+            if queued > 0 { eprintln!("[tray] callback owner disappeared after partial gesture"); }
+            return Ok(queued > 0);
+        }
+        if unsafe { PostMessageW(Some(window), current.callback, WPARAM(wparam), LPARAM(lparam)) }.is_err() {
+            if queued > 0 {
+                eprintln!("[tray] Windows rejected a later callback event; not replaying gesture");
+                return Ok(true);
+            }
+            return Err("Windows не передала щелчок приложению (проверьте права доступа)".into());
+        }
+        queued += 1;
+    }
+    Ok(queued > 0)
+}
+
+/// False from send means no callback event was queued and recovery is safe.
+/// An actual sent/partially sent gesture is never retried.
 fn activate_icon(
     icon: &Icon,
     kind: &str,
     repair: impl FnOnce(&Icon) -> Result<Option<Icon>, String>,
     restore: impl FnOnce(&Icon) -> bool,
-    send: impl FnOnce(&Icon, &str) -> Result<(), String>,
+    mut send: impl FnMut(&Icon, &str) -> Result<bool, String>,
 ) -> Result<(), String> {
-    if icon.ready() {
-        return send(icon, kind);
-    }
+    if icon.ready() && send(icon, kind)? { return Ok(()); }
     if let Some(known) = repair(icon)? {
-        return send(&known, kind);
+        if send(&known, kind)? { return Ok(()); }
     }
-    if kind != "right" && restore(icon) {
-        return Ok(());
-    }
+    if kind != "right" && restore(icon) { return Ok(()); }
     Err(if kind == "right" {
-        "Программа ещё не подключила меню к этой панели. Откройте её из приложения"
+        "Приложение не зарегистрировало правое меню в этой панели. Откройте его меню из приложения"
     } else {
-        "Не удалось открыть окно программы из значка. Попробуйте открыть её обычным способом"
+        "Не удалось восстановить значок и однозначно определить окно приложения"
     }.into())
 }
 
 pub fn click(id: &str, kind: &str) -> Result<(), String> {
+    if !matches!(kind, "left" | "right" | "double") { return Err("Неизвестный щелчок".into()); }
     let shared = shared().ok_or("Значки не подключены")?;
-    let icon = shared
-        .icons
-        .lock()
-        .map_err(|e| e.to_string())?
-        .0
-        .iter()
-        .find(|i| id_text(i.id) == id && !i.hidden)
-        .cloned()
-        .ok_or("Значка уже нет")?;
-    if let Some(page) = privacy(icon.id) {
-        return crate::launcher::open(page);
-    }
+    let token: u64 = id.parse().map_err(|_| "Неверный значок")?;
+    // Capture physical screen coordinates before recovery or another gesture.
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.map_err(|_| "Не удалось получить координаты щелчка")?;
+    let _gesture = shared.gestures.lock().map_err(|e| e.to_string())?;
+    let icon = shared.icons.lock().map_err(|e| e.to_string())?.0.iter()
+        .find(|i| i.token == token && !i.hidden).cloned().ok_or("Значок больше не отображается")?;
+    if let Some(page) = privacy(icon.id) { return crate::launcher::open(page); }
+    let is_single = shared.icons.lock().is_ok_and(|icons| icons.0.iter().filter(|i| i.same_process(&icon)).count() == 1);
+    let since = Instant::now();
     activate_icon(&icon, kind, |i| reconnect(&shared, i), |i| {
-        // DELETE / HIDDEN или несколько регистраций могли прийти во время
-        // ожидания. Не открываем произвольное окно по исчезнувшему значку.
-        let current = shared.icons.lock().ok().and_then(|icons| current_icon(&icons, i));
-        current.is_some_and(|current| checked_pid(&current).is_some_and(|pid| restore_tray_window(pid, &current.exe)))
-    }, |i, kind| send_click(&shared, i, kind))
+        // The same verified process must still own an unambiguous icon.
+        let current = shared.icons.lock().ok().and_then(|icons| {
+            let live = Icons(icons.0.iter().filter(|row| row.same_process(i) && checked_pid(row).is_some()).cloned().collect());
+            recovered_icon(&live, i, since, is_single)
+        });
+        current.is_some_and(|current| process_alive(&current) &&
+            checked_pid(&current).is_some() && restore_tray_window(current.pid, current.birth, &current.exe))
+    }, |i, kind| send_click(&shared, i, kind, at))
 }
 
 #[cfg(test)]
@@ -943,17 +1063,17 @@ mod tests {
         let mut icons = Icons::default();
         let add = parse(&message(ADD, HAS_MESSAGE | HAS_TIP)).unwrap();
         let exe = || r"C:\Apps\Telegram.exe".to_string();
-        assert_eq!(icons.apply(&add, None, 42, exe), (true, true));
-        // Второй раз такой же не добавляется.
-        assert_eq!(icons.apply(&add, None, 42, exe), (false, false));
+        assert_eq!(icons.apply(&add, None, 42, 100, exe), (true, true));
+        // Реально принятый повторный ADD обновляет регистрацию, но не делает дубль.
+        assert_eq!(icons.apply(&add, None, 42, 100, exe), (true, true));
         assert_eq!(icons.0[0].key(), "telegram.exe|5");
         let same = Message { op: MODIFY, ..add.clone() };
-        assert_eq!(icons.apply(&same, None, 42, exe), (true, false));
+        assert_eq!(icons.apply(&same, None, 42, 100, exe), (true, false));
         let hide = Message { op: MODIFY, flags: HAS_STATE, state: HIDDEN, state_mask: HIDDEN, ..add.clone() };
-        assert_eq!(icons.apply(&hide, None, 42, exe), (true, true));
+        assert_eq!(icons.apply(&hide, None, 42, 100, exe), (true, true));
         assert!(icons.0[0].hidden);
-        assert_eq!(icons.apply(&Message { op: DELETE, ..add.clone() }, None, 42, exe), (true, true));
-        assert_eq!(icons.apply(&Message { op: DELETE, ..add }, None, 42, exe), (false, false));
+        assert_eq!(icons.apply(&Message { op: DELETE, ..add.clone() }, None, 42, 100, exe), (true, true));
+        assert_eq!(icons.apply(&Message { op: DELETE, ..add }, None, 42, 100, exe), (false, false));
     }
 
     #[test]
@@ -967,7 +1087,8 @@ mod tests {
 
     fn snapshot() -> Icon {
         Icon {
-            id: Id::Window(77, 5), window: 77, pid: 42, uid: 5, callback: 0,
+            id: Id::Window(77, 5), token: next_token(), birth: 100, registered_at: Instant::now(),
+            window: 77, pid: 42, uid: 5, callback: 0,
             picture: None, tip: "qBittorrent".into(), hidden: false, version: None, legacy_ready_at: None,
             exe: r"C:\Apps\qbittorrent.exe".into(), adopted: true, refreshed_at: None,
         }
@@ -981,13 +1102,13 @@ mod tests {
             op: ADD, window: old.window, uid: old.uid, callback: 0x8002,
             flags: HAS_MESSAGE | HAS_GUID, guid: Some(123), ..Default::default()
         };
-        assert_eq!(icons.apply(&new, None, 42, || panic!("duplicate icon")), (true, true));
+        assert_eq!(icons.apply(&new, None, 42, 100, || panic!("duplicate icon")), (true, true));
         assert_eq!(icons.0.len(), 1);
         assert_eq!(icons.0[0].id, Id::Guid(123));
         assert_eq!(icons.0[0].version, None);
         assert!(!icons.0[0].ready());
         let version = Message { op: SET_VERSION, version: 4, ..new };
-        assert_eq!(icons.apply(&version, None, 42, String::new), (true, false));
+        assert_eq!(icons.apply(&version, None, 42, 100, String::new), (true, false));
         let known = registered(&icons, &old).unwrap();
         assert_eq!((known.callback, known.version), (0x8002, Some(4)));
         assert!(!known.adopted);
@@ -1001,19 +1122,19 @@ mod tests {
             op: MODIFY, window: old.window, uid: old.uid, callback: 0x8002,
             flags: HAS_MESSAGE | HAS_GUID, guid: Some(123), ..Default::default()
         };
-        assert_eq!(icons.apply(&modify, None, 42, || panic!("duplicate icon")), (true, true));
+        assert_eq!(icons.apply(&modify, None, 42, 100, || panic!("duplicate icon")), (true, true));
         // Номер callback уже известен, но старый формат LPARAM/WPARAM не угадываем.
         assert!(registered(&icons, &old).is_none());
         let add = Message { op: ADD, ..modify.clone() };
         // Qt должен получить true на NIM_ADD, чтобы прислать NIM_SETVERSION.
-        assert_eq!(icons.apply(&add, None, 42, || panic!("duplicate icon")), (true, true));
+        assert_eq!(icons.apply(&add, None, 42, 100, || panic!("duplicate icon")), (true, true));
         assert!(!icons.0[0].ready());
         let at = Instant::now();
-        icons.finish_add(&add, 42, at);
+        icons.finish_add(&add, 42, 100, at);
         assert_eq!(icons.0[0].click_version_at(at), None);
         assert_eq!(icons.0[0].click_version_at(at + Duration::from_millis(100)), Some(0));
         let version = Message { op: SET_VERSION, version: 4, ..modify };
-        assert_eq!(icons.apply(&version, None, 42, String::new), (true, false));
+        assert_eq!(icons.apply(&version, None, 42, 100, String::new), (true, false));
         assert_eq!(registered(&icons, &old).unwrap().version, Some(4));
         assert_eq!(icons.0.len(), 1);
     }
@@ -1022,13 +1143,13 @@ mod tests {
     fn modify_before_adoption_keeps_the_version_unknown() {
         let mut icons = Icons::default();
         let modify = parse(&message(MODIFY, HAS_MESSAGE)).unwrap();
-        assert_eq!(icons.apply(&modify, None, 42, String::new), (true, true));
+        assert_eq!(icons.apply(&modify, None, 42, 100, String::new), (true, true));
         assert!(!icons.0[0].ready());
         let add = Message { op: ADD, ..modify };
-        assert_eq!(icons.apply(&add, None, 42, String::new), (true, true));
+        assert_eq!(icons.apply(&add, None, 42, 100, String::new), (true, true));
         assert!(!icons.0[0].ready());
         let at = Instant::now();
-        icons.finish_add(&add, 42, at);
+        icons.finish_add(&add, 42, 100, at);
         assert_eq!(icons.0[0].click_version_at(at + Duration::from_millis(100)), Some(0));
     }
 
@@ -1037,18 +1158,18 @@ mod tests {
         let mut icons = Icons::default();
         let add = parse(&message(ADD, HAS_MESSAGE)).unwrap();
         let exe = || r"C:\Apps\qbittorrent.exe".into();
-        assert_eq!(icons.apply(&add, None, 42, exe), (true, true));
+        assert_eq!(icons.apply(&add, None, 42, 100, exe), (true, true));
         let old = icons.0[0].clone();
         let modify = Message { op: MODIFY, callback: 0x8002, ..add.clone() };
         // Та же программа запущена заново и получила такой же HWND/UID.
-        assert_eq!(icons.apply(&modify, None, 43, exe), (true, true));
+        assert_eq!(icons.apply(&modify, None, 43, 100, exe), (true, true));
         assert_eq!(icons.0.len(), 1);
         assert_eq!((icons.0[0].pid, icons.0[0].callback, icons.0[0].version), (43, 0x8002, None));
         assert!(registered(&icons, &old).is_none());
         // Старая регистрация версии/удаления не относится к новому владельцу.
-        assert_eq!(icons.apply(&Message { op: SET_VERSION, version: 4, ..add.clone() }, None, 42, exe), (false, false));
-        assert_eq!(icons.apply(&Message { op: DELETE, ..add.clone() }, None, 42, exe), (false, false));
-        assert_eq!(icons.apply(&add, None, 43, exe), (true, true));
+        assert_eq!(icons.apply(&Message { op: SET_VERSION, version: 4, ..add.clone() }, None, 42, 100, exe), (false, false));
+        assert_eq!(icons.apply(&Message { op: DELETE, ..add.clone() }, None, 42, 100, exe), (false, false));
+        assert_eq!(icons.apply(&add, None, 43, 100, exe), (true, true));
         assert_eq!(icons.0[0].version, None);
         assert!(!icons.0[0].ready());
     }
@@ -1078,8 +1199,8 @@ mod tests {
         let at = Instant::now();
         assert_eq!(refresh_request(&mut icon, at), (true, REFRESH_WAIT));
         assert_eq!(refresh_request(&mut icon, at + Duration::from_millis(100)),
-            (false, Duration::from_millis(250)));
-        assert_eq!(refresh_request(&mut icon, at + Duration::from_secs(1)), (false, Duration::ZERO));
+            (false, Duration::from_millis(1100)));
+        assert_eq!(refresh_request(&mut icon, at + Duration::from_secs(2)), (false, Duration::ZERO));
         assert_eq!(refresh_request(&mut icon, at + REFRESH_COOLDOWN), (true, REFRESH_WAIT));
     }
 
@@ -1088,7 +1209,7 @@ mod tests {
         let icon = Icon { callback: 0x8001, version: Some(0), adopted: false, ..snapshot() };
         for kind in ["left", "right", "double"] {
             assert!(activate_icon(&icon, kind, |_| panic!("unexpected refresh"), |_| panic!("unexpected restore"),
-                |i, k| { assert_eq!(i.callback, 0x8001); assert_eq!(k, kind); Ok(()) }).is_ok());
+                |i, k| { assert_eq!(i.callback, 0x8001); assert_eq!(k, kind); Ok(true) }).is_ok());
         }
     }
 
@@ -1099,7 +1220,7 @@ mod tests {
         assert!(activate_icon(&icon, "right", |_| Ok(Some(known)), |_| panic!("unexpected restore"), |i, k| {
             assert_eq!(i.callback, 0x8002);
             assert_eq!(click_messages(i.version.unwrap(), k, i.uid, 1, 2)[2], (0x20001, 0x5007B));
-            Ok(())
+            Ok(true)
         }).is_ok());
     }
 
@@ -1112,6 +1233,78 @@ mod tests {
         assert!(activate_icon(&icon, "right", |_| Ok(None), |_| panic!("not a menu"), |_, _| panic!("invented callback")).is_err());
         assert!(activate_icon(&icon, "left", |_| Ok(None), |_| false, |_, _| panic!("invented callback")).is_err());
         assert!(activate_icon(&icon, "left", |_| Err("gone".into()), |_| panic!("stale owner"), |_, _| panic!("invented callback")).is_err());
+    }
+
+    #[test]
+    fn native_failure_does_not_invent_a_modify_registration() {
+        let mut icons = Icons::default();
+        let modify = parse(&message(MODIFY, HAS_MESSAGE)).unwrap();
+        assert!(!icons.learn(false, &modify, None, 42, 100, || panic!("not registered")));
+        assert!(icons.0.is_empty());
+        let add = Message { op: ADD, ..modify };
+        assert!(icons.learn(true, &add, None, 42, 100, String::new));
+        let version = Message { op: SET_VERSION, version: 4, ..add };
+        icons.learn(true, &version, None, 42, 100, String::new);
+        assert!(icons.0[0].ready());
+    }
+
+    #[test]
+    fn rejected_modify_invalidates_an_old_callback_and_reused_pid_has_no_lineage() {
+        let before = Icon { adopted: false, callback: 0x8001, version: Some(4), ..snapshot() };
+        let mut icons = Icons(vec![before.clone()]);
+        let modify = Message { op: MODIFY, flags: HAS_MESSAGE, window: before.window,
+            uid: before.uid, callback: 0x8001, ..Default::default() };
+        icons.learn(false, &modify, None, 42, 100, String::new);
+        assert!(registered(&icons, &before).is_none());
+        let add = Message { op: ADD, ..modify };
+        assert!(icons.learn(true, &add, None, 42, 101, String::new));
+        assert!(current_icon(&icons, &before).is_none());
+        assert_ne!(icons.0[0].token, before.token);
+    }
+
+    #[test]
+    fn genuine_readd_can_change_callback_window_without_changing_view_token() {
+        let before = Icon { id: Id::Guid(11), callback: 0x8001, version: Some(4),
+            adopted: false, ..snapshot() };
+        let mut icons = Icons(vec![before.clone()]);
+        let add = Message { op: ADD, flags: HAS_GUID | HAS_MESSAGE, guid: Some(11),
+            window: 200, uid: 9, callback: 0x8002, ..Default::default() };
+        assert!(icons.learn(true, &add, None, 42, 100, String::new));
+        assert_eq!(icons.0.len(), 1);
+        assert_eq!(icons.0[0].token, before.token);
+        assert_eq!(icons.0[0].window, 200);
+        assert!(!icons.0[0].ready());
+        icons.learn(true, &Message { op: SET_VERSION, version: 4, ..add }, None, 42, 100, String::new);
+        assert_eq!(registered(&icons, &before).unwrap().callback, 0x8002);
+    }
+
+    #[test]
+    fn bounded_recovery_accepts_only_one_new_icon_of_the_same_process_birth() {
+        let before = snapshot();
+        let at = Instant::now();
+        let fresh = Icon { id: Id::Window(200, 8), window: 200, uid: 8, token: next_token(),
+            adopted: false, callback: 0x8002, version: Some(4), registered_at: at, ..before.clone() };
+        assert_eq!(recovered_icon(&Icons(vec![fresh.clone()]), &before, at, true).unwrap().window, 200);
+        assert!(recovered_icon(&Icons(vec![fresh.clone()]), &before, at, false).is_none());
+        let same_exe_new_process = Icon { birth: 101, ..fresh.clone() };
+        assert!(recovered_icon(&Icons(vec![same_exe_new_process]), &before, at, true).is_none());
+        let old_registration = Icon { registered_at: at - Duration::from_secs(1), ..fresh.clone() };
+        assert!(recovered_icon(&Icons(vec![old_registration]), &before, at, true).is_none());
+        let unrelated = Icon { id: Id::Window(201, 9), token: next_token(), ..fresh.clone() };
+        assert!(recovered_icon(&Icons(vec![fresh, unrelated]), &before, at, true).is_none());
+    }
+
+    #[test]
+    fn stale_route_recovers_before_dispatch_and_never_replays_a_queued_gesture() {
+        let before = Icon { callback: 0x8001, version: Some(4), adopted: false, ..snapshot() };
+        let after = Icon { callback: 0x8002, ..before.clone() };
+        let mut sends = 0;
+        assert!(activate_icon(&before, "right", |_| Ok(Some(after)), |_| panic!("fake menu"), |_, _| {
+            sends += 1;
+            Ok(sends == 2)
+        }).is_ok());
+        assert_eq!(sends, 2);
+        assert!(activate_icon(&before, "left", |_| panic!("a queued gesture is not replayed"), |_| panic!("fallback"), |_, _| Ok(true)).is_ok());
     }
 
     #[test]

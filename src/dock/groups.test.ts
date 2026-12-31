@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DockWindow, Pin, chooseIcon, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram, taskTargets } from "./groups";
+import { DockWindow, Pin, chooseIcon, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram, taskTargets, trayClickKind } from "./groups";
 
 const pin = (name: string, app = "", exe = ""): Pin => ({ name, target: name, app, exe });
 const win = (id: number, change: Partial<DockWindow> = {}): DockWindow => ({ id, title: `Окно ${id}`, app: "", exe: "", name: "", screen: 0, active: false, flashing: false, minimized: false, ...change });
@@ -68,6 +68,9 @@ describe("кнопки панели", () => {
 });
 
 describe("значки у часов", () => {
+  it("отправляет одну последовательность нативных событий на двойной щелчок", () => {
+    expect([0, 1, 2, 3].map(trayClickKind)).toEqual(["left", "left", "double", "left"]);
+  });
   it("выбор человека важнее выбора Windows, а совпавший не хранится", () => {
     const icon = { key: "a", promoted: false };
     expect(isShown(icon, [], [])).toBe(false);
