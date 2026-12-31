@@ -95,7 +95,7 @@ fn parse(bytes: &[u8]) -> Option<Message> {
         state: field(280),
         state_mask: field(284),
         version: field(800),
-        guid: if flags & HAS_GUID != 0 { u128_at(data, 936) } else { None },
+        guid: if flags & HAS_GUID != 0 { u128_at(data, 936).filter(|g| *g != 0) } else { None },
     })
 }
 
@@ -199,6 +199,34 @@ impl Icons {
             self.finish_add(m, pid, birth, Instant::now());
         }
         changed
+    }
+
+    /// Explorer can address an existing icon by GUID without repeating HWND.
+    /// Its successful DELETE is authoritative; other updates require the
+    /// tracked owner to remain live. Never invent/reassign a callback HWND.
+    fn learn_guid_only(&mut self, accepted: bool, m: &Message, picture: Option<String>,
+        live: impl FnOnce(&Icon) -> bool) -> bool {
+        let Some(guid) = m.guid.filter(|g| *g != 0) else { return false; };
+        if !accepted || m.window != 0 { return false; }
+        let Some(at) = self.0.iter().position(|i| i.id == Id::Guid(guid)) else { return false; };
+        if m.op == DELETE {
+            self.0.remove(at);
+            return true;
+        }
+        if !live(&self.0[at]) { return false; }
+        match m.op {
+            SET_VERSION if m.version <= 4 => {
+                self.0[at].version = Some(m.version);
+                self.0[at].legacy_ready_at = None;
+                false
+            }
+            MODIFY => {
+                let mut metadata = m.clone();
+                metadata.flags &= !HAS_MESSAGE;
+                self.change(at, &metadata, picture)
+            }
+            _ => false,
+        }
     }
 
     /// Updates are learned only when Explorer accepted the original request.
@@ -502,6 +530,12 @@ fn on_icon(m: &Message, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let pid = shell::pid_of(owner);
     let birth = birth_stamp(pid);
     let answer = forward(WM_COPYDATA, wparam, lparam);
+    if m.window == 0 && m.guid.is_some() {
+        let changed = shared.icons.lock().is_ok_and(|mut icons|
+            icons.learn_guid_only(answer.0 != 0, m, picture, |i| checked_pid(i).is_some()));
+        if changed { announce(&shared); }
+        return answer;
+    }
     // Especially for unknown NIM_MODIFY, do not claim success merely
     // because we saw a tray request: SDKs use false to retry with ADD.
     let Some(birth) = birth else { return answer };
@@ -604,6 +638,22 @@ fn holds(window: HWND, uid: u32) -> bool {
     let identity = NOTIFYICONIDENTIFIER {
         cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: window, uID: uid,
         ..Default::default()
+    };
+    unsafe { Shell_NotifyIconGetRect(&identity) }.is_ok()
+}
+
+fn native_has(icon: &Icon) -> bool {
+    let Id::Guid(guid) = icon.id else { return holds(wide(icon.window), icon.uid); };
+    let bytes = guid.to_le_bytes();
+    let identity = NOTIFYICONIDENTIFIER {
+        cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
+        hWnd: wide(icon.window), uID: icon.uid,
+        guidItem: windows::core::GUID::from_values(
+            u32::from_le_bytes(bytes[..4].try_into().unwrap()),
+            u16::from_le_bytes(bytes[4..6].try_into().unwrap()),
+            u16::from_le_bytes(bytes[6..8].try_into().unwrap()),
+            bytes[8..].try_into().unwrap(),
+        ),
     };
     unsafe { Shell_NotifyIconGetRect(&identity) }.is_ok()
 }
@@ -856,6 +906,46 @@ fn recovered_icon(icons: &Icons, before: &Icon, since: Instant, single: bool) ->
         found.registered_at >= since && found.token != before.token).then(|| found.clone())
 }
 
+/// A live HWND alone does not mean Explorer still has the old snapshot.
+/// Prepare a unique replacement only for a single-owner bounded refresh.
+fn retired_pair(icons: &Icons, before: &Icon, since: Instant, single: bool) -> Option<(Icon, Icon)> {
+    if !single || !before.adopted || !matches!(before.id, Id::Window(..)) { return None; }
+    let old = current_icon(icons, before)?;
+    if old.token != before.token || old.hidden || !old.adopted || old.callback != 0 { return None; }
+    let mut others = icons.0.iter().filter(|i| i.same_process(before) && i.token != old.token);
+    let new = others.next()?;
+    if others.next().is_some() || new.hidden || new.adopted ||
+        !new.ready() || new.registered_at < since { return None; }
+    Some((old, new.clone()))
+}
+
+/// Commit the replacement only if nothing changed while querying Explorer.
+/// Carry the old view token to the genuine new registration, remove the ghost.
+fn transfer_retired(icons: &mut Icons, before: &Icon, since: Instant, single: bool,
+    observed: &(Icon, Icon), retired_confirmed: bool) -> Option<Icon> {
+    if !retired_confirmed { return None; }
+    let (old, mut new) = retired_pair(icons, before, since, single)?;
+    if old != observed.0 || new != observed.1 { return None; }
+    let fresh_token = new.token;
+    new.token = old.token;
+    icons.0.retain(|i| i.token != old.token);
+    let entry = icons.0.iter_mut().find(|i| i.token == fresh_token)?;
+    *entry = new.clone();
+    Some(new)
+}
+
+/// Two negative checks of the old native identity while the real new one is
+/// present, with the same live Explorer and owner. No native probe while
+/// holding the local mutex (Shell_NotifyIconGetRect can enter our proxy).
+fn native_retired(old: &Icon, new: &Icon) -> bool {
+    let Some(shell) = shell::main_tray() else { return false; };
+    let shell_pid = shell::pid_of(shell);
+    shell_pid != 0 && checked_pid(old).is_some() && checked_pid(new).is_some() &&
+        !native_has(old) && native_has(new) && !native_has(old) &&
+        shell::main_tray() == Some(shell) && shell::pid_of(shell) == shell_pid &&
+        checked_pid(old).is_some() && checked_pid(new).is_some()
+}
+
 fn registered(icons: &Icons, before: &Icon) -> Option<Icon> {
     current_icon(icons, before).filter(Icon::ready)
 }
@@ -904,7 +994,7 @@ fn post_refresh(shared: &Shared, icon: &Icon) -> bool {
     }
 }
 
-fn reconnect(shared: &Shared, icon: &Icon) -> Result<Option<Icon>, String> {
+fn reconnect(shared: &Arc<Shared>, icon: &Icon) -> Result<Option<Icon>, String> {
     if !process_alive(icon) { return Ok(None); }
     let now = Instant::now();
     let (refresh, wait, single, since, original) = {
@@ -933,6 +1023,7 @@ fn reconnect(shared: &Shared, icon: &Icon) -> Result<Option<Icon>, String> {
         return Ok(None);
     }
     let deadline = Instant::now() + wait;
+    let mut probed_replacement = false;
     loop {
         if shared.stopping.load(Ordering::Relaxed) || !process_alive(icon) { return Ok(None); }
         let current = {
@@ -943,6 +1034,19 @@ fn reconnect(shared: &Shared, icon: &Icon) -> Result<Option<Icon>, String> {
         if let Some(current) = current {
             if current.ready() && checked_pid(&current).is_some() {
                 return Ok(Some(current));
+            }
+        }
+        if !probed_replacement {
+            let pair = shared.icons.lock().ok().and_then(|icons| retired_pair(&icons, &original, since, single));
+            if let Some(pair) = pair {
+                probed_replacement = true; // bounded: at most three native queries per recovery
+                let confirmed = native_retired(&pair.0, &pair.1);
+                let replacement = shared.icons.lock().ok().and_then(|mut icons|
+                    transfer_retired(&mut icons, &original, since, single, &pair, confirmed));
+                if let Some(known) = replacement {
+                    announce(shared);
+                    return Ok(Some(known));
+                }
             }
         }
         if Instant::now() >= deadline { break; }
@@ -1305,6 +1409,47 @@ mod tests {
         }).is_ok());
         assert_eq!(sends, 2);
         assert!(activate_icon(&before, "left", |_| panic!("a queued gesture is not replayed"), |_| panic!("fallback"), |_, _| Ok(true)).is_ok());
+    }
+
+    #[test]
+    fn old_live_window_can_retire_only_after_native_confirmation_and_unique_fresh_registration() {
+        let before = snapshot();
+        let since = Instant::now();
+        let new = Icon { id: Id::Window(200, 8), window: 200, uid: 8, token: next_token(),
+            adopted: false, callback: 0x8002, version: Some(4), registered_at: since, ..before.clone() };
+        let mut icons = Icons(vec![before.clone(), new.clone()]);
+        let pair = retired_pair(&icons, &before, since, true).unwrap();
+        assert!(transfer_retired(&mut icons, &before, since, true, &pair, false).is_none());
+        assert_eq!(icons.0.len(), 2);
+        // Ambiguity or a changed callback during the native probe cannot transfer.
+        let another = Icon { token: next_token(), window: 201, ..new.clone() };
+        icons.0.push(another);
+        assert!(transfer_retired(&mut icons, &before, since, true, &pair, true).is_none());
+        icons.0.pop();
+        assert!(retired_pair(&icons, &before, since, false).is_none());
+        let known = transfer_retired(&mut icons, &before, since, true, &pair, true).unwrap();
+        assert_eq!(icons.0.len(), 1);
+        assert_eq!((known.token, known.window, known.callback), (before.token, 200, 0x8002));
+    }
+
+    #[test]
+    fn accepted_guid_only_updates_existing_live_registration_but_never_redirects_callback() {
+        let before = Icon { id: Id::Guid(11), callback: 0x8001, adopted: false, ..snapshot() };
+        let mut icons = Icons(vec![before.clone()]);
+        let version = Message { op: SET_VERSION, flags: HAS_GUID, guid: Some(11), version: 4, ..Default::default() };
+        icons.learn_guid_only(false, &version, None, |_| true);
+        icons.learn_guid_only(true, &version, None, |_| false);
+        assert_eq!(icons.0[0].version, None);
+        icons.learn_guid_only(true, &version, None, |_| true);
+        assert_eq!(icons.0[0].version, Some(4));
+        let metadata = Message { op: MODIFY, flags: HAS_GUID | HAS_TIP | HAS_MESSAGE,
+            guid: Some(11), callback: 0x8002, tip: "new".into(), ..Default::default() };
+        assert!(icons.learn_guid_only(true, &metadata, None, |_| true));
+        assert_eq!((icons.0[0].window, icons.0[0].uid, icons.0[0].callback), (before.window, before.uid, before.callback));
+        let delete = Message { op: DELETE, ..version };
+        assert!(!icons.learn_guid_only(false, &delete, None, |_| false));
+        assert!(icons.learn_guid_only(true, &delete, None, |_| false));
+        assert!(icons.0.is_empty());
     }
 
     #[test]
