@@ -23,6 +23,7 @@ export const inTauri = "__TAURI_INTERNALS__" in window;
 /** Положение курсора в логических пикселях относительно окна. */
 export type Cursor = { x: number; y: number };
 export type Rect = { x: number; y: number; width: number; height: number };
+export type DockViewport = { width: number; height: number; scale: number };
 export type Battery = { percent: number; charging: boolean };
 export type Clip = {
   id: number;
@@ -196,7 +197,7 @@ type Commands = {
   convert_stop: [undefined, void];
   dock_status: [undefined, { rival: string }];
   dock_state: [undefined, DockState | null];
-  dock_region: [{ rects: Rect[] }, void];
+  dock_region: [{ rects: Rect[]; viewport: DockViewport }, void];
   dock_icon: [{ app: string; exe: string; window: number }, string | null];
   dock_window: [{ id: number; action: "activate" | "minimize" | "close" }, void];
   dock_end_task: [{ targets: TaskTarget[] }, void];
