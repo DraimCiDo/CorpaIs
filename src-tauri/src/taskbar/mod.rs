@@ -8,6 +8,7 @@ pub mod config;
 mod icons;
 mod keys;
 pub mod pictures;
+mod region;
 pub mod shell;
 pub mod start;
 pub mod switcher;
@@ -20,13 +21,14 @@ use std::thread;
 use std::time::Duration;
 
 use ::windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use ::windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR};
+use ::windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, HRGN, RGN_OR};
+use ::windows::Win32::UI::HiDpi::GetDpiForWindow;
 use ::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON};
 use ::windows::Win32::UI::Shell::{
     SHAppBarMessage, ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, WM_APP,
+    GetCursorPos, GetWindowInfo, GetWindowRect, SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, WINDOWINFO, WM_APP,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -174,7 +176,7 @@ fn hold(window: isize) {
     };
     let own = HWND(window as *mut _);
     let mut now = RECT::default();
-    if unsafe { GetWindowRect(own, &mut now) }.is_ok() && (now.left, now.top) != (place.left, place.top) {
+    if unsafe { GetWindowRect(own, &mut now) }.is_ok() && now != place {
         put(own, place);
     }
 }
@@ -196,9 +198,15 @@ fn arrange(app: &AppHandle, running: &mut Running, dock: &Dock) -> Result<(), St
                 let window = overlay(app, &label(index), "CorpaIs — панель задач").map_err(|e| e.to_string())?;
                 let own = handle(&window).map_or(0, |w| w.0 as isize);
                 // Занятая у края полоса сдвигает все окна, и своё тоже: оно возвращается.
+                let geometry = window.clone();
                 window.on_window_event(move |event| {
-                    if let WindowEvent::Moved(_) = event {
+                    if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
                         hold(own);
+                    }
+                    // На новом DPI размеры CSS могут не измениться. Регион при
+                    // этом должен быть пересчитан в физических пикселях.
+                    if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
+                        let _ = geometry.emit_to(geometry.label(), "dock-geometry", ());
                     }
                 });
                 window
@@ -353,26 +361,49 @@ pub fn dock_state() -> Option<State> {
     STATE.lock().ok()?.clone()
 }
 
+/// До успешного SetWindowRgn областью владеет вызывающая сторона.
+struct OwnedRegion(HRGN);
+impl OwnedRegion {
+    fn new([left, top, right, bottom]: [i32; 4]) -> Result<Self, String> {
+        let handle = unsafe { CreateRectRgn(left, top, right, bottom) };
+        if handle.is_invalid() {
+            Err("Не удалось создать область панели".into())
+        } else {
+            Ok(Self(handle))
+        }
+    }
+}
+impl Drop for OwnedRegion {
+    fn drop(&mut self) {
+        let _ = unsafe { DeleteObject(self.0.into()) };
+    }
+}
+
 /// Где окно панели принимает мышь: сама панель и открытые над ней списки.
 #[tauri::command(async)]
 pub fn dock_region(rects: Vec<Rect>, window: WebviewWindow) -> Result<(), String> {
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let own = handle(&window).ok_or("Нет окна")?;
-    unsafe {
-        let whole = CreateRectRgn(0, 0, 0, 0);
-        for r in rects {
-            let part = CreateRectRgn(
-                (r.x * scale).floor() as i32,
-                (r.y * scale).floor() as i32,
-                ((r.x + r.width) * scale).ceil() as i32,
-                ((r.y + r.height) * scale).ceil() as i32,
-            );
-            CombineRgn(Some(whole), Some(whole), Some(part), RGN_OR);
-            let _ = DeleteObject(part.into());
+    let scale = f64::from(unsafe { GetDpiForWindow(own) }) / 96.0;
+    // DOM rectangles use the client origin; Win32 regions use the outer window.
+    let mut info = WINDOWINFO { cbSize: size_of::<WINDOWINFO>() as u32, ..Default::default() };
+    unsafe { GetWindowInfo(own, &mut info) }.map_err(|e| e.to_string())?;
+    let origin = region::client_offset(
+        [info.rcWindow.left, info.rcWindow.top], [info.rcClient.left, info.rcClient.top],
+    ).ok_or("Неверное положение панели")?;
+    let whole = OwnedRegion::new([0, 0, 0, 0])?;
+    for r in rects {
+        let coords = region::pixels([r.x, r.y, r.width, r.height], scale, origin)
+            .ok_or("Неверные размеры области панели")?;
+        let part = OwnedRegion::new(coords)?;
+        if unsafe { CombineRgn(Some(whole.0), Some(whole.0), Some(part.0), RGN_OR) }.0 == 0 {
+            return Err("Не удалось объединить области панели".into());
         }
-        // Дальше областью владеет Windows.
-        SetWindowRgn(own, Some(whole), true);
     }
+    if unsafe { SetWindowRgn(own, Some(whole.0), true) } == 0 {
+        return Err("Не удалось обновить область панели".into());
+    }
+    // Windows забирает HRGN только после успеха; при отказе Drop освобождает его.
+    std::mem::forget(whole);
     Ok(())
 }
 
