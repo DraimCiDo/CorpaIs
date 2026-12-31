@@ -1,7 +1,7 @@
 // Своя панель задач: Пуск, поиск, программы, значки и часы.
 import { CSSProperties, PointerEvent, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { BatteryCharging, BatteryMedium, ChevronDown, ChevronUp, EthernetPort, MicOff, Pin as PinIcon, PinOff, Search, Settings2, SquareActivity, CircleX, Volume1, Volume2, VolumeX, Wifi, WifiOff, X } from "lucide-react";
+import { BatteryCharging, BatteryMedium, ChevronDown, ChevronUp, EthernetPort, MicOff, Pin as PinIcon, PinOff, Search, Settings2, SquareActivity, Skull, Volume1, Volume2, VolumeX, Wifi, WifiOff, X } from "lucide-react";
 import { formatClock } from "../behavior";
 import { Battery, Indicators, Rect, Switches, TrayView, Volume, call, inTauri, subscribe } from "../bridge";
 import { DockSettings, Settings, holidayNow, useSettings } from "../settings";
@@ -450,7 +450,7 @@ export function Dock() {
                     void call("dock_end_task", { targets: popup.end }).catch(fail);
                   }}
                 >
-                  <CircleX size={16} /><span className="line">{popup.end ? "Завершить принудительно?" : "Закрыть задачу"}</span>
+                  <Skull size={16} /><span className="line">{popup.end ? "Завершить принудительно?" : "Убить задачу"}</span>
                 </button>
               )}
             </>
