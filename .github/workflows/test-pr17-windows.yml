@@ -1,0 +1,61 @@
+# Test build only. No signing key, release, upload to Releases or main writes.
+name: CorpaIs Windows test (PR 17)
+on:
+  push:
+    branches: ["dot/test-pr17-steam-search"]
+permissions:
+  contents: read
+jobs:
+  windows-test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Configure isolated test installation
+        shell: pwsh
+        run: |
+          @{
+            productName = "CorpaIs Test"
+            identifier = "dev.corpais.island.test"
+            bundle = @{ createUpdaterArtifacts = $false }
+          } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 src-tauri/tauri.test.conf.json
+      - name: Build unsigned Windows test installer
+        run: npm run tauri -- build --bundles nsis --config src-tauri/tauri.test.conf.json
+      - name: Collect test binaries and SHA-256
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force test-artifacts | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe test-artifacts/
+          Get-ChildItem src-tauri/target/release -Filter *.exe -File | Copy-Item -Destination test-artifacts/
+          Get-ChildItem test-artifacts -Filter *.exe | ForEach-Object {
+            (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $_.Name
+          } | Set-Content -Encoding utf8 test-artifacts/SHA256SUMS.txt
+          @"
+          PR 17 (0.13.2-based): Steam game discovery/shortcut dedup, source 554f6be9845b6b9579839bb6de9780dd166268c5.
+          Test with an installed Steam game, e.g. search Dead for Deadlock. Confirm one game result, press Enter to launch via Steam.
+          Temporarily move its desktop shortcut and restart the test app to refresh its index; confirm the game still shows up.
+          Move the shortcut back; confirm one game result even with the shortcut, and that unrelated documents/custom shortcuts remain.
+          This build does NOT include PR 16 for Windows 10 taskbar hover and is not the 0.13.3 release.
+          Unofficial unsigned test build; no release or signing key.
+          Exit the regular CorpaIs before launching the test. Do not enable auto-start in the test.
+          Test configuration uses a separate app identifier.
+          "@ | Set-Content -Encoding utf8 test-artifacts/TEST-README.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CorpaIs-PR17-Windows-test
+          path: test-artifacts/
+          if-no-files-found: error
+          retention-days: 7
