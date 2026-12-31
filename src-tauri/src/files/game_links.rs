@@ -75,6 +75,28 @@ fn from_ini(text: &str) -> Option<String> {
     game_url(url?)
 }
 
+// A nonempty explicit URL and the actual backing shortcut/arguments are evidence
+// about the launch. Never let a bare target path erase special launch behavior.
+#[cfg(any(windows, test))]
+fn shell_identity(
+    url: Option<&str>,
+    backing: impl FnOnce() -> Option<Option<String>>,
+    path: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let explicit = match url.filter(|s| !s.is_empty()) {
+        Some(s) => Some(game_url(s)?),
+        None => None,
+    };
+    if let Some(candidate) = backing() {
+        let checked = candidate?;
+        return explicit
+            .as_ref()
+            .map_or(true, |s| s == &checked)
+            .then_some(checked);
+    }
+    explicit.or_else(path)
+}
+
 #[cfg(windows)]
 pub(super) mod win {
     use super::*;
@@ -116,36 +138,39 @@ pub(super) mod win {
     pub(in crate::files) unsafe fn app(item: &IShellItem, id: &str) -> Option<String> {
         let physical = |s: &str| shortcut(Path::new(s));
         let item2 = item.cast::<IShellItem2>().ok()?;
-        // If a backing shortcut is identifiable, its exact arguments take precedence.
-        // Do not fall back to the shell's args-free target if that shortcut is custom.
-        for path in [
-            super::super::display_name(item, SIGDN_FILESYSPATH),
-            property(&item2, &BEST_SHORTCUT),
-            Some(id.into()),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if Path::new(&path).extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("url") || ext.eq_ignore_ascii_case("lnk")
-            }) && Path::new(&path).is_absolute()
-            {
-                return physical(&path);
-            }
-        }
-        if let Some(args) = property(&item2, &ARGUMENTS).filter(|s| !s.is_empty()) {
-            return steam_command(
-                &property(&item2, &TARGET_PATH)?,
-                &args,
-                &crate::steam::root()?.join("steam.exe"),
-            );
-        }
-        property(&item2, &TARGET_URL)
-            .and_then(|u| game_url(&u))
-            .or_else(|| {
+        shell_identity(
+            property(&item2, &TARGET_URL).as_deref(),
+            || {
+                for path in [
+                    super::super::display_name(item, SIGDN_FILESYSPATH),
+                    property(&item2, &BEST_SHORTCUT),
+                    Some(id.into()),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if Path::new(&path).extension().is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("url") || ext.eq_ignore_ascii_case("lnk")
+                    }) && Path::new(&path).is_absolute()
+                    {
+                        return Some(physical(&path));
+                    }
+                }
+                property(&item2, &ARGUMENTS)
+                    .filter(|s| !s.is_empty())
+                    .map(|args| {
+                        steam_command(
+                            &property(&item2, &TARGET_PATH)?,
+                            &args,
+                            &crate::steam::root()?.join("steam.exe"),
+                        )
+                    })
+            },
+            || {
                 let path = property(&item2, &TARGET_PATH)?;
                 game_url(&path).or_else(|| physical(&path))
-            })
+            },
+        )
     }
     fn steam_command(target: &str, args: &str, exe: &Path) -> Option<String> {
         if !target
@@ -228,6 +253,23 @@ pub(super) mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shell_url_and_backing_take_precedence_over_a_bare_path() {
+        let bare = || game_url("steam://run/123");
+        for custom in ["steam://run/123/--custom", "https://example.test/123"] {
+            assert_eq!(shell_identity(Some(custom), || Some(bare()), bare), None);
+        }
+        assert_eq!(shell_identity(None, || Some(None), bare), None);
+        assert_eq!(
+            shell_identity(Some("steam://run/124"), || Some(bare()), bare),
+            None
+        );
+        assert_eq!(
+            shell_identity(Some("steam://run/123"), || Some(bare()), bare),
+            bare()
+        );
+        assert_eq!(shell_identity(None, || None, bare), bare());
+    }
     #[test]
     fn internet_shortcut_uses_only_unambiguous_launch_urls() {
         let steam = "steam://rungameid/1422450";

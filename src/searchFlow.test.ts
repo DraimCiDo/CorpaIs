@@ -19,6 +19,10 @@ it("orders by title relevance across sources; removes only a matching Epic short
   expect(mergeHits([app], [link])).toEqual([app, link]); // unrelated .url with same title stays
   expect(mergeHits([app], [{ ...link, gameUrl: game.replace("item", "other") }])).toHaveLength(2);
   expect(mergeHits([app], [{ ...link, gameUrl: game.replace("action=launch", "action=other") }])).toHaveLength(2);
+  for (const suffix of ["&args=-safe", "&silent=false", "#custom", "&action=other"]) {
+    expect(mergeHits([app], [{ ...link, gameUrl: game + suffix }])).toHaveLength(2);
+  }
+  expect(mergeHits([app, { ...app, target: game.replace("ns", "another") }], [{ ...link, gameUrl: legacy }])).toHaveLength(3);
   expect(mergeHits([app], [link, { ...folder, target: "C:\\other\\Forest" }, folder])).toHaveLength(4);
 });
 

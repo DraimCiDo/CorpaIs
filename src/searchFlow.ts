@@ -45,9 +45,11 @@ function gameId(raw?: string): string[] | null {
   if (!raw?.startsWith("com.epicgames.launcher://apps/")) return null;
   try {
     const url = new URL(raw);
-    if (url.searchParams.get("action") !== "launch") return null;
+    if (url.hash || url.searchParams.get("action") !== "launch" ||
+      url.searchParams.getAll("action").length !== 1 || url.searchParams.getAll("silent").length > 1 ||
+      [...url.searchParams].some(([k, v]) => k !== "action" && (k !== "silent" || v !== "true"))) return null;
     const ids = decodeURIComponent(url.pathname.slice(1)).split(":");
-    return (ids.length === 1 || ids.length === 3) && ids.every(Boolean) ? ["epic", ...ids] : null;
+    return (ids.length === 1 || ids.length === 3) && ids.every((id) => /^[A-Za-z0-9._~-]{1,128}$/.test(id) && id !== "." && id !== "..") ? ["epic", ...ids] : null;
   } catch { return null; }
 }
 
@@ -60,7 +62,8 @@ export function mergeHits<T extends Ranked>(apps: T[], files: T[]): T[] {
   const seen = new Set<string>();
   const entries = [...apps, ...files.filter((f) => {
     const id = gameId(f.gameUrl);
-    return !id || !games.some((app) => sameGame(id, app));
+    // A legacy Epic artifact name can match more than one namespace; in that case preserve it.
+    return !id || new Set(games.filter((app) => sameGame(id, app)).map((app) => JSON.stringify(app))).size !== 1;
   })].filter((r) => {
     if (!r.target || seen.has(r.target)) return false;
     seen.add(r.target);
