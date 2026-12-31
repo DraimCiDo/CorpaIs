@@ -3,7 +3,7 @@ import { CSSProperties, PointerEvent, ReactNode, useCallback, useEffect, useLayo
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BatteryCharging, BatteryMedium, ChevronDown, ChevronUp, EthernetPort, MicOff, Pin as PinIcon, PinOff, Search, Settings2, SquareActivity, Skull, Volume1, Volume2, VolumeX, Wifi, WifiOff, X } from "lucide-react";
 import { formatClock } from "../behavior";
-import { Battery, Indicators, Rect, Switches, TrayView, Volume, call, inTauri, subscribe } from "../bridge";
+import { Battery, Indicators, Switches, TrayView, Volume, call, inTauri, subscribe } from "../bridge";
 import { DockSettings, Settings, holidayNow, useSettings } from "../settings";
 import { openSettings } from "../settingsPage";
 import { usePoll } from "../usePoll";
@@ -15,6 +15,7 @@ import { WindowCards } from "./WindowCards";
 import { Action, DockState, Group, TaskTarget, taskTargets, trayClickKind, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
 import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
+import { dockRegion, dockRects } from "./region";
 import "./dock.css";
 
 const SCREEN = inTauri ? Number(getCurrentWindow().label.slice(5)) || 0 : 0;
@@ -109,16 +110,13 @@ export function Dock() {
   const calling = groups.some((g) => g.windows.some((w) => w.flashing));
   const covered = dock.autoHide === "always" || (dock.autoHide === "maximized" && state.covered[SCREEN]);
   const hidden = covered && !hovered && !popup && !started && !calling && !failure && !dragged && !trayPressing;
-  const [away, setAway] = useState(false);
+  const [slidAway, setAway] = useState(false);
+  const away = hidden && slidAway;
   useEffect(() => {
     if (!hidden) return setAway(false);
     const timer = setTimeout(() => setAway(true), SLIDE);
     return () => clearTimeout(timer);
   }, [hidden]);
-  useEffect(() => {
-    // Окно поверх игры мешало бы ей рисовать напрямую на экран.
-    void call("set_window_visible", { on: !gone });
-  }, [gone]);
   // Queue mode changes: don't let an earlier outside-watch request overwrite
   // the drag mode when the pointer crosses the transparent gap.
   const watch = useRef<Promise<unknown>>(Promise.resolve());
@@ -157,56 +155,56 @@ export function Dock() {
   // Область, где окно принимает мышь: панель, открытый список и подсказка.
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const sent = useRef("");
-  // Просьбы уходят по одной: обогнавшая прошлую оставила бы старый вырез.
-  const region = useRef<{ busy: boolean; next: Rect[] | null }>({ busy: false, next: null });
-  const cutOut = useCallback(async (rects: Rect[]) => {
-    const line = region.current;
-    line.next = rects;
-    if (line.busy) return;
-    line.busy = true;
-    while (line.next) {
-      const next = line.next;
-      line.next = null;
-      await call("dock_region", { rects: next }).catch(console.error);
-    }
-    line.busy = false;
-  }, []);
-  const measure = useCallback(() => {
+  const [region] = useState(() => dockRegion((rects, viewport) => call("dock_region", { rects, viewport }), console.error));
+  const measure = useCallback((force = false) => {
     if (!root.current || !bar.current) return;
-    const area = bar.current.getBoundingClientRect();
-    // По высоте место берётся по вёрстке: сдвиг прячущейся панели в расчёт не идёт.
-    const { left } = area;
-    const rects: Rect[] = [];
-    if (away) {
-      rects.push({ x: left, y: dock.edge === "top" ? 0 : window.innerHeight - 2, width: area.width, height: 2 });
-    } else {
-      // Запас на увеличенный значок и тень.
-      const side = festive ? 10 : 6;
-      const over = hovered && dock.zoom ? 22 : side;
-      const top = dock.edge === "top" ? 0 : bar.current.offsetTop - over;
-      const bottom = dock.edge === "top" ? bar.current.offsetTop + bar.current.offsetHeight + over : window.innerHeight;
-      rects.push({ x: left - side, y: top, width: area.width + 2 * side, height: bottom - top });
-      // Тоже по вёрстке: пока карточка появляется, она ещё не на своём месте.
-      for (const { offsetLeft, offsetTop, offsetWidth, offsetHeight } of root.current.querySelectorAll<HTMLElement>("[data-hit]")) {
-        rects.push({ x: offsetLeft - offsetWidth / 2 - 6, y: offsetTop - 6, width: offsetWidth + 12, height: offsetHeight + 12 });
-      }
-    }
-    const next = JSON.stringify(rects);
-    if (next === sent.current) return;
-    sent.current = next;
-    void cutOut(rects);
-  }, [away, hovered, festive, dock.zoom, dock.edge]);
-  useLayoutEffect(measure);
+    // По горизонтали учитываем CSS translate и дробные координаты. По высоте
+    // берём положение в вёрстке, а не промежуточный кадр анимации.
+    const layout = (el: HTMLElement) => {
+      const area = el.getBoundingClientRect();
+      return { x: area.left, y: el.offsetTop, width: area.width, height: area.height };
+    };
+    const side = festive ? 10 : 6;
+    const rects = dockRects(layout(bar.current),
+      Array.from(root.current.querySelectorAll<HTMLElement>("[data-hit]"), layout),
+      window.innerHeight, dock.edge === "top", away, side, hovered && dock.zoom ? 22 : side);
+    region.update(rects, { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio }, force);
+  }, [region, away, hovered, festive, dock.zoom, dock.edge]);
+  const measureLatest = useRef(measure);
+  measureLatest.current = measure;
+  useLayoutEffect(() => measure());
+  useEffect(() => () => region.dispose(), [region]);
   useEffect(() => {
-    const watcher = new ResizeObserver(measure);
+    const remeasure = () => measureLatest.current();
+    const watcher = new ResizeObserver(remeasure);
     watcher.observe(bar.current!);
-    window.addEventListener("resize", measure);
+    watcher.observe(root.current!);
+    window.addEventListener("resize", remeasure);
+    // DPI может смениться при той же ширине и высоте страницы.
+    let resolution: MediaQueryList;
+    const watchScale = () => {
+      resolution?.removeEventListener("change", watchScale);
+      resolution = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      resolution.addEventListener("change", watchScale);
+      remeasure();
+    };
+    watchScale();
+    const stop = subscribe("dock-geometry", () => measureLatest.current(true));
     return () => {
       watcher.disconnect();
-      window.removeEventListener("resize", measure);
+      window.removeEventListener("resize", remeasure);
+      resolution?.removeEventListener("change", watchScale);
+      stop();
     };
-  }, [measure]);
+  }, []);
+  useEffect(() => {
+    // Возвращая окно после полноэкранного режима, обновляем и вырез.
+    let stale = false;
+    void call("set_window_visible", { on: !gone }).then(() => {
+      if (!gone && !stale) measureLatest.current(true);
+    }).catch(console.error);
+    return () => { stale = true; };
+  }, [gone]);
 
   const launch = (group: Group) =>
     void call("open_target", { target: group.pin?.target ?? (group.app ? `shell:AppsFolder\\${group.app}` : group.exe), admin: false })
@@ -415,11 +413,12 @@ export function Dock() {
   } as CSSProperties;
   const opened = popup && "key" in popup ? groups.find((g) => g.key === popup.key) : undefined;
 
-  // Последнее окно закрыли прямо отсюда: показывать больше нечего.
-  const gathered = popup?.kind === "windows" && !opened?.windows.length;
-  useEffect(() => {
-    if (gathered) setPopup(null);
-  }, [gathered]);
+  // Ушедшая программа не оставляет пустую карточку. Для трея отдельное правило при перетаскивании.
+  const emptyPopup = popup?.kind === "windows" ? !opened?.windows.length
+    : popup?.kind === "app" ? !opened : false;
+  useLayoutEffect(() => {
+    if (emptyPopup) setPopup((current) => current === popup ? null : current);
+  }, [emptyPopup, popup]);
 
   return (
     <div
@@ -544,7 +543,7 @@ export function Dock() {
         {ghost.picture ? <img src={ghost.picture} alt="" draggable={false} /> : <SquareActivity size={18} />}
       </span>}
       {(failure || tip) && !hidden && <Float x={failure ? window.innerWidth * (0.5 + dock.offset / 200) : tip!.x} className="dock-tip" placed={measure}>{failure || tip!.text}</Float>}
-      {popup && !failure && (
+      {popup && !failure && !emptyPopup && (
         <Float key={popup.kind} x={popup.x} className={`dock-popup is-${popup.kind}`} placed={measure}>
           {popup.kind === "tray" && <div data-tray-zone="hidden" className={`dock-more${trayDrag?.over === "hidden" ? " is-drop-target" : ""}`}>
             {moreIcons.map((icon) => trayButton(icon, "hidden"))}
@@ -631,7 +630,7 @@ function Float({ x, className, placed, children }: { x: number; className: strin
   const [left, setLeft] = useState(x);
   const place = () => {
     if (!card.current) return;
-    const half = card.current.offsetWidth / 2 + 8;
+    const half = card.current.getBoundingClientRect().width / 2 + 8;
     setLeft(Math.round(Math.max(half, Math.min(window.innerWidth - half, x))));
   };
   const latest = useRef({ place, placed });
@@ -645,7 +644,13 @@ function Float({ x, className, placed, children }: { x: number; className: strin
       latest.current.placed();
     });
     watcher.observe(card.current!);
-    return () => watcher.disconnect();
+    // Если меняется ширина окна, край карточки может сдвинуться при том же размере.
+    const resize = () => latest.current.place();
+    window.addEventListener("resize", resize);
+    return () => {
+      watcher.disconnect();
+      window.removeEventListener("resize", resize);
+    };
   }, []);
   return <div ref={card} data-hit className={className} style={{ left }}>{children}</div>;
 }
