@@ -81,7 +81,7 @@ fn chip(all: &[u8]) -> Chip {
 fn cores(by_class: &BTreeMap<u8, usize>) -> String {
     let all: usize = by_class.values().sum();
     match by_class.values().copied().collect::<Vec<_>>()[..] {
-        [saving, fast] => format!("{all} ({fast} быстрых, {saving} экономных)"),
+        [saving, fast] => crate::trf!("{all} ({fast} быстрых, {saving} экономных)", "{all} ({fast} performance, {saving} efficiency)"),
         _ => all.to_string(),
     }
 }
@@ -98,9 +98,9 @@ fn processor(m: &Machine) -> Vec<Fact> {
     }
     let bytes: Vec<u8> = buf.iter().flat_map(|v| v.to_ne_bytes()).collect();
     let chip = chip(&bytes[..(len as usize).min(bytes.len())]);
-    let mut facts = vec![fact("Базовая частота", words::ghz(m.mhz as f32)), fact("Разъёмы", chip.sockets.to_string()), fact("Ядра", cores(&chip.cores)), fact("Логические ядра", m.logical.to_string())];
-    facts.push(fact("Виртуализация", if can_virtualize() { "Включена" } else { "Выключена" }));
-    for (level, name) in [(1, "Кэш L1"), (2, "Кэш L2"), (3, "Кэш L3")] {
+    let mut facts = vec![fact(crate::i18n::tr("Базовая частота", "Base frequency"), words::ghz(m.mhz as f32)), fact(crate::i18n::tr("Разъёмы", "Sockets"), chip.sockets.to_string()), fact(crate::i18n::tr("Ядра", "Cores"), cores(&chip.cores)), fact(crate::i18n::tr("Логические ядра", "Logical processors"), m.logical.to_string())];
+    facts.push(fact(crate::i18n::tr("Виртуализация", "Virtualization"), if can_virtualize() { crate::i18n::tr("Включена", "Enabled") } else { crate::i18n::tr("Выключена", "Disabled") }));
+    for (level, name) in [(1, crate::i18n::tr("Кэш L1", "L1 cache")), (2, crate::i18n::tr("Кэш L2", "L2 cache")), (3, crate::i18n::tr("Кэш L3", "L3 cache"))] {
         if chip.caches[level] > 0 {
             facts.push(fact(name, words::cache(chip.caches[level])));
         }
@@ -156,7 +156,7 @@ fn modules(table: &[u8]) -> (Vec<Module>, usize) {
                 let form = match e.get(0x0E) {
                     Some(0x09) => "DIMM",
                     Some(0x0D) => "SODIMM",
-                    Some(0x0B) => "Распаяна",
+                    Some(0x0B) => crate::i18n::tr("Распаяна", "Soldered"),
                     Some(0x0F) => "FB-DIMM",
                     _ => "",
                 };
@@ -189,15 +189,15 @@ fn memory() -> Vec<Fact> {
     let mut facts = Vec::new();
     if let Some(first) = all.first() {
         let speed = all.iter().map(|m| m.speed).min().unwrap_or(0);
-        facts.extend((speed > 0).then(|| fact("Частота", format!("{speed} МТ/с"))));
-        facts.push(fact("Занято разъёмов", format!("{} из {slots}", all.len())));
-        facts.extend([("Тип", first.kind), ("Форм-фактор", first.form)].into_iter().filter(|(_, v)| !v.is_empty()).map(|(n, v)| fact(n, v)));
-        facts.push(fact("Модули", all.iter().map(|m| words::size(m.bytes)).collect::<Vec<_>>().join(" + ")));
-        facts.extend(Some(&first.maker).filter(|m| !m.is_empty() && !m.starts_with("Unknown")).map(|m| fact("Производитель", m)));
+        facts.extend((speed > 0).then(|| fact(crate::i18n::tr("Частота", "Speed"), crate::trf!("{speed} МТ/с", "{speed} MT/s"))));
+        facts.push(fact(crate::i18n::tr("Занято разъёмов", "Slots used"), crate::trf!("{} из {slots}", "{} of {slots}", all.len())));
+        facts.extend([(crate::i18n::tr("Тип", "Type"), first.kind), (crate::i18n::tr("Форм-фактор", "Form factor"), first.form)].into_iter().filter(|(_, v)| !v.is_empty()).map(|(n, v)| fact(n, v)));
+        facts.push(fact(crate::i18n::tr("Модули", "Modules"), all.iter().map(|m| words::size(m.bytes)).collect::<Vec<_>>().join(" + ")));
+        facts.extend(Some(&first.maker).filter(|m| !m.is_empty() && !m.starts_with("Unknown")).map(|m| fact(crate::i18n::tr("Производитель", "Manufacturer"), m)));
     }
     let mut kb = 0u64;
     if unsafe { GetPhysicallyInstalledSystemMemory(&mut kb) }.is_ok() {
-        facts.push(fact("Занято оборудованием", words::size((kb << 10).saturating_sub(sys::memory().total))));
+        facts.push(fact(crate::i18n::tr("Занято оборудованием", "Hardware reserved"), words::size((kb << 10).saturating_sub(sys::memory().total))));
     }
     facts
 }
@@ -211,15 +211,15 @@ fn disk_facts() -> Vec<(Part, Vec<Fact>)> {
             let letters: Vec<&str> = d.letters.split(' ').filter(|l| !l.is_empty()).collect();
             // One that is locked says nothing.
             let rooms: Vec<(&str, u64, u64)> = letters.iter().filter_map(|l| room(l).map(|(free, all)| (*l, free, all))).collect();
-            let is = |yes: bool| if yes { "Да" } else { "Нет" };
-            let mut facts = vec![wide("Модель", d.name.clone()), fact("Ёмкость", words::size(d.size)), fact("Размечено", words::size(rooms.iter().map(|r| r.2).sum())), fact("Свободно", words::size(rooms.iter().map(|r| r.1).sum()))];
-            facts.push(fact("Тип", if d.kind.is_empty() { "Неизвестен" } else { d.kind }));
-            facts.push(fact("Системный диск", is(letters.iter().any(|l| **l == system))));
-            facts.push(fact("Файл подкачки", is(letters.iter().any(|l| paged.iter().any(|p| p.to_uppercase().contains(&format!(r"\{l}")))))));
-            facts.push(fact("Состояние", d.state()));
-            facts.extend(d.health.and_then(|h| h.celsius).map(|c| fact("Температура", format!("{c} °C"))));
+            let is = |yes: bool| if yes { crate::i18n::tr("Да", "Yes") } else { crate::i18n::tr("Нет", "No") };
+            let mut facts = vec![wide(crate::i18n::tr("Модель", "Model"), d.name.clone()), fact(crate::i18n::tr("Ёмкость", "Capacity"), words::size(d.size)), fact(crate::i18n::tr("Размечено", "Formatted"), words::size(rooms.iter().map(|r| r.2).sum())), fact(crate::i18n::tr("Свободно", "Free"), words::size(rooms.iter().map(|r| r.1).sum()))];
+            facts.push(fact(crate::i18n::tr("Тип", "Type"), if d.kind.is_empty() { crate::i18n::tr("Неизвестен", "Unknown") } else { d.kind }));
+            facts.push(fact(crate::i18n::tr("Системный диск", "System disk"), is(letters.iter().any(|l| **l == system))));
+            facts.push(fact(crate::i18n::tr("Файл подкачки", "Page file"), is(letters.iter().any(|l| paged.iter().any(|p| p.to_uppercase().contains(&format!(r"\{l}")))))));
+            facts.push(fact(crate::i18n::tr("Состояние", "Status"), d.state()));
+            facts.extend(d.health.and_then(|h| h.celsius).map(|c| fact(crate::i18n::tr("Температура", "Temperature"), format!("{c} °C"))));
             if letters.len() > 1 {
-                facts.push(wide("Свободно на разделах", rooms.iter().map(|(l, free, all)| format!("{l} {} из {}", words::size(*free), words::size(*all))).collect::<Vec<_>>().join("  ·  ")));
+                facts.push(wide(crate::i18n::tr("Свободно на разделах", "Free on partitions"), rooms.iter().map(|(l, free, all)| crate::trf!("{l} {} из {}", "{l} {} of {}", words::size(*free), words::size(*all))).collect::<Vec<_>>().join("  ·  ")));
             }
             (Part { kind: Metric::Disk, id: d.number.into() }, facts)
         })
@@ -278,14 +278,14 @@ fn networks() -> Vec<(Part, Vec<Fact>)> {
             let join = |all: &[IpAddr], four: bool| all.iter().filter(|i| i.is_ipv4() == four).map(IpAddr::to_string).collect::<Vec<_>>().join(", ");
             let any = |all: &[IpAddr]| all.iter().map(IpAddr::to_string).collect::<Vec<_>>().join(", ");
             let profile = a.AdapterName.to_string().ok().and_then(|n| profiles.get(&n.to_uppercase()).cloned());
-            let mut facts = vec![wide("Адаптер", a.Description.to_string().unwrap_or_default())];
-            facts.extend(profile.as_ref().map(|p| fact("Сеть", p.0.clone())));
-            facts.push(fact("Тип", if a.IfType == WIFI { "Wi-Fi" } else { "Кабель" }));
-            facts.push(fact("Скорость подключения", if a.TransmitLinkSpeed == a.ReceiveLinkSpeed { words::bits(a.ReceiveLinkSpeed) } else { format!("{} приём, {} отдача", words::bits(a.ReceiveLinkSpeed), words::bits(a.TransmitLinkSpeed)) }));
-            facts.extend(profile.and_then(|p| p.1).map(|bars| fact("Сигнал", format!("{bars} из 5"))));
+            let mut facts = vec![wide(crate::i18n::tr("Адаптер", "Adapter"), a.Description.to_string().unwrap_or_default())];
+            facts.extend(profile.as_ref().map(|p| fact(crate::i18n::tr("Сеть", "Network"), p.0.clone())));
+            facts.push(fact(crate::i18n::tr("Тип", "Type"), if a.IfType == WIFI { "Wi-Fi" } else { crate::i18n::tr("Кабель", "Ethernet") }));
+            facts.push(fact(crate::i18n::tr("Скорость подключения", "Link speed"), if a.TransmitLinkSpeed == a.ReceiveLinkSpeed { words::bits(a.ReceiveLinkSpeed) } else { crate::trf!("{} приём, {} отдача", "{} receive, {} send", words::bits(a.ReceiveLinkSpeed), words::bits(a.TransmitLinkSpeed)) }));
+            facts.extend(profile.and_then(|p| p.1).map(|bars| fact(crate::i18n::tr("Сигнал", "Signal"), crate::trf!("{bars} из 5", "{bars} of 5"))));
             let physical: Vec<String> = a.PhysicalAddress[..(a.PhysicalAddressLength as usize).min(8)].iter().map(|b| format!("{b:02X}")).collect();
-            facts.push(fact("Физический адрес", physical.join("-")));
-            facts.extend([fact("IPv4", join(&ips, true)), fact("Шлюз", any(&gates)), wide("IPv6", join(&ips, false)), wide("DNS", any(&names))].into_iter().filter(|f| !f.value.is_empty()));
+            facts.push(fact(crate::i18n::tr("Физический адрес", "Physical address"), physical.join("-")));
+            facts.extend([fact("IPv4", join(&ips, true)), fact(crate::i18n::tr("Шлюз", "Gateway"), any(&gates)), wide("IPv6", join(&ips, false)), wide("DNS", any(&names))].into_iter().filter(|f| !f.value.is_empty()));
             found.push((Part { kind: Metric::Network, id: a.Luid.Value }, facts));
         }
     }
@@ -317,33 +317,33 @@ fn card(c: &Card) -> Vec<Fact> {
         .find_map(|k| place(&text(&k, "LocationInformation")?));
     let mut facts = Vec::new();
     if let Some(k) = driver {
-        facts.extend(text(&k, "DriverVersion").map(|v| fact("Драйвер", v)));
-        facts.extend(text(&k, "DriverDate").and_then(|d| day(&d)).map(|v| fact("Дата драйвера", v)));
+        facts.extend(text(&k, "DriverVersion").map(|v| fact(crate::i18n::tr("Драйвер", "Driver"), v)));
+        facts.extend(text(&k, "DriverDate").and_then(|d| day(&d)).map(|v| fact(crate::i18n::tr("Дата драйвера", "Driver date"), v)));
     }
     facts.extend(level.and_then(directx).map(|v| fact("DirectX", v)));
-    facts.extend((c.own > 0).then(|| fact("Своя память", words::size(c.own))));
-    facts.extend((c.shared > 0).then(|| fact("Общая память", words::size(c.shared))));
-    facts.extend(place.map(|p| fact("Расположение", p)));
+    facts.extend((c.own > 0).then(|| fact(crate::i18n::tr("Своя память", "Dedicated memory"), words::size(c.own))));
+    facts.extend((c.shared > 0).then(|| fact(crate::i18n::tr("Общая память", "Shared memory"), words::size(c.shared))));
+    facts.extend(place.map(|p| fact(crate::i18n::tr("Расположение", "Location"), p)));
     facts
 }
 
 /// 0xC100 is "12 (уровень 12.1)".
 fn directx(level: u64) -> Option<String> {
     let (major, minor) = (level >> 12 & 0xF, level >> 8 & 0xF);
-    (major >= 11).then(|| format!("12 (уровень {major}.{minor})"))
+    (major >= 11).then(|| crate::trf!("12 (уровень {major}.{minor})", "12 (feature level {major}.{minor})"))
 }
 
 /// `…;(1,0,0)` is "PCI bus 1, device 0".
 fn place(text: &str) -> Option<String> {
     let mut numbers = text.strip_suffix(')')?.rsplit_once('(')?.1.split(',').map(|n| n.trim().parse::<u32>());
-    Some(format!("Шина PCI {}, устройство {}", numbers.next()?.ok()?, numbers.next()?.ok()?))
+    Some(crate::trf!("Шина PCI {}, устройство {}", "PCI bus {}, device {}", numbers.next()?.ok()?, numbers.next()?.ok()?))
 }
 
 /// "11-28-2026" is "28 ноября 2026".
 fn day(text: &str) -> Option<String> {
     let mut parts = text.split('-').map(|p| p.parse::<usize>().ok());
     let (month, day, year) = (parts.next()??, parts.next()??, parts.next()??);
-    Some(format!("{day} {} {year}", words::MONTHS.get(month.checked_sub(1)?)?))
+    Some(format!("{day} {} {year}", words::month(month.checked_sub(1)?)?))
 }
 
 /// The names of the keys in one of the machine's.

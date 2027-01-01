@@ -1,3 +1,4 @@
+import { tr, localizeLabels } from "./islandI18n";
 // Окно поверх замороженного кадра: выделение с разметкой, пипетка и чтение QR.
 import { PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Droplets, Highlighter, Pencil, Square, Type, Undo2, X } from "lucide-react";
@@ -12,12 +13,12 @@ type Tool = "arrow" | "pencil" | "box" | "marker" | "text" | "blur";
 type Shape = { tool: Tool; from: Point; to: Point; color: string; text?: string; points?: Point[] };
 
 const TOOLS = [
-  ["arrow", "Стрелка", ArrowUpRight],
-  ["pencil", "Карандаш", Pencil],
-  ["box", "Рамка", Square],
-  ["marker", "Маркер", Highlighter],
-  ["text", "Текст", Type],
-  ["blur", "Размытие", Droplets],
+  localizeLabels(["arrow", "Стрелка", ArrowUpRight], [[1,"Стрелка","Arrow"]]),
+  localizeLabels(["pencil", "Карандаш", Pencil], [[1,"Карандаш","Pencil"]]),
+  localizeLabels(["box", "Рамка", Square], [[1,"Рамка","Rectangle"]]),
+  localizeLabels(["marker", "Маркер", Highlighter], [[1,"Маркер","Highlighter"]]),
+  localizeLabels(["text", "Текст", Type], [[1,"Текст","Text"]]),
+  localizeLabels(["blur", "Размытие", Droplets], [[1,"Размытие","Blur"]]),
 ] as const;
 const COLORS = ["#ff453a", "#ffd60a", "#32d74b", "#0a84ff", "#ffffff", "#000000"];
 
@@ -128,7 +129,7 @@ export function Capture() {
     out.height = selection.height;
     out.getContext("2d")!.drawImage(canvas.current, selection.x, selection.y, selection.width, selection.height, 0, 0, out.width, out.height);
     const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
-    if (!blob) return setMessage("Не удалось сохранить");
+    if (!blob) return setMessage(tr("Не удалось сохранить", "Could not save"));
     await saveCapture(new Uint8Array(await blob.arrayBuffer())).catch((e) => setMessage(String(e)));
   }, [selection]);
 
@@ -155,7 +156,7 @@ export function Capture() {
     if (code?.data) void call("capture_close", { result: ["qr", code.data] });
     else {
       setSelection(null);
-      setMessage("QR-код не найден. Выделите его или нажмите Esc");
+      setMessage(tr("QR-код не найден. Выделите его или нажмите Esc", "QR code not found. Select it or press Esc"));
     }
   };
 
@@ -167,13 +168,13 @@ export function Capture() {
     out.height = area.height * zoom;
     out.getContext("2d")!.drawImage(canvas.current!, area.x, area.y, area.width, area.height, 0, 0, out.width, out.height);
     const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
-    setMessage("Распознаю…");
+    setMessage(tr("Распознаю…", "Recognizing…"));
     try {
       const text = await recognizeText(new Uint8Array(await blob!.arrayBuffer()));
       if (text.trim()) await call("capture_close", { result: ["ocr", text] });
       else {
         setSelection(null);
-        setMessage("Текст не найден. Выделите другую область или нажмите Esc");
+        setMessage(tr("Текст не найден. Выделите другую область или нажмите Esc", "No text found. Select another area or press Esc"));
       }
     } catch (error) {
       setSelection(null);
@@ -250,10 +251,10 @@ export function Capture() {
   const marking = selection && (mode === "shot" || mode === "edit") && !start.current;
   const hint =
     message ||
-    (mode === "color" ? "Щёлкните по нужному цвету · Esc — отмена"
-      : mode === "qr" ? "Выделите QR-код или щёлкните по экрану · Esc — отмена"
-      : mode === "ocr" && !selection ? "Выделите текст · Esc — отмена"
-      : !selection ? "Выделите область · Esc — отмена" : "");
+    (mode === "color" ? tr("Щёлкните по нужному цвету · Esc — отмена", "Click a color · Esc to cancel")
+      : mode === "qr" ? tr("Выделите QR-код или щёлкните по экрану · Esc — отмена", "Select the QR code or click the screen · Esc to cancel")
+      : mode === "ocr" && !selection ? tr("Выделите текст · Esc — отмена", "Select text · Esc to cancel")
+      : !selection ? tr("Выделите область · Esc — отмена", "Select an area · Esc to cancel") : "");
 
   return (
     <div className="capture" onContextMenu={(e) => e.preventDefault()}>
@@ -296,13 +297,13 @@ export function Capture() {
           {COLORS.map((c) => (
             <button key={c} className="dot" style={{ background: c }} title={c} aria-pressed={color === c} onClick={() => setColor(c)} />
           ))}
-          <button title="Отменить (Ctrl+Z)" disabled={!shapes.length} onClick={() => setShapes((s) => s.slice(0, -1))}>
+          <button title={tr("Отменить (Ctrl+Z)", "Undo (Ctrl+Z)")} disabled={!shapes.length} onClick={() => setShapes((s) => s.slice(0, -1))}>
             <Undo2 size={17} />
           </button>
-          <button title="Отмена (Esc)" onClick={cancel}>
+          <button title={tr("Отмена (Esc)", "Cancel (Esc)")} onClick={cancel}>
             <X size={17} />
           </button>
-          <button className="done" title="В буфер и в папку (Enter)" onClick={() => void save()}>
+          <button className="done" title={tr("В буфер и в папку (Enter)", "Copy and save (Enter)")} onClick={() => void save()}>
             <Check size={17} />
           </button>
         </div>

@@ -60,7 +60,7 @@ fn known(service: &str) -> Result<&str, String> {
     SERVICES
         .into_iter()
         .find(|id| *id == service)
-        .ok_or_else(|| "Неизвестный ИИ".into())
+        .ok_or_else(|| crate::i18n::tr("Неизвестный ИИ", "Unknown AI").into())
 }
 
 /// Файл острова называется по-старому: ключ из прежних версий остаётся на месте.
@@ -101,11 +101,11 @@ fn is_local(url: &Url) -> bool {
 
 /// Без шифрования ключ можно отправить только на этот же компьютер.
 fn base(address: &str) -> Result<Url, String> {
-    let url = Url::parse(address.trim()).map_err(|_| "Неверный адрес API".to_string())?;
+    let url = Url::parse(address.trim()).map_err(|_| crate::i18n::tr("Неверный адрес API", "Invalid API address").to_string())?;
     if url.scheme() == "https" || (url.scheme() == "http" && is_local(&url)) {
         Ok(url)
     } else {
-        Err("Адрес API должен начинаться с https://".into())
+        Err(crate::i18n::tr("Адрес API должен начинаться с https://", "The API address must start with https://").into())
     }
 }
 
@@ -120,7 +120,7 @@ pub fn client(config: &Config) -> Result<Client, String> {
     let mut builder = Client::builder().connect_timeout(Duration::from_secs(15));
     if !config.proxy.trim().is_empty() {
         let proxy = reqwest::Proxy::all(config.proxy.trim())
-            .map_err(|_| "Неверный адрес прокси".to_string())?;
+            .map_err(|_| crate::i18n::tr("Неверный адрес прокси", "Invalid proxy address").to_string())?;
         builder = builder.proxy(proxy);
     }
     builder.build().map_err(|e| e.to_string())
@@ -144,12 +144,12 @@ impl Service {
             config.model = FREE_MODEL.into();
         }
         if config.base_url.is_empty() {
-            return Err("Сначала подключите этот ИИ на вкладке «Чат»".into());
+            return Err(crate::i18n::tr("Сначала подключите этот ИИ на вкладке «Чат»", "Connect this AI in the Chat tab first").into());
         }
         let url = base(&config.base_url)?;
         let key = if free { None } else { read_key(dir, service) };
         if key.is_none() && !free && !is_local(&url) {
-            return Err("Не задан ключ API".into());
+            return Err(crate::i18n::tr("Не задан ключ API", "No API key is configured").into());
         }
         Ok(Self {
             client: client(&config)?,
@@ -175,9 +175,9 @@ impl Service {
 
 pub fn network(error: reqwest::Error) -> String {
     if error.is_timeout() {
-        "Сервис не отвечает".into()
+        crate::i18n::tr("Сервис не отвечает", "The service is not responding").into()
     } else if error.is_connect() {
-        "Нет связи с сервисом. Проверьте интернет, VPN или прокси".into()
+        crate::i18n::tr("Нет связи с сервисом. Проверьте интернет, VPN или прокси", "Cannot reach the service. Check the internet connection, VPN or proxy").into()
     } else {
         error.without_url().to_string()
     }
@@ -197,12 +197,12 @@ pub async fn checked(response: reqwest::Response) -> Result<reqwest::Response, S
             v["error"]["message"].as_str().map(str::to_string)
         })
         .unwrap_or_else(|| body.chars().take(200).collect());
-    Err(format!("Ошибка {}: {detail}", status.as_u16()))
+    Err(crate::trf!("Ошибка {}: {detail}", "Error {}: {detail}", status.as_u16()))
 }
 
 async fn json_body(response: reqwest::Response) -> Result<Value, String> {
     let bytes = response.bytes().await.map_err(network)?;
-    serde_json::from_slice(&bytes).map_err(|_| "Сервис ответил непонятно".to_string())
+    serde_json::from_slice(&bytes).map_err(|_| crate::i18n::tr("Сервис ответил непонятно", "The service returned an unexpected response").to_string())
 }
 
 #[tauri::command(async)]
@@ -302,10 +302,10 @@ pub async fn ai_chat(
     let service = Service::open(&dir, &service)?;
     let messages = if service.free { without_images(messages) } else { Some(messages) };
     let Some(messages) = messages else {
-        return Err("Бесплатный «Остров» картинок не видит. Подключите ему свой сервис или спросите другой ИИ".into());
+        return Err(crate::i18n::tr("Бесплатный «Остров» картинок не видит. Подключите ему свой сервис или спросите другой ИИ", "The free Island AI cannot see images. Connect a custom service or ask another AI").into());
     };
     if service.config.model.is_empty() {
-        return Err("Выберите модель в настройках ИИ".into());
+        return Err(crate::i18n::tr("Выберите модель в настройках ИИ", "Choose a model in AI settings").into());
     }
     let mine = generation.0.fetch_add(1, Ordering::SeqCst) + 1;
     let body = json!({ "model": service.config.model, "messages": messages, "stream": true });
@@ -325,7 +325,7 @@ pub async fn ai_chat(
         }
         attempts += 1;
         if attempts > 4 {
-            return Err("Бесплатный сервис сейчас занят. Повторите через минуту или подключите свой в настройках ИИ".into());
+            return Err(crate::i18n::tr("Бесплатный сервис сейчас занят. Повторите через минуту или подключите свой в настройках ИИ", "The free service is busy. Try again in a minute or connect your own service in AI settings").into());
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
         if generation.0.load(Ordering::SeqCst) != mine {
@@ -369,7 +369,7 @@ pub fn ai_stop(generation: State<'_, Generation>) {
 pub async fn transcribe(dir: &DataDir, wav: Vec<u8>) -> Result<String, String> {
     let service = Service::open(dir, ISLAND)?;
     if service.config.speech_model.is_empty() {
-        return Err("У этого сервиса не задана модель распознавания речи".into());
+        return Err(crate::i18n::tr("У этого сервиса не задана модель распознавания речи", "No speech recognition model is configured for this service").into());
     }
     let file = multipart::Part::bytes(wav)
         .file_name("speech.wav")

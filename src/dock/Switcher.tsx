@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Свой Alt+Tab: рядом, сеткой, списком или одними значками.
 import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -45,7 +46,7 @@ export function Switcher() {
         wheel.current = 0;
       }}
     >
-      {count === 0 ? <p>Открытых окон нет</p>
+      {count === 0 ? <p>{tr("Открытых окон нет", "No open windows")}</p>
         : dock.altLook === "grid" ? <Grid {...look} />
           : dock.altLook === "list" ? <List {...look} />
             : dock.altLook === "icons" ? <Icons {...look} />
@@ -170,7 +171,7 @@ function List({ windows, selected, dock, act }: Look) {
         ))}
       </ul>
       <div ref={picture} onClick={() => act("pick", item.id)}>
-        {!item.ratio && <span className="switcher-away"><AppIcon app={item.app} exe={item.exe} window={item.id} size={72} /><small>Свёрнуто</small></span>}
+        {!item.ratio && <span className="switcher-away"><AppIcon app={item.app} exe={item.exe} window={item.id} size={72} /><small>{tr("Свёрнуто", "Minimized")}</small></span>}
       </div>
     </div>
   );
@@ -233,9 +234,9 @@ function Card({ item, selected, accent, small, away, style, act, place }: {
           <header>
             <AppIcon app={item.app} exe={item.exe} window={item.id} size={small ? 20 : 26} />
             <b className="line">{item.title}</b>
-            {selected && <button aria-label={`Закрыть: ${item.title}`} onClick={(e) => { e.stopPropagation(); act("close", item.id); }}><X size={small ? 15 : 18} /></button>}
+            {selected && <button aria-label={tr(`Закрыть: ${item.title}`, `Close: ${item.title}`)} onClick={(e) => { e.stopPropagation(); act("close", item.id); }}><X size={small ? 15 : 18} /></button>}
           </header>
-          {!item.ratio && <span className="switcher-away"><AppIcon app={item.app} exe={item.exe} window={item.id} size={away} /><small>Свёрнуто</small></span>}
+          {!item.ratio && <span className="switcher-away"><AppIcon app={item.app} exe={item.exe} window={item.id} size={away} /><small>{tr("Свёрнуто", "Minimized")}</small></span>}
         </section>
       )}
     </Toned>

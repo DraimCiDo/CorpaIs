@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 import {
   BatteryLow,
   Bot,
@@ -96,7 +97,7 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate, onTrim }: Pr
   return (
     <div className="alert" role="status">
       {kind === "replay" ? (
-        <span className="replay-grip" title="Перетащите в любое окно" {...drag([value!], null)}>
+        <span className="replay-grip" title={tr("Перетащите в любое окно", "Drag into any window")} {...drag([value!], null)}>
           {preview ? <img className="alert-preview" src={preview} alt="" draggable={false} /> : <span className="alert-icon"><Video size={20} /></span>}
         </span>
       ) : preview ? (
@@ -117,7 +118,7 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate, onTrim }: Pr
             key={color}
             className="swatch"
             style={{ background: color }}
-            title={`Копировать ${color}`}
+            title={tr(`Копировать ${color}`, `Copy ${color}`)}
             onClick={() => run(call("copy_text", { text: color }))}
           />
         ))}
@@ -129,12 +130,12 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate, onTrim }: Pr
             onTrim(value!);
           }}
         >
-          Обрезать
+          {tr("Обрезать", "Trim")}
         </button>
       )}
       {kind === "screenshot" && (
         <button className="alert-again" onClick={() => run(call("capture_edit", { path: value! }))}>
-          Разметить
+          {tr("Разметить", "Annotate")}
         </button>
       )}
       {kind === "update" && (
@@ -150,7 +151,7 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate, onTrim }: Pr
             });
           }}
         >
-          {installing ? "Скачиваю…" : "Обновить"}
+          {installing ? tr("Скачиваю…", "Downloading…") : tr("Обновить", "Update")}
         </button>
       )}
       {kind === "ocr" && (
@@ -161,25 +162,25 @@ export function NoticeCard({ notice, dismiss, onError, onTranslate, onTrim }: Pr
             onTranslate(value!);
           }}
         >
-          Перевести
+          {tr("Перевести", "Translate")}
         </button>
       )}
       {(kind === "screenshot" || (kind === "downloaded" && value) || kind === "video" || kind === "replay" || (kind === "phone" && value)) && (
-        <button className="alert-round" aria-label="Показать в папке" onClick={() => run(call("reveal", { path: value! }))}>
+        <button className="alert-round" aria-label={tr("Показать в папке", "Show in folder")} onClick={() => run(call("reveal", { path: value! }))}>
           <FolderOpen size={16} />
         </button>
       )}
       {isLink && (
         <button className="alert-again" onClick={() => run(call("open_target", { target: value!, admin: false }))}>
-          Открыть
+          {tr("Открыть", "Open")}
         </button>
       )}
       {(kind === "color" || kind === "qr" || kind === "ocr" || kind === "voice") && (
-        <button className="alert-round" aria-label="Копировать" onClick={() => run(call("copy_text", { text: value! }))}>
+        <button className="alert-round" aria-label={tr("Копировать", "Copy")} onClick={() => run(call("copy_text", { text: value! }))}>
           <Copy size={16} />
         </button>
       )}
-      <button className="alert-round" aria-label="Закрыть" onClick={dismiss}>
+      <button className="alert-round" aria-label={tr("Закрыть", "Close")} onClick={dismiss}>
         <X size={16} />
       </button>
     </div>

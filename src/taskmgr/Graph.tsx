@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // График за последнюю минуту: линии, сетка и подсказка под указателем.
 import { useState } from "react";
 
@@ -61,7 +62,7 @@ export function Graph({ title, series, top, format, small }: { title: string; se
         }}
         onPointerLeave={() => setAt(null)}
       >
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${title}: ${series.map((s) => `${s.name} ${last(s) === null ? "неизвестно" : format(last(s)!)}`).join(", ")}`}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${title}: ${series.map((s) => `${s.name} ${last(s) === null ? tr("неизвестно", "unknown") : format(last(s)!)}`).join(", ")}`}>
           {!small && [25, 50, 75].map((y) => <path key={y} className="tm-grid" d={`M0 ${y}H100`} />)}
           {series.length === 1 && <path className="tm-area" d={area(series[0].values, top) || undefined} />}
           {series.map((s) => <path key={s.name} className={s.dashed ? "tm-line is-dashed" : "tm-line"} d={linePath(s.values, top)} />)}
@@ -73,12 +74,12 @@ export function Graph({ title, series, top, format, small }: { title: string; se
                 const value = s.values[shown - from];
                 return <span key={s.name}><strong>{value === null || value === undefined ? "—" : format(value)}</strong> {series.length > 1 && s.name}</span>;
               })}
-              <small>{shown === POINTS - 1 ? "сейчас" : `${POINTS - 1 - shown} с назад`}</small>
+              <small>{shown === POINTS - 1 ? tr("сейчас", "now") : tr(`${POINTS - 1 - shown} с назад`, `${POINTS - 1 - shown} s ago`)}</small>
             </span>
           </div>
         )}
       </div>
-      {!small && <footer><span>минуту назад</span><span>сейчас</span></footer>}
+      {!small && <footer><span>{tr("минуту назад", "a minute ago")}</span><span>{tr("сейчас", "now")}</span></footer>}
     </figure>
   );
 }

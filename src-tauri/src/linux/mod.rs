@@ -105,7 +105,7 @@ pub fn on_main<T: Send + 'static>(
     .map_err(|e| e.to_string())?;
     result
         .recv_timeout(Duration::from_secs(5))
-        .map_err(|_| "Окно не отвечает".to_string())
+        .map_err(|_| crate::i18n::tr("Окно не отвечает", "The window is not responding").to_string())
 }
 
 /// Команда с разбираемым выводом: язык сообщений не зависит от системы.
@@ -167,7 +167,7 @@ pub fn output_within(program: &str, args: &[&str], limit: Duration) -> Option<St
 pub fn run(program: &str, args: &[&str]) -> Result<(), String> {
     let out = command(program).args(args).output().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            format!("Не найдена программа «{program}»")
+            crate::trf!("Не найдена программа «{program}»", "Program “{program}” not found")
         } else {
             e.to_string()
         }
@@ -177,7 +177,7 @@ pub fn run(program: &str, args: &[&str]) -> Result<(), String> {
     }
     let detail = String::from_utf8_lossy(&out.stderr);
     let detail = detail.lines().next().unwrap_or_default().trim();
-    Err(format!("{program}: {}", if detail.is_empty() { "команда не выполнена" } else { detail }))
+    Err(format!("{program}: {}", if detail.is_empty() { crate::i18n::tr("команда не выполнена", "command failed") } else { detail }))
 }
 
 /// Запускает программу и не ждёт её. Поток ожидания не даёт копиться «зомби».

@@ -84,10 +84,10 @@ pub struct Sftp {
 impl From<Error> for Fail {
     fn from(e: Error) -> Fail {
         Fail::Other(match e {
-            Error::Status(s) if s.status_code == StatusCode::NoSuchFile => "Там этого больше нет".into(),
-            Error::Status(s) if s.status_code == StatusCode::PermissionDenied => "Сервер этого не разрешает".into(),
-            Error::Status(s) => format!("Сервер отвечает: {}", s.error_message),
-            Error::Timeout => "Сервер не отвечает".into(),
+            Error::Status(s) if s.status_code == StatusCode::NoSuchFile => crate::i18n::tr("Там этого больше нет", "It no longer exists there").into(),
+            Error::Status(s) if s.status_code == StatusCode::PermissionDenied => crate::i18n::tr("Сервер этого не разрешает", "The server does not allow this").into(),
+            Error::Status(s) => crate::trf!("Сервер отвечает: {}", "Server response: {}", s.error_message),
+            Error::Timeout => crate::i18n::tr("Сервер не отвечает", "The server is not responding").into(),
             other => other.to_string(),
         })
     }
@@ -96,8 +96,8 @@ impl From<Error> for Fail {
 fn plain(e: russh::Error) -> Fail {
     match e {
         russh::Error::IO(e) => e.into(),
-        russh::Error::ConnectionTimeout | russh::Error::KeepaliveTimeout | russh::Error::InactivityTimeout => Fail::Other("Сервер не отвечает".into()),
-        other => Fail::Other(format!("Защитить соединение не вышло: {other}")),
+        russh::Error::ConnectionTimeout | russh::Error::KeepaliveTimeout | russh::Error::InactivityTimeout => Fail::Other(crate::i18n::tr("Сервер не отвечает", "The server is not responding").into()),
+        other => Fail::Other(crate::trf!("Защитить соединение не вышло: {other}", "Could not secure the connection: {other}")),
     }
 }
 
@@ -132,20 +132,20 @@ impl Sftp {
         (config.keepalive_interval, config.nodelay) = (Some(WAIT), true);
         let line = run.block_on(async { tokio::time::timeout(WAIT / 2, client::connect(Arc::new(config), (host.as_str(), server.port), door)).await });
         let mut line = match line {
-            Err(_) => return Err(Fail::Other("Сервер не отвечает".into())),
+            Err(_) => return Err(Fail::Other(crate::i18n::tr("Сервер не отвечает", "The server is not responding").into())),
             Ok(Err(russh::Error::UnknownKey)) => {
                 let (print, is_other) = shown.lock().ok().and_then(|mut s| s.take()).unwrap_or_default();
                 let name = if server.port == 22 { host } else { format!("[{host}]:{}", server.port) };
                 return Err(match (is_other, is_ours) {
                     (true, true) => Fail::OtherKey,
-                    (true, false) => Fail::Other(format!("Сервер показывает не тот ключ, который знает ssh на этом компьютере: возможно, кто-то встал посередине. Если вы знаете причину, уберите старый командой: ssh-keygen -R {name}")),
+                    (true, false) => Fail::Other(crate::trf!("Сервер показывает не тот ключ, который знает ssh на этом компьютере: возможно, кто-то встал посередине. Если вы знаете причину, уберите старый командой: ssh-keygen -R {name}", "The server presents a different key from the one SSH knows on this computer: there may be a man-in-the-middle attack. If you know the reason, remove the old key using: ssh-keygen -R {name}")),
                     _ => Fail::NewKey(print),
                 });
             }
             Ok(Err(e)) => return Err(plain(e)),
             Ok(Ok(line)) => line,
         };
-        let silent = |_| Fail::Other("Сервер не отвечает".into());
+        let silent = |_| Fail::Other(crate::i18n::tr("Сервер не отвечает", "The server is not responding").into());
         let signed_in = run.block_on(async { tokio::time::timeout(2 * WAIT, sign_in(&mut line, &server.user, password, keys)).await }).map_err(silent)?.map_err(plain)?;
         if !signed_in {
             return Err(Fail::SignIn { wrong: password.is_some() });
@@ -153,7 +153,7 @@ impl Sftp {
         let files = run.block_on(async {
             let way = tokio::time::timeout(WAIT, line.channel_open_session()).await.map_err(silent)?.map_err(plain)?;
             tokio::time::timeout(WAIT, way.request_subsystem(true, "sftp")).await.map_err(silent)?.map_err(plain)?;
-            tokio::time::timeout(WAIT, SftpSession::new(way.into_stream())).await.map_err(silent)?.map_err(|_| Fail::Other("На этом сервере SFTP выключен".into()))
+            tokio::time::timeout(WAIT, SftpSession::new(way.into_stream())).await.map_err(silent)?.map_err(|_| Fail::Other(crate::i18n::tr("На этом сервере SFTP выключен", "SFTP is disabled on this server").into()))
         })?;
         files.set_timeout(WAIT.as_secs());
         let home = run.block_on(files.canonicalize(".")).map(|h| h.trim_end_matches('/').to_string()).unwrap_or_default();
@@ -164,7 +164,7 @@ impl Sftp {
     /// folder one begins in.
     fn whole(&self, path: &str) -> Done<String> {
         if path.contains('\0') {
-            return Err(Fail::Other("Такое имя на сервере не подходит".into()));
+            return Err(Fail::Other(crate::i18n::tr("Такое имя на сервере не подходит", "That name is not allowed on the server").into()));
         }
         Ok(match path.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with('/')) {
             Some(rest) if self.home.is_empty() && rest.is_empty() => "/".into(),
@@ -222,7 +222,7 @@ impl Link for Sftp {
             let mut from = self.files.open(whole).await?;
             let mut piece = vec![0; PIECE];
             loop {
-                let n = tokio::time::timeout(WAIT, from.read(&mut piece)).await.map_err(|_| Fail::Other("Сервер не отвечает".into()))??;
+                let n = tokio::time::timeout(WAIT, from.read(&mut piece)).await.map_err(|_| Fail::Other(crate::i18n::tr("Сервер не отвечает", "The server is not responding").into()))??;
                 if n == 0 {
                     return Ok(());
                 }
@@ -244,11 +244,11 @@ impl Link for Sftp {
                 if n == 0 {
                     break;
                 }
-                tokio::time::timeout(2 * WAIT, to.write_all(&piece[..n])).await.map_err(|_| Fail::Other("Сервер не отвечает".into()))??;
+                tokio::time::timeout(2 * WAIT, to.write_all(&piece[..n])).await.map_err(|_| Fail::Other(crate::i18n::tr("Сервер не отвечает", "The server is not responding").into()))??;
                 progress.add(n)?;
             }
             // Only now it is known whether all of it has arrived.
-            Ok(tokio::time::timeout(2 * WAIT, to.close()).await.map_err(|_| Fail::Other("Сервер не отвечает".into()))??)
+            Ok(tokio::time::timeout(2 * WAIT, to.close()).await.map_err(|_| Fail::Other(crate::i18n::tr("Сервер не отвечает", "The server is not responding").into()))??)
         })
     }
 

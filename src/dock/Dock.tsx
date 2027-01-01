@@ -1,3 +1,4 @@
+import { locale, language, tr } from "../i18n";
 // Своя панель задач: Пуск, поиск, программы, значки и часы.
 import { CSSProperties, PointerEvent, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -42,6 +43,8 @@ export function Dock() {
   const [tray, setTray] = useState<TrayView[]>([]);
   const [popup, setPopup] = useState<Popup | null>(null);
   const [tip, setTip] = useState<{ text: string; x: number } | null>(null);
+  const uiLanguage = language();
+  useEffect(() => setTip(null), [uiLanguage]);
   const [hovered, setHovered] = useState(false);
   const [started, setStarted] = useState(false);
   const [failure, setFailure] = useState("");
@@ -208,7 +211,7 @@ export function Dock() {
 
   const launch = (group: Group) =>
     void call("open_target", { target: group.pin?.target ?? (group.app ? `shell:AppsFolder\\${group.app}` : group.exe), admin: false })
-      .catch(() => group.exe ? call("open_target", { target: group.exe, admin: false }) : Promise.reject(new Error("Не удалось открыть")))
+      .catch(() => group.exe ? call("open_target", { target: group.exe, admin: false }) : Promise.reject(new Error(tr("Не удалось открыть", "Could not open"))))
       .catch(fail);
   const chooser = (group: Group, x: number, hover = false): Popup =>
     ({ kind: "windows", key: group.key, x, hover, at: Math.max(0, group.windows.findIndex((w) => w.active)) });
@@ -360,7 +363,7 @@ export function Dock() {
       key={icon.id}
       className={`dock-tray dock-tray-icon${trayDrag?.id === icon.id ? " is-dragged" : ""}`}
       aria-label={icon.tip}
-      title={!icon.movable ? "Значок не имеет однозначного постоянного идентификатора" : undefined}
+      title={!icon.movable ? tr("Значок не имеет однозначного постоянного идентификатора", "The icon has no unique persistent identifier") : undefined}
       {...hint(icon.tip)}
       onPointerDown={(e) => beginTray(e, icon, origin)}
       onPointerMove={moveTray}
@@ -455,12 +458,12 @@ export function Dock() {
         {festive && !away && !gone && <DockHoliday dock={dock} settings={settings} />}
         <div className="dock-apps">
           {dock.start && (
-            <button className="dock-button" data-open="start" aria-label="Пуск" aria-pressed={started} {...hint("Пуск")} onClick={() => openStart("start")}>
+            <button className="dock-button" data-open="start" aria-label={tr("Пуск", "Start")} aria-pressed={started} {...hint(tr("Пуск", "Start"))} onClick={() => openStart("start")}>
               <StartLogo look={dock.startLook} tint={dock.startTint} image={dock.startImage} size={Math.round((dock.size * 0.46 * dock.icon) / 100)} />
             </button>
           )}
           {dock.search && (
-            <button className="dock-button" data-open="search" aria-label="Поиск" {...hint("Поиск")} onClick={() => openStart("search")}>
+            <button className="dock-button" data-open="search" aria-label={tr("Поиск", "Search")} {...hint(tr("Поиск", "Search"))} onClick={() => openStart("search")}>
               <Search size={Math.round((dock.size * 0.4 * dock.icon) / 100)} color={dock.searchTint || undefined} />
             </button>
           )}
@@ -523,7 +526,7 @@ export function Dock() {
           icons={
             <>
               {trayHere && (moreIcons.length > 0 || trayDrag || popup?.kind === "tray") && (
-                <button ref={overflow} data-tray-zone="hidden" className={`dock-tray${trayDrag?.over === "hidden" ? " is-drop-target" : ""}`} aria-label="Скрытые значки" aria-expanded={popup?.kind === "tray"} {...hint("Скрытые значки")} onClick={(e) => toggle({ kind: "tray", x: middleOf(e.currentTarget) })}>
+                <button ref={overflow} data-tray-zone="hidden" className={`dock-tray${trayDrag?.over === "hidden" ? " is-drop-target" : ""}`} aria-label={tr("Скрытые значки", "Hidden icons")} aria-expanded={popup?.kind === "tray"} {...hint(tr("Скрытые значки", "Hidden icons"))} onClick={(e) => toggle({ kind: "tray", x: middleOf(e.currentTarget) })}>
                   {dock.edge === "top" ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
                 </button>
               )}
@@ -537,7 +540,7 @@ export function Dock() {
           open={(kind, x) => toggle({ kind, x })}
           onError={fail}
         />
-        {dock.showDesktop && <button className="dock-desktop" aria-label="Показать рабочий стол" {...hint("Показать рабочий стол")} onClick={() => void call("dock_system", { what: "desktop" }).catch(fail)} />}
+        {dock.showDesktop && <button className="dock-desktop" aria-label={tr("Показать рабочий стол", "Show desktop")} {...hint(tr("Показать рабочий стол", "Show desktop"))} onClick={() => void call("dock_system", { what: "desktop" }).catch(fail)} />}
       </div>
 
       {trayDrag && ghost && <span className="dock-tray-ghost" aria-hidden="true" style={{ left: trayDrag.x, top: trayDrag.y }}>
@@ -548,14 +551,14 @@ export function Dock() {
         <Float key={popup.kind} x={popup.x} className={`dock-popup is-${popup.kind}`} placed={measure}>
           {popup.kind === "tray" && <div data-tray-zone="hidden" className={`dock-more${trayDrag?.over === "hidden" ? " is-drop-target" : ""}`}>
             {moreIcons.map((icon) => trayButton(icon, "hidden"))}
-            {!moreIcons.length && <span className="dock-tray-empty">Перетащите значок сюда</span>}
+            {!moreIcons.length && <span className="dock-tray-empty">{tr("Перетащите значок сюда", "Drag an icon here")}</span>}
           </div>}
           {popup.kind === "clock" && <ClockPanel />}
           {popup.kind === "sound" && <SoundPanel onError={fail} />}
           {popup.kind === "bar" && (
             <>
-              {item(<SquareActivity size={16} />, () => call("dock_system", { what: "taskmgr" }), "Диспетчер задач")}
-              {item(<Settings2 size={16} />, () => openSettings("dock"), "Настройки панели")}
+              {item(<SquareActivity size={16} />, () => call("dock_system", { what: "taskmgr" }), tr("Диспетчер задач", "Task Manager"))}
+              {item(<Settings2 size={16} />, () => openSettings("dock"), tr("Настройки панели", "Taskbar settings"))}
             </>
           )}
           {opened && popup.kind === "windows" && (
@@ -573,19 +576,19 @@ export function Dock() {
             <>
               {item(<AppIcon app={opened.app} exe={opened.exe} window={opened.windows[0]?.id} size={18} />, () => launch(opened), nameOf(opened, names))}
               {opened.pin ? (
-                item(<PinOff size={16} />, () => change({ pins: dock.pins.filter((p) => p !== opened.pin) }), "Открепить")
+                item(<PinOff size={16} />, () => change({ pins: dock.pins.filter((p) => p !== opened.pin) }), tr("Открепить", "Unpin"))
               ) : (
-                item(<PinIcon size={16} />, () => pinGroup(opened), "Закрепить")
+                item(<PinIcon size={16} />, () => pinGroup(opened), tr("Закрепить", "Pin"))
               )}
               {opened.windows.length > 0 && item(
                 <X size={16} />,
                 () => opened.windows.forEach((w) => void call("dock_window", { id: w.id, action: "close" })),
-                opened.windows.length > 1 ? "Закрыть все окна" : "Закрыть окно",
+                opened.windows.length > 1 ? tr("Закрыть все окна", "Close all windows") : tr("Закрыть окно", "Close window"),
               )}
               {taskTargets(opened).length > 0 && (
                 <button
                   className={`dock-item dock-end-task${popup.end ? " is-armed" : ""}`}
-                  title="Принудительно завершить процессы. Другие окна этих процессов могут закрыться, несохранённые данные — потеряться."
+                  title={tr("Принудительно завершить процессы. Другие окна этих процессов могут закрыться, несохранённые данные — потеряться.", "Force-end these processes. Other windows may close and unsaved data may be lost.")}
                   onClick={() => {
                     if (!popup.end) {
                       setPopup({ ...popup, end: taskTargets(opened) });
@@ -595,7 +598,7 @@ export function Dock() {
                     void call("dock_end_task", { targets: popup.end }).catch(fail);
                   }}
                 >
-                  <Skull size={16} /><span className="line">{popup.end ? "Завершить принудительно?" : "Убить задачу"}</span>
+                  <Skull size={16} /><span className="line">{popup.end ? tr("Завершить принудительно?", "Force end?") : tr("Убить задачу", "Kill task")}</span>
                 </button>
               )}
             </>
@@ -709,24 +712,24 @@ function Status({ dock, format, compact, hidden, icons, hint, open, onError }: {
       <i className="dock-line" />
       {icons}
       {indicators?.muted && (
-        <button className="dock-tray" aria-label="Микрофон выключен" {...hint("Микрофон выключен")} onClick={() => void call("toggle_mic").catch(onError)}><MicOff size={15} /></button>
+        <button className="dock-tray" aria-label={tr("Микрофон выключен", "Microphone muted")} {...hint(tr("Микрофон выключен", "Microphone muted"))} onClick={() => void call("toggle_mic").catch(onError)}><MicOff size={15} /></button>
       )}
       {dock.layout && indicators?.layout && (
-        <button className="dock-lang" aria-label="Раскладка" {...hint("Сменить раскладку")} onClick={() => void call("next_layout").catch(onError)}>{indicators.layout}</button>
+        <button className="dock-lang" aria-label={tr("Раскладка", "Keyboard layout")} {...hint(tr("Сменить раскладку", "Switch keyboard layout"))} onClick={() => void call("next_layout").catch(onError)}>{indicators.layout}</button>
       )}
       {dock.network && switches && (
-        <button className="dock-tray" aria-label="Сеть" {...hint(switches.network || "Нет сети")} onClick={() => void call("dock_system", { what: "network" }).catch(onError)}><Net size={16} /></button>
+        <button className="dock-tray" aria-label={tr("Сеть", "Network")} {...hint(switches.network || tr("Нет сети", "No network"))} onClick={() => void call("dock_system", { what: "network" }).catch(onError)}><Net size={16} /></button>
       )}
       {dock.sound && volume && (
-        <button className="dock-tray" aria-label="Звук" {...hint(volume.muted ? "Звук выключен" : `Громкость ${volume.level} %`)} onWheel={(e) => wheel(e.deltaY)} onClick={(e) => open("sound", middleOf(e.currentTarget))}><Sound size={16} /></button>
+        <button className="dock-tray" aria-label={tr("Звук", "Sound")} {...hint(volume.muted ? tr("Звук выключен", "Muted") : tr(`Громкость ${volume.level} %`, `Volume ${volume.level}%`))} onWheel={(e) => wheel(e.deltaY)} onClick={(e) => open("sound", middleOf(e.currentTarget))}><Sound size={16} /></button>
       )}
       {dock.battery && battery && (
-        <span className="dock-battery" {...hint(battery.charging ? "Заряжается" : "Батарея")}><Cell size={17} />{!compact && `${battery.percent}%`}</span>
+        <span className="dock-battery" {...hint(battery.charging ? tr("Заряжается", "Charging") : tr("Батарея", "Battery"))}><Cell size={17} />{!compact && `${battery.percent}%`}</span>
       )}
       {dock.clock && (
-        <button className="dock-clock" aria-label="Часы и календарь" onClick={(e) => open("clock", middleOf(e.currentTarget))}>
+        <button className="dock-clock" aria-label={tr("Часы и календарь", "Clock and calendar")} onClick={(e) => open("clock", middleOf(e.currentTarget))}>
           <b>{formatClock(now, format, false)}</b>
-          <span>{now.toLocaleDateString("ru-RU", compact ? { day: "numeric", month: "short" } : { day: "2-digit", month: "2-digit", year: "numeric" })}</span>
+          <span>{now.toLocaleDateString(locale(), compact ? { day: "numeric", month: "short" } : { day: "2-digit", month: "2-digit", year: "numeric" })}</span>
         </button>
       )}
     </div>

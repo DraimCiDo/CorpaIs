@@ -32,7 +32,7 @@ pub struct Answer {
 
 fn spot(address: &str) -> Result<Spot, String> {
     // Пароль из адреса сюда не доходит: его раньше забирает `fx_server_enter`.
-    Spot::read(address).map(|s| s.0).ok_or_else(|| "Не похоже на адрес сервера. Например: sftp://имя@example.com".into())
+    Spot::read(address).map(|s| s.0).ok_or_else(|| crate::i18n::tr("Не похоже на адрес сервера. Например: sftp://имя@example.com", "Invalid server address. Example: sftp://username@example.com").into())
 }
 
 fn answered(at: &Spot, done: Result<Answer, Fail>) -> Result<Answer, String> {
@@ -68,7 +68,7 @@ pub enum Far {
 /// Имя, а не путь: иначе удалилось бы или переименовалось не то.
 fn plain(name: &str) -> Result<(), String> {
     if ["", ".", ".."].contains(&name) || name.contains(['/', '\0', '\r', '\n']) {
-        return Err("Такое имя на сервере не подходит".into());
+        return Err(crate::i18n::tr("Такое имя на сервере не подходит", "That name is not allowed on the server").into());
     }
     Ok(())
 }
@@ -85,7 +85,7 @@ fn task(far: Far, sure: bool) -> Result<Result<Task, String>, String> {
             all(&names)?;
             if !sure {
                 let paths: Vec<PathBuf> = names.iter().map(|(name, _)| name.into()).collect();
-                return Ok(Err(format!("{} Корзины на сервере нет: вернуть будет нельзя.", for_good(&paths))));
+                return Ok(Err(crate::trf!("{} Корзины на сервере нет: вернуть будет нельзя.", "{} The server has no recycle bin: deletion cannot be undone.", for_good(&paths))));
             }
             Task::Delete { at: spot(&at)?, names }
         }
@@ -129,11 +129,11 @@ pub fn fx_servers() -> Vec<Known> {
 /// Запоминает, кем входить, и отвечает адресом без пароля. `keep`: и в список слева.
 #[tauri::command(async)]
 pub fn fx_server_enter(address: String, user: Option<String>, password: Option<String>, keep: bool) -> Result<String, String> {
-    let (old, inside) = Spot::read(&address).ok_or("Не похоже на адрес сервера. Например: sftp://имя@example.com")?;
+    let (old, inside) = Spot::read(&address).ok_or(crate::i18n::tr("Не похоже на адрес сервера. Например: sftp://имя@example.com", "Invalid server address. Example: sftp://username@example.com"))?;
     let at = user.filter(|u| !u.trim().is_empty()).map_or_else(|| old.clone(), |u| old.with_user(u.trim()));
     if let Some(word) = password.filter(|p| !p.is_empty()).or(inside) {
         if at.server.user.is_empty() {
-            return Err("К паролю нужно имя".into());
+            return Err(crate::i18n::tr("К паролю нужно имя", "A username is required with the password").into());
         }
         server::keep_password(&at.server, Some(&word)).map_err(|e| e.message())?;
     }

@@ -174,12 +174,12 @@ pub fn safe_index_dir(path: &Path) -> bool {
 /// directory only after proving all existing ancestors are local and unlinked.
 pub fn storage_dir(path: &Path, create: bool) -> Result<bool, String> {
     if !path.is_absolute() || !fixed_drive(path) {
-        return Err("Папка индекса не на локальном диске".into());
+        return Err(crate::i18n::tr("Папка индекса не на локальном диске", "The index directory is not on a local disk").into());
     }
     let mut part = PathBuf::new();
     for component in path.components() {
         if !safe_component(component) {
-            return Err("Неверная папка индекса".into());
+            return Err(crate::i18n::tr("Неверная папка индекса", "Invalid index directory").into());
         }
         part.push(component.as_os_str());
         if matches!(component, Component::Prefix(_)) {
@@ -189,13 +189,13 @@ pub fn storage_dir(path: &Path, create: bool) -> Result<bool, String> {
             Ok(m) => m,
             Err(e) if e.kind() == io::ErrorKind::NotFound && !create => return Ok(false),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                fs::create_dir(&part).map_err(|_| "Не удалось создать папку индекса")?;
-                fs::symlink_metadata(&part).map_err(|_| "Папка индекса недоступна")?
+                fs::create_dir(&part).map_err(|_| crate::i18n::tr("Не удалось создать папку индекса", "Could not create the index directory"))?;
+                fs::symlink_metadata(&part).map_err(|_| crate::i18n::tr("Папка индекса недоступна", "Index directory unavailable"))?
             }
-            Err(_) => return Err("Папка индекса недоступна".into()),
+            Err(_) => return Err(crate::i18n::tr("Папка индекса недоступна", "Index directory unavailable").into()),
         };
         if !meta.is_dir() || !safe_attributes(&meta) || fs::read_dir(&part).is_err() {
-            return Err("Папка индекса недоступна или перенаправлена".into());
+            return Err(crate::i18n::tr("Папка индекса недоступна или перенаправлена", "Index directory is unavailable or redirected").into());
         }
     }
     Ok(true)
@@ -217,14 +217,14 @@ fn under(path: &Path, root: &Path) -> bool {
 }
 pub fn validate_roots(roots: Vec<String>) -> Result<Vec<PathBuf>, String> {
     if roots.is_empty() || roots.len() > MAX_ROOTS {
-        return Err("Укажите 1–16 локальных папок или дисков".into());
+        return Err(crate::i18n::tr("Укажите 1–16 локальных папок или дисков", "Choose 1–16 local folders or drives").into());
     }
     let mut out: Vec<PathBuf> = Vec::new();
     for raw in roots {
         let path = PathBuf::from(raw.trim());
         if !safe_index_dir(&path) {
             return Err(
-                "Папка недоступна или диск не является локальным фиксированным диском".into(),
+                crate::i18n::tr("Папка недоступна или диск не является локальным фиксированным диском", "The folder is unavailable or the drive is not a local fixed drive").into(),
             );
         }
         if out.iter().any(|r| under(&path, r)) {
@@ -429,7 +429,7 @@ pub fn build(
         }
     }
     if cancel.load(Ordering::Relaxed) {
-        return Err("Индексирование отменено".into());
+        return Err(crate::i18n::tr("Индексирование отменено", "Indexing cancelled").into());
     }
     b.finish(
         roots
@@ -445,7 +445,7 @@ pub struct Index {
 impl Index {
     pub fn open(db: &Path) -> Result<Self, String> {
         if !fs::symlink_metadata(db).is_ok_and(|m| m.is_file() && safe_attributes(&m)) {
-            return Err("Файл индекса недоступен".into());
+            return Err(crate::i18n::tr("Файл индекса недоступен", "Index file unavailable").into());
         }
         let conn =
             Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
@@ -455,7 +455,7 @@ impl Index {
             .map_err(err)?;
         let info: Info = serde_json::from_str(&raw).map_err(err)?;
         if info.version != VERSION || info.roots.is_empty() || info.roots.len() > MAX_ROOTS {
-            return Err("Индекс устарел; перестройте его".into());
+            return Err(crate::i18n::tr("Индекс устарел; перестройте его", "The index is outdated; rebuild it").into());
         }
         Ok(Self { conn, info })
     }

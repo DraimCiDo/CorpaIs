@@ -1,3 +1,4 @@
+import { tr } from "../islandI18n";
 // Свой диспетчер задач: нагрузка, список программ и завершение.
 import { useState } from "react";
 import { ArrowDown, ChevronRight, Maximize2 } from "lucide-react";
@@ -45,23 +46,23 @@ export function Tasks({ active, onError }: Props) {
         <span className="line">{task.name}{task.members.length > 1 && <small className="dim"> {task.members.length}</small>}</span>
         <span className={task.cpu >= 10 ? "is-hot" : undefined}>{task.cpu.toFixed(1)} %</span>
         <span>{bytes(task.memory)}</span>
-        <button disabled={task.vital} className={armed === key ? "is-armed" : undefined} onClick={() => end(task)}>{task.vital ? "Системный" : armed === key ? "Точно?" : "Завершить"}</button>
+        <button disabled={task.vital} className={armed === key ? "is-armed" : undefined} onClick={() => end(task)}>{task.vital ? tr("Системный", "System process") : armed === key ? tr("Точно?", "Confirm?") : tr("Завершить", "End task")}</button>
       </li>
     );
   };
   return (
     <div className="tool-page">
       <header className="task-meters">
-        <Meter name="Процессор" value={load?.cpu ?? null} />
-        <Meter name="Память" value={load?.memory ?? null} />
-        <Meter name="Видеокарта" value={load?.gpu ?? null} />
-        <Meter name="Сеть" value={0} note={`↓ ${bytes(load?.down ?? 0)}/с`} />
+        <Meter name={tr("Процессор", "CPU")} value={load?.cpu ?? null} />
+        <Meter name={tr("Память", "Memory")} value={load?.memory ?? null} />
+        <Meter name={tr("Видеокарта", "GPU")} value={load?.gpu ?? null} />
+        <Meter name={tr("Сеть", "Network")} value={0} note={tr(`↓ ${bytes(load?.down ?? 0)}/с`, `↓ ${bytes(load?.down ?? 0)}/s`)} />
       </header>
       <div className="tool-head">
-        <span className="field"><input {...typingProps} value={query} placeholder="Найти программу" aria-label="Найти программу" onChange={(e) => setQuery(e.target.value)} /></span>
-        <button aria-pressed={sort === "cpu"} onClick={() => setSort("cpu")}>{sort === "cpu" && <ArrowDown size={13} />}Процессор</button>
-        <button aria-pressed={sort === "memory"} onClick={() => setSort("memory")}>{sort === "memory" && <ArrowDown size={13} />}Память</button>
-        <button onClick={() => void call("tm_open").catch((e) => onError(String(e)))}><Maximize2 size={13} />Открыть полностью</button>
+        <span className="field"><input {...typingProps} value={query} placeholder={tr("Найти программу", "Find app")} aria-label={tr("Найти программу", "Find app")} onChange={(e) => setQuery(e.target.value)} /></span>
+        <button aria-pressed={sort === "cpu"} onClick={() => setSort("cpu")}>{sort === "cpu" && <ArrowDown size={13} />}{tr("Процессор", "CPU")}</button>
+        <button aria-pressed={sort === "memory"} onClick={() => setSort("memory")}>{sort === "memory" && <ArrowDown size={13} />}{tr("Память", "Memory")}</button>
+        <button onClick={() => void call("tm_open").catch((e) => onError(String(e)))}><Maximize2 size={13} />{tr("Открыть полностью", "Open full Task Manager")}</button>
       </div>
       <div className="tool-scroll task-list">
         {groupTasks(sortTasks(tasks, sort, query)).map((group) => {

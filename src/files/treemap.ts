@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Карта места: раскладка прямоугольников, у которых площадь — размер.
 import { join } from "./model";
 
@@ -110,14 +111,14 @@ export function without(spots: Spot[], top: string, gone: ReadonlySet<string>): 
 
 /** Виды — по порядку из программы, начиная с единицы. Цвет закреплён за видом. */
 export const KINDS: { name: string; colour: string }[] = [
-  { name: "Папки", colour: "#8a8a8a" },
-  { name: "Картинки", colour: "#00a888" },
-  { name: "Видео", colour: "#338ced" },
-  { name: "Музыка", colour: "#e24d8b" },
-  { name: "Документы", colour: "#d28e05" },
-  { name: "Архивы", colour: "#9887ef" },
-  { name: "Программы", colour: "#e76624" },
-  { name: "Код", colour: "#0aac23" },
-  { name: "Данные", colour: "#7f97b0" },
-  { name: "Прочее", colour: "#8a8a8a" },
+  { get name() { return tr("Папки", "Folders"); }, colour: "#8a8a8a" },
+  { get name() { return tr("Картинки", "Pictures"); }, colour: "#00a888" },
+  { get name() { return tr("Видео", "Videos"); }, colour: "#338ced" },
+  { get name() { return tr("Музыка", "Music"); }, colour: "#e24d8b" },
+  { get name() { return tr("Документы", "Documents"); }, colour: "#d28e05" },
+  { get name() { return tr("Архивы", "Archives"); }, colour: "#9887ef" },
+  { get name() { return tr("Программы", "Apps"); }, colour: "#e76624" },
+  { get name() { return tr("Код", "Code"); }, colour: "#0aac23" },
+  { get name() { return tr("Данные", "Data"); }, colour: "#7f97b0" },
+  { get name() { return tr("Прочее", "Other"); }, colour: "#8a8a8a" },
 ];

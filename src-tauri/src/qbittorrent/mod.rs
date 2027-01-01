@@ -24,7 +24,7 @@ fn read(path: &Path) -> Cached {
     #[cfg(target_os = "linux")]
     let bytes = crate::linux::ai::unprotect_for(SERVICE, &protected)?;
     let c: Connection = serde_json::from_slice(&bytes)
-        .map_err(|_| "Не удалось прочитать подключение qBittorrent")?;
+        .map_err(|_| crate::i18n::tr("Не удалось прочитать подключение qBittorrent", "Could not read the qBittorrent connection"))?;
     Connection::new(c.port, &c.token).map(Some)
 }
 
@@ -42,7 +42,7 @@ fn settings_window(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "settings" {
         Ok(())
     } else {
-        Err("Откройте настройки CorpaIs".into())
+        Err(crate::i18n::tr("Откройте настройки CorpaIs", "Open CorpaIs settings").into())
     }
 }
 
@@ -67,7 +67,7 @@ pub async fn qbit_connect(
 ) -> Result<(), String> {
     settings_window(&window)?;
     if !current.0.lock().map_err(|e| e.to_string())?.ev_qbittorrent {
-        return Err("Сначала включите загрузки qBittorrent".into());
+        return Err(crate::i18n::tr("Сначала включите загрузки qBittorrent", "Enable qBittorrent downloads first").into());
     }
     let connection = Connection::new(port, &key)?;
     connection.download().await?; // Не заменяем рабочий ключ, если новый не подошёл.

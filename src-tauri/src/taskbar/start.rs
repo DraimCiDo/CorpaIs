@@ -122,11 +122,11 @@ pub fn account() -> Account {
             .and_then(|k| k.get_value::<u32, _>("HibernateEnabled"))
             .is_ok_and(|on| on == 1),
         folders: vec![
-            folder("Документы", "Personal"),
-            folder("Загрузки", "Downloads"),
-            folder("Изображения", "My Pictures"),
-            folder("Музыка", "My Music"),
-            folder("Видео", "My Video"),
+            folder(crate::i18n::tr("Документы", "Documents"), "Personal"),
+            folder(crate::i18n::tr("Загрузки", "Downloads"), "Downloads"),
+            folder(crate::i18n::tr("Изображения", "Pictures"), "My Pictures"),
+            folder(crate::i18n::tr("Музыка", "Music"), "My Music"),
+            folder(crate::i18n::tr("Видео", "Videos"), "My Video"),
         ],
     }
 }

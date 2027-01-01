@@ -1,3 +1,4 @@
+import { tr, language, localizeLabels } from "./islandI18n";
 // Что показывает командная строка по набранному.
 import {
   AppWindow,
@@ -47,7 +48,10 @@ export type Result = {
 
 type Actions = { openTab: (tab: string) => void };
 
-const when = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = () => new Intl.DateTimeFormat(language(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const englishUnit: Record<string, string> = { км: "km", м: "m", см: "cm", мм: "mm", миль: "mi", фут: "ft", дюйм: "in", кг: "kg", г: "g", т: "t", фунт: "lb", унц: "oz", л: "l", мл: "ml", галл: "gal", МБ: "MB", ГБ: "GB", ТБ: "TB", КБ: "KB" };
+const displayUnit = (unit: string) => tr(unit, englishUnit[unit] ?? unit);
 
 const copy = (value: number) => () => call("copy_text", { text: String(Math.round(value * 1e8) / 1e8) });
 
@@ -61,41 +65,41 @@ export function brightnessRequest(query: string): number | null {
 }
 
 function ownCommands({ openTab }: Actions): [keywords: string, Result][] {
-  const make = (id: string, keywords: string, title: string, icon: LucideIcon, run: Result["run"], extra?: Partial<Result>) =>
-    [`${title} ${keywords}`.toLowerCase(), { id, title, icon, run, hint: "CorpaIs", ...extra }] as [string, Result];
-  const tab = (id: string, title: string, keywords: string) =>
-    make(`tab-${id}`, keywords, title, AppWindow, () => openTab(id));
+  const make = (id: string, keywords: string, titles: readonly [string, string], icon: LucideIcon, run: Result["run"], extra?: Partial<Result>) =>
+    [`${titles.join(" ")} ${keywords}`.toLowerCase(), { id, title: tr(...titles), icon, run, hint: "CorpaIs", ...extra }] as [string, Result];
+  const tab = (id: string, titles: readonly [string, string], keywords: string) =>
+    make(`tab-${id}`, keywords, titles, AppWindow, () => openTab(id));
 
   return [
-    tab("clipboard", "История буфера", "clipboard"),
-    tab("shelf", "Полка с файлами", "shelf"),
-    tab("text", "Инструменты для текста", "text"),
-    tab("note", "Заметки и напоминания", "note timer таймер"),
+    tab("clipboard", ["История буфера", "Clipboard history"], "clipboard"),
+    tab("shelf", ["Полка с файлами", "File shelf"], "shelf"),
+    tab("text", ["Инструменты для текста", "Text tools"], "text"),
+    tab("note", ["Заметки и напоминания", "Notes and reminders"], "note timer таймер"),
     // Снимок ждёт, пока уйдёт сама строка, иначе фокус достанется ей.
-    make("snip", "screenshot snip", "Скриншот области", Zap, () => later(() => call("capture_start", { mode: "shot" })), { launches: true }),
-    make("screen", "screenshot", "Скриншот экрана", Zap, () => later(() => call("capture_start", { mode: "screen" }))),
-    make("color", "color picker", "Пипетка", Zap, () => later(() => call("capture_start", { mode: "color" })), { launches: true }),
-    make("qr-screen", "qr код scan", "QR-код с экрана", QrCode, () => later(() => call("capture_start", { mode: "qr" })), { launches: true }),
-    make("wifi", "wifi вайфай сеть", "Wi-Fi: вкл. / выкл.", Zap, async () => {
+    make("snip", "screenshot snip", ["Скриншот области", "Region screenshot"], Zap, () => later(() => call("capture_start", { mode: "shot" })), { launches: true }),
+    make("screen", "screenshot", ["Скриншот экрана", "Screen screenshot"], Zap, () => later(() => call("capture_start", { mode: "screen" }))),
+    make("color", "color picker", ["Пипетка", "Color picker"], Zap, () => later(() => call("capture_start", { mode: "color" })), { launches: true }),
+    make("qr-screen", "qr код scan", ["QR-код с экрана", "QR code from screen"], QrCode, () => later(() => call("capture_start", { mode: "qr" })), { launches: true }),
+    make("wifi", "wifi вайфай сеть", ["Wi-Fi: вкл. / выкл.", "Wi-Fi: on / off"], Zap, async () => {
       const { wifi } = await call("switches");
       await call("set_radio", { kind: "wifi", on: !wifi });
     }),
-    make("bluetooth", "bluetooth блютуз", "Bluetooth: вкл. / выкл.", Zap, async () => {
+    make("bluetooth", "bluetooth блютуз", ["Bluetooth: вкл. / выкл.", "Bluetooth: on / off"], Zap, async () => {
       const { bluetooth } = await call("switches");
       await call("set_radio", { kind: "bluetooth", on: !bluetooth });
     }),
-    make("theme", "theme тема dark тёмная светлая", linux ? "Тема системы: тёмная / светлая" : "Тема Windows: тёмная / светлая", Zap, async () => {
+    make("theme", "theme тема dark тёмная светлая", linux ? ["Тема системы: тёмная / светлая", "System theme: dark / light"] : ["Тема Windows: тёмная / светлая", "Windows theme: dark / light"], Zap, async () => {
       const { dark } = await call("switches");
       await call("set_dark", { on: !dark });
     }),
-    make("mic", "mic microphone", "Микрофон: выключить / включить", Zap, () => call("toggle_mic")),
-    make("sleep", "sleep", "Сон", Power, () => call("sleep_computer"), { confirm: true }),
-    make("ocr", "ocr распознать", "Текст с экрана", Zap, () => later(() => call("capture_start", { mode: "ocr" })), { launches: true }),
-    tab("chat", "Чат с ИИ", "chat ai"),
-    tab("weather", "Погода", "weather прогноз"),
-    tab("controls", "Управление", "controls нагрузка яркость"),
-    make("lock", "lock блокировка", "Заблокировать компьютер", Lock, () => call("power_action", { action: "lock", seconds: 0 })),
-    make("cancel", "cancel shutdown", "Отменить выключение", Power, () => call("power_action", { action: "cancel", seconds: 0 })),
+    make("mic", "mic microphone", ["Микрофон: выключить / включить", "Microphone: mute / unmute"], Zap, () => call("toggle_mic")),
+    make("sleep", "sleep", ["Сон", "Sleep"], Power, () => call("sleep_computer"), { confirm: true }),
+    make("ocr", "ocr распознать", ["Текст с экрана", "Screen text"], Zap, () => later(() => call("capture_start", { mode: "ocr" })), { launches: true }),
+    tab("chat", ["Чат с ИИ", "AI chat"], "chat ai"),
+    tab("weather", ["Погода", "Weather"], "weather прогноз"),
+    tab("controls", ["Управление", "Controls"], "controls нагрузка яркость"),
+    make("lock", "lock блокировка", ["Заблокировать компьютер", "Lock computer"], Lock, () => call("power_action", { action: "lock", seconds: 0 })),
+    make("cancel", "cancel shutdown", ["Отменить выключение", "Cancel shutdown"], Power, () => call("power_action", { action: "cancel", seconds: 0 })),
   ];
 }
 
@@ -121,20 +125,20 @@ export function instantResults(query: string, actions: Actions): Result[] {
   if (text.startsWith(">")) {
     const line = text.slice(1).trim();
     return line
-      ? [{ id: "cmd", icon: SquareTerminal, title: line, hint: linux ? "Выполнить в терминале" : "Выполнить в cmd", launches: true, run: () => call("run_console", { line }) }]
+      ? [{ id: "cmd", icon: SquareTerminal, title: line, hint: linux ? tr("Выполнить в терминале", "Run in terminal") : tr("Выполнить в cmd", "Run in cmd"), launches: true, run: () => call("run_console", { line }) }]
       : [];
   }
   const qr = /^qr\s+(.+)$/i.exec(text);
-  if (qr) return [{ id: "qr", icon: QrCode, title: `QR-код: ${qr[1]}`, hint: "Показать", qr: qr[1], run: () => {} }];
+  if (qr) return [{ id: "qr", icon: QrCode, title: tr(`QR-код: ${qr[1]}`, `QR code: ${qr[1]}`), hint: tr("Показать", "Show"), qr: qr[1], run: () => {} }];
 
   const results: Result[] = [];
   const sum = calculate(text);
   if (sum !== null) {
-    results.push({ id: "calc", icon: Calculator, title: `= ${formatNumber(sum)}`, hint: "Копировать", run: copy(sum) });
+    results.push({ id: "calc", icon: Calculator, title: `= ${formatNumber(sum)}`, hint: tr("Копировать", "Copy"), run: copy(sum) });
   }
   const converted = convertUnits(text);
   if (converted) {
-    results.push({ id: "unit", icon: Ruler, title: `= ${formatNumber(converted.value)} ${converted.unit}`, hint: "Копировать", run: copy(converted.value) });
+    results.push({ id: "unit", icon: Ruler, title: `= ${formatNumber(converted.value)} ${displayUnit(converted.unit)}`, hint: tr("Копировать", "Copy"), run: copy(converted.value) });
   }
 
   const timer = parseTimer(text);
@@ -142,8 +146,8 @@ export function instantResults(query: string, actions: Actions): Result[] {
     results.push({
       id: "timer",
       icon: Timer,
-      title: `Таймер ${countdown(timer.seconds * 1000)}${timer.label && ` · ${timer.label}`}`,
-      hint: "Запустить",
+      title: tr(`Таймер ${countdown(timer.seconds * 1000)}${timer.label && ` · ${timer.label}`}`, `Timer ${countdown(timer.seconds * 1000)}${timer.label && ` · ${timer.label}`}`),
+      hint: tr("Запустить", "Start"),
       run: () => scheduleStore.set((s) => startTimer(s, timer, Date.now())),
     });
   }
@@ -153,20 +157,20 @@ export function instantResults(query: string, actions: Actions): Result[] {
       results.push({
         id: "reminder",
         icon: Clock,
-        title: `${reminder.text} — ${when.format(reminder.at)}${reminder.days.length ? ", повтор" : ""}`,
-        hint: "Напомнить",
+        title: `${reminder.text} — ${when().format(reminder.at)}${reminder.days.length ? tr(", повтор", ", repeats") : ""}`,
+        hint: tr("Напомнить", "Remind"),
         run: () => scheduleStore.set((s) => addReminder(s, reminder, Date.now())),
       });
     }
   }
   const power = powerRequest(text);
   if (power) {
-    const verb = power.action === "shutdown" ? "Выключить" : "Перезагрузить";
+    const verb = power.action === "shutdown" ? tr("Выключить", "Shut down") : tr("Перезагрузить", "Restart");
     results.push({
       id: "power",
       icon: Power,
-      title: `${verb} компьютер${power.seconds ? ` через ${countdown(power.seconds * 1000)}` : " сейчас"}`,
-      hint: "Enter дважды",
+      title: tr(`${verb} компьютер${power.seconds ? tr(` через ${countdown(power.seconds * 1000)}`, ` in ${countdown(power.seconds * 1000)}`) : tr(" сейчас", " now")}`, `${verb} computer${power.seconds ? tr(` через ${countdown(power.seconds * 1000)}`, ` in ${countdown(power.seconds * 1000)}`) : tr(" сейчас", " now")}`),
+      hint: tr("Enter дважды", "Press Enter twice"),
       confirm: true,
       run: () => call("power_action", power),
     });
@@ -177,8 +181,8 @@ export function instantResults(query: string, actions: Actions): Result[] {
     results.push({
       id: "brightness",
       icon: Zap,
-      title: `Яркость ${level} %`,
-      hint: "Применить",
+      title: tr(`Яркость ${level} %`, `Brightness ${level}%`),
+      hint: tr("Применить", "Apply"),
       run: () => call("set_brightness", { index: null, level }),
     });
   }
@@ -209,8 +213,8 @@ const found = (source: Source) => (item: SearchHit): Result => {
   // launches the canonical client URI, independent of any desktop shortcut.
   const launch = source === "apps" ? item.game_url ?? item.target : item.target;
   const hint = source === "files" ? item.target
-    : launch.startsWith("steam://rungameid/") ? "Игра · Steam"
-    : launch.startsWith("com.epicgames.launcher://apps/") ? "Игра · Epic Games" : "Программа";
+    : launch.startsWith("steam://rungameid/") ? tr("Игра · Steam", "Game · Steam")
+    : launch.startsWith("com.epicgames.launcher://apps/") ? tr("Игра · Epic Games", "Game · Epic Games") : tr("Программа", "App");
   return {
     id: item.target, target: item.target, source, rank: item.rank, gameUrl: item.game_url,
     icon: source === "apps" ? AppWindow : File, title: item.name, hint, launches: true,
@@ -238,7 +242,7 @@ export async function currencyResult(text: string): Promise<Result[]> {
   if (!request) return [];
   try {
     const value = exchange(request, await currencyRates());
-    if (value !== null) return [{ id: "money", icon: Ruler, title: `= ${formatNumber(value)} ${request.to}`, hint: "Курс ЦБ РФ · копировать", run: copy(value) }];
+    if (value !== null) return [{ id: "money", icon: Ruler, title: `= ${formatNumber(value)} ${request.to}`, hint: tr("Курс ЦБ РФ · копировать", "Bank of Russia rate · copy"), run: copy(value) }];
   } catch (error) { console.error(error); }
   return [];
 }
@@ -246,8 +250,8 @@ export async function currencyResult(text: string): Promise<Result[]> {
 export const askResult = (query: string, { openTab }: Actions): Result => ({
   id: "tab-ask",
   icon: Sparkles,
-  title: `Спросить ИИ: «${query}»`,
-  hint: "Чат",
+  title: tr(`Спросить ИИ: «${query}»`, `Ask AI: "${query}"`),
+  hint: tr("Чат", "Chat"),
   run: () => {
     setService("island");
     void send("island", query);
@@ -257,7 +261,7 @@ export const askResult = (query: string, { openTab }: Actions): Result => ({
 
 const ENGINES = {
   google: ["Google", "https://www.google.com/search?q="],
-  yandex: ["Яндекс", "https://yandex.ru/search/?text="],
+  yandex: localizeLabels(["Яндекс", "https://yandex.ru/search/?text="], [[0,"Яндекс","Yandex"]]),
   bing: ["Bing", "https://www.bing.com/search?q="],
   duckduckgo: ["DuckDuckGo", "https://duckduckgo.com/?q="],
 } as const;
@@ -267,7 +271,7 @@ export const webResult = (query: string): Result => {
   return {
     id: "web",
     icon: Globe,
-    title: `Искать в интернете: «${query}»`,
+    title: tr(`Искать в интернете: «${query}»`, `Search the web: "${query}"`),
     hint: name,
     launches: true,
     run: () => call("open_target", { target: address + encodeURIComponent(query), admin: false }),

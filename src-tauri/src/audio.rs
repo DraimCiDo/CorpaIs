@@ -244,7 +244,7 @@ const POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2b
 pub fn set_default_output(id: String) -> Result<(), String> {
     // Переключать можно только на то, что есть в списке.
     if !describe(eRender).iter().any(|d| d.id == id) {
-        return Err("Такого устройства нет".into());
+        return Err(crate::i18n::tr("Такого устройства нет", "Device not found").into());
     }
     let run = || -> windows::core::Result<()> {
         unsafe {
@@ -372,7 +372,7 @@ pub fn toggle_microphones(app: &AppHandle) -> Result<bool, String> {
     let next = !microphone_muted(app);
     let list = microphones(app).map_err(|e| e.message())?;
     if list.is_empty() {
-        return Err("Микрофон не найден".into());
+        return Err(crate::i18n::tr("Микрофон не найден", "Microphone not found").into());
     }
     for microphone in list {
         unsafe { microphone.SetMute(next, std::ptr::null()) }.map_err(|e| e.message())?;
@@ -481,7 +481,7 @@ pub fn set_volume(level: Option<u8>, muted: Option<bool>, app: AppHandle) -> Res
 pub fn set_default_output(id: String) -> Result<(), String> {
     // Переключать можно только на то, что есть в списке.
     if !os::devices().outputs.iter().any(|d| d.id == id) {
-        return Err("Такого устройства нет".into());
+        return Err(crate::i18n::tr("Такого устройства нет", "Device not found").into());
     }
     os::set_default_output(&id)
 }

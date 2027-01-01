@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 import { useEffect, useState } from "react";
 import { LoaderCircle, Mic, Square, X } from "lucide-react";
 import { useSpeechDownload } from "./speech";
@@ -22,10 +23,10 @@ export function RecordStrip({ recorders }: { recorders: ReturnType<typeof useRec
         <Mic size={16} className="red" />
         {voice.phase === "loading" ? (
           <>
-            <span className="line">Скачиваю модель для голоса, один раз</span>
+            <span className="line">{tr("Скачиваю модель для голоса, один раз", "Downloading the voice model (one time)")}</span>
             <span className="spacer" />
             <strong>{percent ?? 0} %</strong>
-            <button title="Отменить" onClick={cancelVoice}><X size={15} /></button>
+            <button title={tr("Отменить", "Cancel")} onClick={cancelVoice}><X size={15} /></button>
           </>
         ) : voice.phase === "listening" ? (
           <>
@@ -36,13 +37,13 @@ export function RecordStrip({ recorders }: { recorders: ReturnType<typeof useRec
             </span>
             <strong>{elapsed(voice.since)}</strong>
             <span className="spacer" />
-            <button title="Отменить" onClick={cancelVoice}><X size={15} /></button>
-            <button className="stop" title="Готово" onClick={() => void toggleVoice()}><Square size={12} fill="currentColor" /></button>
+            <button title={tr("Отменить", "Cancel")} onClick={cancelVoice}><X size={15} /></button>
+            <button className="stop" title={tr("Готово", "Done")} onClick={() => void toggleVoice()}><Square size={12} fill="currentColor" /></button>
           </>
         ) : (
           <>
             <LoaderCircle size={16} className="spin" />
-            <span>Распознаю…</span>
+            <span>{tr("Распознаю…", "Recognizing…")}</span>
           </>
         )}
       </div>
@@ -56,7 +57,7 @@ export function RecordStrip({ recorders }: { recorders: ReturnType<typeof useRec
       <span className="spacer" />
       <span className="dim">MP4</span>
       <button className="stop" onClick={() => void toggleRecording()}>
-        <Square size={12} fill="currentColor" /> Стоп
+        <Square size={12} fill="currentColor" /> {tr("Стоп", "Stop")}
       </button>
     </div>
   );

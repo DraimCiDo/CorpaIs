@@ -23,7 +23,7 @@ use super::archive::{Progress, free_room};
 use super::is_far;
 use super::folder::{self, long};
 use super::ops::{Done, Undo};
-use crate::words::count;
+use crate::words::count_local;
 
 /// Fewer than this Windows' own engine does as well, and shows more.
 const MANY: usize = 64;
@@ -48,7 +48,7 @@ pub struct Plan {
 impl Plan {
     /// What it does, in words.
     pub fn title(&self) -> String {
-        format!("Копирую {}", count(self.files.len() as u64, "файл", "файла", "файлов"))
+        crate::trf!("Копирую {}", "Copying {}", count_local(self.files.len() as u64, "файл", "файла", "файлов", "file", "files"))
     }
 }
 
@@ -157,7 +157,7 @@ pub fn run(plan: &Plan, progress: &Progress) -> Option<Done> {
     let trouble = failed.first().map(|(file, why)| {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let n = failed.len();
-        if n == 1 { format!("Не скопирован «{name}»: {}", why.message()) } else { format!("Не скопировано: {n}. Первый — «{name}»: {}", why.message()) }
+        if n == 1 { crate::trf!("Не скопирован «{name}»: {}", "Could not copy “{name}”: {}", why.message()) } else { crate::trf!("Не скопировано: {n}. Первый — «{name}»: {}", "Not copied: {n}. First: “{name}”: {}", why.message()) }
     });
     let made = made.into_inner().unwrap_or_default();
     Some(Done { whole: !progress.stop.load(Ordering::Relaxed), undo: (!made.is_empty()).then_some(Undo::Remove(made)), trouble })

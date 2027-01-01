@@ -46,7 +46,7 @@ macro_rules! wait {
         while operation.Status()? == AsyncStatus::Started {
             if started.elapsed() > PATIENCE {
                 let _ = operation.Cancel();
-                return Err(windows::core::Error::new(E_ABORT, "Плеер не отвечает"));
+                return Err(windows::core::Error::new(E_ABORT, crate::i18n::tr("Плеер не отвечает", "The player is not responding")));
             }
             std::thread::sleep(Duration::from_millis(4));
         }
@@ -97,7 +97,7 @@ fn tidy_name(id: &str) -> String {
     let name = id.rsplit(['.', '\\']).next().unwrap_or(id);
     // Одни шестнадцатеричные знаки человеку ничего не говорят.
     if name.len() >= 8 && name.chars().all(|c| c.is_ascii_hexdigit()) {
-        "Плеер".into()
+        crate::i18n::tr("Плеер", "Player").into()
     } else {
         name.into()
     }

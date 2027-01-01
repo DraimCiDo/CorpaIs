@@ -99,7 +99,7 @@ fn read(dir: &Path) -> Option<bool> {
 }
 
 pub fn hide(dir: &Path) -> Result<(), String> {
-    let tray = main_tray().ok_or("Панель задач Windows не найдена")?;
+    let tray = main_tray().ok_or(crate::i18n::tr("Панель задач Windows не найдена", "Windows taskbar not found"))?;
     // Прежняя отметка остаётся: иначе за исходное сойдёт уже наше автоскрытие.
     if read(dir).is_none() {
         let text = format!("autohide={}", u8::from(auto_hide(tray)));

@@ -95,13 +95,13 @@ pub fn with_clipboard<T>(
             Ok(value) => return Ok(value),
             // Нужного содержимого нет — повторять незачем.
             Err(arboard::Error::ContentNotAvailable) => {
-                return Err("В буфере нет подходящего содержимого".into())
+                return Err(crate::i18n::tr("В буфере нет подходящего содержимого", "The clipboard has no suitable content").into())
             }
             Err(error) => last = Some(error),
         }
     }
     eprintln!("буфер обмена: {last:?}");
-    Err("Буфер обмена занят другой программой. Попробуйте ещё раз".into())
+    Err(crate::i18n::tr("Буфер обмена занят другой программой. Попробуйте ещё раз", "The clipboard is busy. Try again").into())
 }
 
 fn with<T>(
@@ -333,7 +333,7 @@ pub fn copy_text(text: String) -> Result<(), String> {
 /// Вставка без форматирования: в буфере остаётся только сам текст.
 #[tauri::command(async)]
 pub fn paste_plain(window: WebviewWindow, typing: State<'_, Typing>) -> Result<(), String> {
-    let text = with_clipboard(|c| c.get_text()).map_err(|_| "В буфере нет текста".to_string())?;
+    let text = with_clipboard(|c| c.get_text()).map_err(|_| crate::i18n::tr("В буфере нет текста", "There is no text in the clipboard").to_string())?;
     with_clipboard(|c| c.set_text(text.clone()))?;
     input::paste(&window, &typing)
 }

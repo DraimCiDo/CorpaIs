@@ -27,10 +27,10 @@ pub fn defaults() -> Vec<(String, String)> {
         terminal_name.as_str(),
     ];
     [
-        ("Файлы", applications(&["org.kde.dolphin", "org.gnome.Nautilus", "thunar", "nemo", "pcmanfm"])),
-        ("Редактор", applications(&["org.kde.kate", "org.kde.kwrite", "org.gnome.TextEditor", "org.xfce.mousepad"])),
-        ("Терминал", applications(&terminal_ids)),
-        ("Системный монитор", applications(&["org.kde.plasma-systemmonitor", "org.gnome.SystemMonitor", "xfce4-taskmanager"])),
+        (crate::i18n::tr("Файлы", "Files"), applications(&["org.kde.dolphin", "org.gnome.Nautilus", "thunar", "nemo", "pcmanfm"])),
+        (crate::i18n::tr("Редактор", "Editor"), applications(&["org.kde.kate", "org.kde.kwrite", "org.gnome.TextEditor", "org.xfce.mousepad"])),
+        (crate::i18n::tr("Терминал", "Terminal"), applications(&terminal_ids)),
+        (crate::i18n::tr("Системный монитор", "System Monitor"), applications(&["org.kde.plasma-systemmonitor", "org.gnome.SystemMonitor", "xfce4-taskmanager"])),
     ]
     .into_iter()
     .filter_map(|(name, target)| Some((name.to_string(), target?)))
@@ -134,7 +134,7 @@ fn settings_page(target: &str) -> Option<(&'static str, &'static [&'static str])
 
 pub fn open(target: &str, admin: bool) -> Result<(), String> {
     if admin {
-        return Err("Запуск с правами администратора в Linux не поддерживается".into());
+        return Err(crate::i18n::tr("Запуск с правами администратора в Linux не поддерживается", "Running as administrator is not supported on Linux").into());
     }
     let command = if let Some((program, args)) = settings_page(target) {
         let mut command = Command::new(program);
@@ -152,7 +152,7 @@ pub fn open(target: &str, admin: bool) -> Result<(), String> {
         command.arg(target);
         command
     };
-    spawn(command).map_err(|_| "Не удалось открыть".to_string())
+    spawn(command).map_err(|_| crate::i18n::tr("Не удалось открыть", "Could not open").to_string())
 }
 
 /// Файл с правом запуска и заголовком программы: ELF, сценарий или AppImage.

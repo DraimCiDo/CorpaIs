@@ -37,9 +37,9 @@ fn file() -> std::path::PathBuf {
 impl Book {
     fn read(&mut self) -> Result<&Ledger, String> {
         if self.ledger.is_none() {
-            self.ledger = Some(kept::load(&file()).map_err(|e| format!("История не читается: {e}"))?);
+            self.ledger = Some(kept::load(&file()).map_err(|e| crate::trf!("История не читается: {e}", "History cannot be read: {e}"))?);
         }
-        self.ledger.as_ref().ok_or_else(|| "История не читается".into())
+        self.ledger.as_ref().ok_or_else(|| crate::i18n::tr("История не читается", "History cannot be read").into())
     }
 
     fn look(&mut self) -> Result<(), String> {
@@ -114,7 +114,7 @@ pub fn tm_history(app: AppHandle, past: State<'_, Past>) -> Result<Value, String
 #[tauri::command(async)]
 pub fn tm_history_net(day: Option<usize>, window: WebviewWindow, past: State<'_, Past>) -> Result<(), String> {
     if day.is_some_and(|d| d >= DAYS as usize) {
-        return Err("Такого дня в истории нет".into());
+        return Err(crate::i18n::tr("Такого дня в истории нет", "This date is not in the history").into());
     }
     let used = past.0.lock().map_err(|e| e.to_string())?.read()?.apps();
     let tell = |apps: &[AppNet], days: &[u64]| {

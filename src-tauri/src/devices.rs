@@ -208,6 +208,7 @@ pub fn list() -> Vec<Connected> {
     let mut devices = containers().unwrap_or_default();
     let mut batteries = periph::read_all();
     for (n, level) in gamepads().into_iter().enumerate() {
+        // Keep the device key stable across language changes.
         batteries.push(periph::entry(format!("Геймпад {}", n + 1), level, "gamepad"));
     }
     devices = with_levels(devices, batteries);

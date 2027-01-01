@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CornerDownLeft, Search } from "lucide-react";
 import QRCode from "qrcode";
@@ -74,15 +75,15 @@ export function CommandBar({ initial = "", close, openTab, onError }: Props) {
           ref={input}
           {...typingProps}
           value={query}
-          placeholder="Программа, файл, пример, «таймер 10 мин»…"
-          aria-label="Команда"
+          placeholder={tr("Программа, файл, пример, «таймер 10 мин»…", "App, file, calculation, \"timer 10 min\"…")}
+          aria-label={tr("Команда", "Command")}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
         />
         <kbd>Alt+Space</kbd>
       </div>
       {qr ? (
-        <div className="qr command-qr"><img src={qr} alt="QR-код" /></div>
+        <div className="qr command-qr"><img src={qr} alt={tr("QR-код", "QR code")} /></div>
       ) : (
         <ul>
           {results.map((result, index) => (
@@ -94,7 +95,7 @@ export function CommandBar({ initial = "", close, openTab, onError }: Props) {
               >
                 <ResultIcon result={result} />
                 <span className="line">{result.title}</span>
-                <span className="line dim">{armed === result.id ? "Нажмите ещё раз" : result.hint}</span>
+                <span className="line dim">{armed === result.id ? tr("Нажмите ещё раз", "Press again") : result.hint}</span>
                 {index === selected && <CornerDownLeft size={13} />}
               </button>
             </li>

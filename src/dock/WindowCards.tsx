@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Окна одной программы над панелью: живые картинки или список.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -76,12 +77,12 @@ export function WindowCards({ look, windows, app, exe, name, at, setAt, open }: 
       {windows.map((w, i) => {
         const ratio = ratios[w.id] ?? 0;
         const title = w.title || name;
-        const cross = <button aria-label={`Закрыть: ${title}`} onClick={(e) => { e.stopPropagation(); close(w.id); }}><X size={14} /></button>;
+        const cross = <button aria-label={tr(`Закрыть: ${title}`, `Close: ${title}`)} onClick={(e) => { e.stopPropagation(); close(w.id); }}><X size={14} /></button>;
         return pictures ? (
           <section key={w.id} className={i === at ? "is-chosen" : undefined} onPointerMove={() => i !== at && setAt(i)} onClick={() => open(w.id)}>
             <header><AppIcon app={app} exe={exe} window={w.id} size={16} /><span className="line">{title}</span>{cross}</header>
             <div data-live={ratio ? w.id : undefined} data-ratio={ratio} style={{ height: HIGH, width: Math.round(Math.max(130, Math.min(226, HIGH * (ratio || 1.5)))) }}>
-              {!ratio && <><AppIcon app={app} exe={exe} window={w.id} size={40} /><small>{w.minimized ? "Свёрнуто" : ""}</small></>}
+              {!ratio && <><AppIcon app={app} exe={exe} window={w.id} size={40} /><small>{w.minimized ? tr("Свёрнуто", "Minimized") : ""}</small></>}
             </div>
           </section>
         ) : (

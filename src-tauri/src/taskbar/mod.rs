@@ -217,7 +217,7 @@ fn arrange(app: &AppHandle, running: &mut Running, dock: &Dock) -> Result<(), St
         let window = match app.get_webview_window(&label(index)) {
             Some(window) => window,
             None => {
-                let window = overlay(app, &label(index), "CorpaIs — панель задач").map_err(|e| e.to_string())?;
+                let window = overlay(app, &label(index), crate::i18n::tr("CorpaIs — панель задач", "CorpaIs — Taskbar")).map_err(|e| e.to_string())?;
                 let own = handle(&window).map_or(0, |w| w.0 as isize);
                 // Занятая у края полоса сдвигает все окна, и своё тоже: оно возвращается.
                 let geometry = window.clone();
@@ -397,7 +397,7 @@ impl OwnedRegion {
     fn new([left, top, right, bottom]: [i32; 4]) -> Result<Self, String> {
         let handle = unsafe { CreateRectRgn(left, top, right, bottom) };
         if handle.is_invalid() {
-            Err("Не удалось создать область панели".into())
+            Err(crate::i18n::tr("Не удалось создать область панели", "Could not create the taskbar region").into())
         } else {
             Ok(Self(handle))
         }
@@ -419,7 +419,7 @@ pub struct DockViewport {
 /// Где окно панели принимает мышь: сама панель и открытые над ней списки.
 #[tauri::command(async)]
 pub fn dock_region(rects: Vec<Rect>, viewport: DockViewport, window: WebviewWindow) -> Result<(), String> {
-    let own = handle(&window).ok_or("Нет окна")?;
+    let own = handle(&window).ok_or(crate::i18n::tr("Нет окна", "Window unavailable"))?;
     let scale = f64::from(unsafe { GetDpiForWindow(own) }) / 96.0;
     // DOM rectangles use the client origin; Win32 regions use the outer window.
     let mut info = WINDOWINFO { cbSize: size_of::<WINDOWINFO>() as u32, ..Default::default() };
@@ -429,22 +429,22 @@ pub fn dock_region(rects: Vec<Rect>, viewport: DockViewport, window: WebviewWind
         i64::from(info.rcClient.bottom) - i64::from(info.rcClient.top),
     ];
     if !region::matches_viewport([viewport.width, viewport.height, viewport.scale], client, scale) {
-        return Err("Размеры панели ещё обновляются".into());
+        return Err(crate::i18n::tr("Размеры панели ещё обновляются", "The taskbar dimensions are still updating").into());
     }
     let origin = region::client_offset(
         [info.rcWindow.left, info.rcWindow.top], [info.rcClient.left, info.rcClient.top],
-    ).ok_or("Неверное положение панели")?;
+    ).ok_or(crate::i18n::tr("Неверное положение панели", "Invalid taskbar position"))?;
     let whole = OwnedRegion::new([0, 0, 0, 0])?;
     for r in rects {
         let coords = region::pixels([r.x, r.y, r.width, r.height], scale, origin)
-            .ok_or("Неверные размеры области панели")?;
+            .ok_or(crate::i18n::tr("Неверные размеры области панели", "Invalid taskbar region dimensions"))?;
         let part = OwnedRegion::new(coords)?;
         if unsafe { CombineRgn(Some(whole.0), Some(whole.0), Some(part.0), RGN_OR) }.0 == 0 {
-            return Err("Не удалось объединить области панели".into());
+            return Err(crate::i18n::tr("Не удалось объединить области панели", "Could not combine taskbar regions").into());
         }
     }
     if unsafe { SetWindowRgn(own, Some(whole.0), true) } == 0 {
-        return Err("Не удалось обновить область панели".into());
+        return Err(crate::i18n::tr("Не удалось обновить область панели", "Could not update the taskbar region").into());
     }
     // Windows забирает HRGN только после успеха; при отказе Drop освобождает его.
     std::mem::forget(whole);
@@ -509,7 +509,7 @@ pub fn dock_system(what: String) -> Result<(), String> {
         "sound" => return crate::launcher::open("ms-settings:sound"),
         "clock" => keys::with_win(u16::from(b'N')),
         "taskmgr" => return crate::launcher::open("taskmgr.exe"),
-        _ => return Err("Неизвестная команда".into()),
+        _ => return Err(crate::i18n::tr("Неизвестная команда", "Unknown command").into()),
     }
     Ok(())
 }
@@ -571,7 +571,7 @@ static VIEW: Mutex<String> = Mutex::new(String::new());
 #[tauri::command(async)]
 pub fn start_toggle(view: String, x: f64, inset: f64, window: WebviewWindow) -> Result<(), String> {
     let app = window.app_handle().clone();
-    let settings = dock(&app).ok_or("Нет настроек")?;
+    let settings = dock(&app).ok_or(crate::i18n::tr("Нет настроек", "Settings unavailable"))?;
     if let Ok(mut wanted) = VIEW.lock() {
         wanted.clone_from(&view);
     }
@@ -583,7 +583,7 @@ pub fn start_toggle(view: String, x: f64, inset: f64, window: WebviewWindow) -> 
             panel
         }
         None => {
-            let panel = overlay(&app, "start", "CorpaIs — пуск").map_err(|e| e.to_string())?;
+            let panel = overlay(&app, "start", crate::i18n::tr("CorpaIs — пуск", "CorpaIs — Start")).map_err(|e| e.to_string())?;
             let own = panel.clone();
             panel.on_window_event(move |event| {
                 if let WindowEvent::Focused(false) = event {
@@ -595,7 +595,7 @@ pub fn start_toggle(view: String, x: f64, inset: f64, window: WebviewWindow) -> 
     };
     let index: usize = window.label().trim_start_matches("dock-").parse().unwrap_or(0);
     let screens = windows::screens();
-    let screen = screens.get(index).or(screens.first()).ok_or("Нет монитора")?;
+    let screen = screens.get(index).or(screens.first()).ok_or(crate::i18n::tr("Нет монитора", "Monitor unavailable"))?;
     // Поля в 12 точек вокруг плиток прозрачные.
     let (width, height) = if view == "search" {
         let row = 44.0 * (f64::from(settings.search_icon) / 100.0).max(1.0);
@@ -617,7 +617,7 @@ pub fn start_toggle(view: String, x: f64, inset: f64, window: WebviewWindow) -> 
         // Поиск — в верхней части экрана, где бы ни стояла панель.
         area.top + (area.bottom - area.top) * settings.search_top as i32 / 100
     } else if settings.edge == "top" { area.top + px(inset) } else { area.bottom - px(inset) - height };
-    let own = handle(&panel).ok_or("Нет окна")?;
+    let own = handle(&panel).ok_or(crate::i18n::tr("Нет окна", "Window unavailable"))?;
     panel.emit_to("start", "start-show", &view).map_err(|e| e.to_string())?;
     for _ in 0..2 {
         unsafe {

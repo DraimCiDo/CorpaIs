@@ -1,3 +1,4 @@
+import { tr, language } from "../islandI18n";
 import { CSSProperties, FormEvent, ReactNode, memo, useState } from "react";
 import { MapPin, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { current } from "../settings";
@@ -6,8 +7,8 @@ import { typingProps } from "../typing";
 import { WeatherIcon } from "../WeatherIcon";
 import { City, Forecast, Kind, describe, placesStore, searchCities, summary, temperature, useForecast, windName } from "../weather";
 
-const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "short" });
-const millimetres = (value: number) => (value >= 0.05 ? `${value.toFixed(1).replace(".", ",")} мм` : "");
+const weekday = () => new Intl.DateTimeFormat(language(), { weekday: "short" });
+const millimetres = (value: number) => (value >= 0.05 ? tr(`${value.toFixed(1).replace(".", language() === "ru" ? "," : ".")} мм`, `${value.toFixed(1).replace(".", language() === "ru" ? "," : ".")} mm`) : "");
 const clock = (iso: string) => iso.slice(11, 16);
 
 export function Search({ onDone, onError }: { onDone: () => void; onError: (message: string) => void }) {
@@ -37,9 +38,9 @@ export function Search({ onDone, onError }: { onDone: () => void; onError: (mess
     <div className="city-search">
       <form className="search" onSubmit={submit}>
         <MapPin size={16} />
-        <input {...typingProps} value={name} placeholder="Название города, затем Enter" onChange={(e) => setName(e.target.value)} />
+        <input {...typingProps} value={name} placeholder={tr("Название города, затем Enter", "City name, then Enter")} onChange={(e) => setName(e.target.value)} />
       </form>
-      {found?.length === 0 && <p className="dim">Такой город не нашёлся</p>}
+      {found?.length === 0 && <p className="dim">{tr("Такой город не нашёлся", "City not found")}</p>}
       {found?.map((city) => (
         <button key={`${city.lat},${city.lon}`} className="card" onClick={() => add(city)}>
           <strong>{city.name}</strong> <span className="dim">{city.region}</span>
@@ -72,28 +73,28 @@ function Tiles({ forecast }: { forecast: Forecast }) {
 
   return (
     <div className="weather-tiles">
-      <Tile title="Ветер">
+      <Tile title={tr("Ветер", "Wind")}>
         <div className="wind">
           <svg className="compass" viewBox="0 0 48 48" aria-hidden>
             <circle cx="24" cy="24" r="22.5" />
-            {([["С", 24, 10], ["В", 40.5, 26.5], ["Ю", 24, 43.5], ["З", 7.5, 26.5]] as const).map(([name, x, y]) => <text key={name} x={x} y={y}>{name}</text>)}
+            {([[tr("С", "N"), 24, 10], [tr("В", "E"), 40.5, 26.5], [tr("Ю", "S"), 24, 43.5], [tr("З", "W"), 7.5, 26.5]] as const).map(([name, x, y]) => <text key={name} x={x} y={y}>{name}</text>)}
             <g style={{ transform: `rotate(${now.direction + 180}deg)` }}>
               <path d="M24 9 27.6 24 24 21.8 20.4 24Z" />
               <path className="tail" d="M24 22v15" />
             </g>
           </svg>
           <p>
-            <strong>{Math.round(fahrenheit ? now.wind * 2.237 : now.wind)}</strong> {fahrenheit ? "mph" : "м/с"}
+            <strong>{Math.round(fahrenheit ? now.wind * 2.237 : now.wind)}</strong> {fahrenheit ? "mph" : tr("м/с", "m/s")}
             <span className="dim">{windName(now.direction).replace("-", "-\u200b")}</span>
           </p>
         </div>
       </Tile>
-      <Tile title="Влажность">
+      <Tile title={tr("Влажность", "Humidity")}>
         <p><strong>{Math.round(now.humidity)}%</strong></p>
         <span className="humidity"><i style={{ width: `${now.humidity}%` }} /></span>
-        <span className="dim tile-end">Точка росы {temperature(now.dewPoint)}</span>
+        <span className="dim tile-end">{tr("Точка росы", "Dew point")} {temperature(now.dewPoint)}</span>
       </Tile>
-      <Tile title="Давление">
+      <Tile title={tr("Давление", "Pressure")}>
         <div className="wind">
           <svg className="gauge" viewBox="0 0 60 36" aria-hidden>
             <path d="M5 32a25 25 0 0 1 50 0" />
@@ -101,11 +102,11 @@ function Tiles({ forecast }: { forecast: Forecast }) {
             <g style={{ transform: `rotate(${pressure * 180 - 90}deg)` }}><path className="needle" d="M30 32V14" /></g>
             <circle cx="30" cy="32" r="3" />
           </svg>
-          <p><strong>{Math.round(now.pressure)}</strong><span className="dim">мм рт. ст.</span></p>
+          <p><strong>{Math.round(now.pressure)}</strong><span className="dim">{tr("мм рт. ст.", "mmHg")}</span></p>
         </div>
-        <span className="dim tile-end">{change > 0.7 ? "↑ растёт" : change < -0.7 ? "↓ падает" : "Почти не меняется"}</span>
+        <span className="dim tile-end">{change > 0.7 ? tr("↑ растёт", "↑ rising") : change < -0.7 ? tr("↓ падает", "↓ falling") : tr("Почти не меняется", "Nearly unchanged")}</span>
       </Tile>
-      <Tile title="Солнце">
+      <Tile title={tr("Солнце", "Sun")}>
         <svg viewBox="0 0 100 40" className="sun-path" aria-hidden>
           <path className="horizon" d="M2 34H98" />
           <path d="M5 34Q50 -28 95 34" />
@@ -116,18 +117,18 @@ function Tiles({ forecast }: { forecast: Forecast }) {
           <span>↓ {clock(today.sunset)}</span>
         </span>
       </Tile>
-      <Tile title="Осадки">
-        <p><strong>{today.precipitation.toFixed(1).replace(/\.0$/, "").replace(".", ",")}</strong> мм сегодня</p>
+      <Tile title={tr("Осадки", "Precipitation")}>
+        <p><strong>{today.precipitation.toFixed(1).replace(/\.0$/, "").replace(".", language() === "ru" ? "," : ".")}</strong> {tr("мм сегодня", "mm today")}</p>
         <div className="rain" aria-hidden>
           {hours.map((h) => (
             <i key={h.time} className={h.precipitation >= 0.05 ? "is-wet" : undefined} style={{ height: `max(2px, ${(h.precipitation / wettest) * 100}%)` }} />
           ))}
         </div>
       </Tile>
-      <Tile title="УФ-индекс">
-        <p><strong>{Math.round(now.uv)}</strong> {now.uv < 3 ? "низкий" : now.uv < 6 ? "умеренный" : "высокий"}</p>
+      <Tile title={tr("УФ-индекс", "UV index")}>
+        <p><strong>{Math.round(now.uv)}</strong> {now.uv < 3 ? tr("низкий", "low") : now.uv < 6 ? tr("умеренный", "moderate") : tr("высокий", "high")}</p>
         <span className="uv"><i style={{ left: `${Math.min(100, now.uv * 9)}%` }} /></span>
-        {days[1] && <span className="dim tile-end">Завтра до {Math.round(days[1].uv)}</span>}
+        {days[1] && <span className="dim tile-end">{tr("Завтра до", "Tomorrow up to")} {Math.round(days[1].uv)}</span>}
       </Tile>
     </div>
   );
@@ -174,8 +175,8 @@ export function Weather({ onError }: { onError: (message: string) => void }) {
     return (
       <div className="column">
         <Search onDone={() => setAdding(false)} onError={onError} />
-        {city && <button className="card" onClick={() => setAdding(false)}>Назад</button>}
-        {!city && <p className="empty">Выберите город. Он не определяется по вашему адресу в сети.</p>}
+        {city && <button className="card" onClick={() => setAdding(false)}>{tr("Назад", "Back")}</button>}
+        {!city && <p className="empty">{tr("Выберите город. Он не определяется по вашему адресу в сети.", "Choose a city. Your network address is not used to determine it.")}</p>}
       </div>
     );
   }
@@ -191,18 +192,18 @@ export function Weather({ onError }: { onError: (message: string) => void }) {
         <header>
           <MapPin size={14} />
           <strong className="line">{city.name}</strong>
-          <button title="Обновить" onClick={refresh}><RefreshCw size={14} /></button>
+          <button title={tr("Обновить", "Refresh")} onClick={refresh}><RefreshCw size={14} /></button>
         </header>
         {forecast ? (
           <>
             <WeatherIcon code={forecast.now.code} day={forecast.now.day} size={52} />
             <p className="degrees">{temperature(forecast.now.temperature)}</p>
             <strong>{describe(forecast.now.code).title}</strong>
-            <span>Ощущается как {temperature(forecast.now.feels)}</span>
-            <span>Сегодня {temperature(forecast.days[0].min)}…{temperature(forecast.days[0].max)}</span>
+            <span>{tr("Ощущается как", "Feels like")} {temperature(forecast.now.feels)}</span>
+            <span>{tr("Сегодня", "Today")} {temperature(forecast.days[0].min)}…{temperature(forecast.days[0].max)}</span>
           </>
         ) : (
-          <p>{error || "Загружаю…"}</p>
+          <p>{error || tr("Загружаю…", "Loading…")}</p>
         )}
         {forecast && <p className="sky-summary">{summary(forecast)}</p>}
         <nav className="city-list">
@@ -216,10 +217,10 @@ export function Weather({ onError }: { onError: (message: string) => void }) {
                 {c.name}
               </button>
             ))}
-          <button title="Добавить город" onClick={() => setAdding(true)}><Plus size={14} /></button>
-          <button title="Убрать этот город" onClick={remove}><Trash2 size={14} /></button>
+          <button title={tr("Добавить город", "Add city")} onClick={() => setAdding(true)}><Plus size={14} /></button>
+          <button title={tr("Убрать этот город", "Remove this city")} onClick={remove}><Trash2 size={14} /></button>
         </nav>
-        <small>Данные Open-Meteo.com</small>
+        <small>{tr("Данные Open-Meteo.com", "Data from Open-Meteo.com")}</small>
       </section>
 
       {forecast && (
@@ -229,7 +230,7 @@ export function Weather({ onError }: { onError: (message: string) => void }) {
               {week
                 ? forecast.days.map((d, i) => (
                     <li key={d.date}>
-                      <span className={i ? "dim week-day" : "week-day"}>{i ? weekday.format(new Date(`${d.date}T12:00`)) : "Сегодня"}</span>
+                      <span className={i ? "dim week-day" : "week-day"}>{i ? weekday().format(new Date(`${d.date}T12:00`)) : tr("Сегодня", "Today")}</span>
                       <WeatherIcon code={d.code} size={24} />
                       <span><strong>{temperature(d.max)}</strong> <span className="dim">{temperature(d.min)}</span></span>
                       <span className="wet">{millimetres(d.precipitation)}</span>
@@ -237,7 +238,7 @@ export function Weather({ onError }: { onError: (message: string) => void }) {
                   ))
                 : forecast.hours.map((h, i) => (
                     <li key={h.time}>
-                      <span className="dim">{i === 0 ? "Сейчас" : clock(h.time)}</span>
+                      <span className="dim">{i === 0 ? tr("Сейчас", "Now") : clock(h.time)}</span>
                       <WeatherIcon code={h.code} day={h.day} size={24} />
                       <strong>{temperature(h.temperature)}</strong>
                       <span className="wet">{millimetres(h.precipitation)}</span>
@@ -245,8 +246,8 @@ export function Weather({ onError }: { onError: (message: string) => void }) {
                   ))}
             </ul>
             <div className="switch">
-              <button aria-pressed={!week} onClick={() => setWeek(false)}>Часы</button>
-              <button aria-pressed={week} onClick={() => setWeek(true)}>Неделя</button>
+              <button aria-pressed={!week} onClick={() => setWeek(false)}>{tr("Часы", "Hours")}</button>
+              <button aria-pressed={week} onClick={() => setWeek(true)}>{tr("Неделя", "Week")}</button>
             </div>
           </div>
           <Tiles forecast={forecast} />

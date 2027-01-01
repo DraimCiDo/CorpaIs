@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Кирпичики окна настроек: карточки, строки, плитки и выбор картинкой.
 import { ReactNode, createContext, useContext, useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
@@ -76,7 +77,7 @@ export function Tile({ title, note, wide, on, change, go, disabled, picture, chi
       <footer>
         <span className="row-text">{title}{note && <small>{note}</small>}</span>
         {change && <Toggle label={title} on={Boolean(on)} disabled={disabled} change={change} />}
-        {go && <button className="tile-go" aria-label={`Открыть: ${title}`} onClick={go}><ChevronRight size={18} /></button>}
+        {go && <button className="tile-go" aria-label={tr(`Открыть: ${title}`, `Open: ${title}`)} onClick={go}><ChevronRight size={18} /></button>}
       </footer>
     </div>
   );
@@ -165,9 +166,9 @@ export function Slider({ label, value, min, max, unit, change, peek }: {
 export function Colors({ value, change }: { value: string; change: (color: string) => void }) {
   return (
     <div className="swatches">
-      {ISLAND_COLORS.map(([color, name]) => (
+      {ISLAND_COLORS().map(([color, name]) => (
         <button
-          key={name}
+          key={color}
           type="button"
           title={name}
           aria-label={name}
@@ -177,7 +178,7 @@ export function Colors({ value, change }: { value: string; change: (color: strin
           onClick={() => change(color)}
         />
       ))}
-      <input type="color" aria-label="Свой цвет" title="Свой цвет" value={value || "#222222"} onChange={(e) => change(e.target.value)} />
+      <input type="color" aria-label={tr("Свой цвет", "Custom color")} title={tr("Свой цвет", "Custom color")} value={value || "#222222"} onChange={(e) => change(e.target.value)} />
     </div>
   );
 }
@@ -192,16 +193,14 @@ export function Programs({ apps, change }: { apps: string[]; change: (apps: stri
   return (
     <div className="form-box programs">
       <textarea
-        aria-label="Список программ"
+        aria-label={tr("Список программ", "App list")}
         placeholder={linux ? "code\nfirefox" : "code.exe\nchrome.exe"}
         value={text}
         spellCheck={false}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => change([...new Set(parse(text))])}
       />
-      <button type="button" className="plain" onClick={() => void call("open_programs").then(setRunning)}>
-        Выбрать из открытых
-      </button>
+      <button type="button" className="plain" onClick={() => void call("open_programs").then(setRunning)}>{tr("Выбрать из открытых ", "Choose from open apps ")}</button>
       {running?.filter((name) => !apps.includes(name)).map((name) => (
         <button key={name} type="button" className="plain" onClick={() => change([...apps, name])}>+ {name}</button>
       ))}
@@ -224,7 +223,7 @@ export function Folder({ label, value, change }: { label: string; value: string;
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   return (
-    <Row title={label} note="Полный путь. Пусто — обычная папка" wide>
+    <Row title={label} note={tr("Полный путь. Пусто — обычная папка", "Full path. Leave empty for the default folder")} wide>
       <input className="path" aria-label={label} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => change(text.trim())} />
     </Row>
   );

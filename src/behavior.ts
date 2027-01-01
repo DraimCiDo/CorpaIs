@@ -1,17 +1,18 @@
+import { tr, locale } from "./i18n";
 // Чистые правила вида и поведения острова: цвет, часы, когда прятаться.
 import type { Settings } from "./settings";
 
-export const ISLAND_COLORS: [color: string, name: string][] = [
-  ["", "Как в теме"],
-  ["#1c1d24", "Графит"],
-  ["#16233f", "Ночь"],
-  ["#2b1d52", "Индиго"],
-  ["#10302a", "Хвоя"],
-  ["#3c1522", "Вино"],
-  ["#3a2b20", "Какао"],
-  ["#ece4d6", "Песок"],
-  ["#dcefe6", "Мята"],
-  ["#e6e2f6", "Лаванда"],
+export const ISLAND_COLORS = (): [color: string, name: string][] => [
+  ["", tr("Как в теме", "From theme")],
+  ["#1c1d24", tr("Графит", "Graphite")],
+  ["#16233f", tr("Ночь", "Night")],
+  ["#2b1d52", tr("Индиго", "Indigo")],
+  ["#10302a", tr("Хвоя", "Pine")],
+  ["#3c1522", tr("Вино", "Wine")],
+  ["#3a2b20", tr("Какао", "Cocoa")],
+  ["#ece4d6", tr("Песок", "Sand")],
+  ["#dcefe6", tr("Мята", "Mint")],
+  ["#e6e2f6", tr("Лаванда", "Lavender")],
 ];
 
 /** Светлый ли цвет: от этого зависит цвет текста на острове. */
@@ -26,7 +27,7 @@ export const setSystemClock = (is24: boolean) => (system24 = is24);
 
 export function formatClock(date: Date, format: Settings["timeFormat"], seconds: boolean): string {
   const is24 = format === "auto" ? system24 : format === "24";
-  return date.toLocaleTimeString(is24 ? "ru-RU" : "en-US", {
+  return date.toLocaleTimeString(locale(), {
     hour: "2-digit",
     minute: "2-digit",
     second: seconds ? "2-digit" : undefined,

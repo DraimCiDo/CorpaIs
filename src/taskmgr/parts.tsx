@@ -1,3 +1,4 @@
+import { tr, language } from "../i18n";
 // Общие части страниц диспетчера: поиск, таблица и кнопка с вопросом.
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, RefreshCw, Search } from "lucide-react";
@@ -49,16 +50,16 @@ export function Head({ title, note, query, setQuery, placeholder, refresh, child
       {setQuery && (
         <label className="tm-find">
           <Search size={15} />
-          <input type="search" value={query} placeholder={placeholder ?? "Поиск"} aria-label={placeholder ?? "Поиск"} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} />
+          <input type="search" value={query} placeholder={placeholder ?? tr("Поиск", "Search")} aria-label={placeholder ?? tr("Поиск", "Search")} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} />
         </label>
       )}
-      {refresh && <button className="tm-button" title="Обновить" aria-label="Обновить" onClick={() => void refresh()}><RefreshCw size={15} /></button>}
+      {refresh && <button className="tm-button" title={tr("Обновить", "Refresh")} aria-label={tr("Обновить", "Refresh")} onClick={() => void refresh()}><RefreshCw size={15} /></button>}
     </header>
   );
 }
 
 /** Необратимое — со второго нажатия. */
-export function Sure({ children, ask = "Точно?", disabled, title, go }: { children: ReactNode; ask?: string; disabled?: boolean; title?: string; go: () => void }) {
+export function Sure({ children, ask = tr("Точно?", "Are you sure?"), disabled, title, go }: { children: ReactNode; ask?: string; disabled?: boolean; title?: string; go: () => void }) {
   const [armed, setArmed] = useState(false);
   return (
     <button
@@ -87,7 +88,7 @@ export function Table<T>({ rows, columns, id, first, down, empty }: { rows: T[] 
     if (!rows || !value) return rows;
     const order = (a: T, b: T) => {
       const [x, y] = [value(a), value(b)];
-      return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ru", { numeric: true });
+      return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), language(), { numeric: true });
     };
     return [...rows].sort((a, b) => (sort.down ? order(b, a) : order(a, b)));
   }, [rows, sort]);
@@ -110,7 +111,7 @@ export function Table<T>({ rows, columns, id, first, down, empty }: { rows: T[] 
           {columns.map((c) => <span key={c.id} role="cell">{c.cell(row)}</span>)}
         </div>
       ))}
-      {!sorted ? <p className="tm-empty">Собираю список…</p> : !sorted.length && <p className="tm-empty">{empty}</p>}
+      {!sorted ? <p className="tm-empty">{tr("Собираю список…", "Loading…")}</p> : !sorted.length && <p className="tm-empty">{empty}</p>}
     </div>
   );
 }

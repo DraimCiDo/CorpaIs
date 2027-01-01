@@ -1,3 +1,4 @@
+import { tr, language } from "../i18n";
 // Карта места: что занимает папку или диск.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, File, Folder } from "lucide-react";
@@ -96,7 +97,7 @@ export function Space({ folder, gone, tick, show, remove, onError }: Props) {
   const find = (e: React.MouseEvent) => hit(all, e.nativeEvent.offsetX, e.nativeEvent.offsetY) ?? null;
   const chosen = picked === null ? -1 : paths.indexOf(picked);
   const told = over ? over.spot : chosen;
-  const share = (i: number) => (here?.[2] ? `${((spots[i][2] / here[2]) * 100).toLocaleString("ru", { maximumFractionDigits: 1 })} %` : "");
+  const share = (i: number) => (here?.[2] ? `${((spots[i][2] / here[2]) * 100).toLocaleString(language(), { maximumFractionDigits: 1 })} %` : "");
   const enter = (i: number) => {
     setInside(paths[i]);
     setPicked(null);
@@ -105,14 +106,14 @@ export function Space({ folder, gone, tick, show, remove, onError }: Props) {
   return (
     <div className="fx-space">
       <div className="fx-map">
-        <div className="fx-legend" role="group" aria-label="Виды файлов">
+        <div className="fx-legend" role="group" aria-label={tr("Виды файлов", "File types")}>
           {KINDS.map((k, i) => i > 0 && (
             <button key={k.name} aria-pressed={kind === i + 1} onClick={() => setKind(kind === i + 1 ? null : i + 1)}><i style={{ background: k.colour }} />{k.name}</button>
           ))}
         </div>
         <div ref={room} className="fx-canvas">
           <canvas
-            ref={canvas} aria-label="Карта места" style={{ width: size.w, height: size.h }}
+            ref={canvas} aria-label={tr("Карта места", "Disk space map")} style={{ width: size.w, height: size.h }}
             onMouseMove={(e) => { const t = find(e); if (t !== over) setOver(t); }} onMouseLeave={() => setOver(null)}
             onClick={(e) => { const t = find(e); setPicked(t && !t.rest ? paths[t.spot] : null); }}
             onDoubleClick={(e) => {
@@ -123,15 +124,15 @@ export function Space({ folder, gone, tick, show, remove, onError }: Props) {
               if (dir > 0 && dir !== root) enter(dir);
             }}
           />
-          {!all.length && <p className="tm-empty">{busy ? "Читаю папки…" : "Здесь пусто"}</p>}
+          {!all.length && <p className="tm-empty">{busy ? tr("Читаю папки…", "Scanning folders…") : tr("Здесь пусто", "This folder is empty")}</p>}
         </div>
         <p className="fx-told">
-          {told >= 0 ? <><b>{over?.rest ? `${spots[told][0]}: мелкие файлы` : spots[told][0]}</b>{!over?.rest && <span>{bytes(spots[told][2])} · {share(told)}</span>}<small>{paths[told]}</small></> : <small>{map?.part && !busy ? "Чтение остановлено: показано не всё" : "Щелчок выбирает, двойной щелчок ведёт внутрь папки"}</small>}
+          {told >= 0 ? <><b>{over?.rest ? tr(`${spots[told][0]}: мелкие файлы`, `${spots[told][0]}: small files`) : spots[told][0]}</b>{!over?.rest && <span>{bytes(spots[told][2])} · {share(told)}</span>}<small>{paths[told]}</small></> : <small>{map?.part && !busy ? tr("Чтение остановлено: показано не всё", "Scan stopped: partial results") : tr("Щелчок выбирает, двойной щелчок ведёт внутрь папки", "Click to select, double-click to open the folder")}</small>}
         </p>
       </div>
       <aside>
         <header>
-          <button aria-label="Наверх" title="Наверх" disabled={root === 0} onClick={() => enter(spots[root][1])}><ArrowUp size={15} /></button>
+          <button aria-label={tr("Наверх", "Up")} title={tr("Наверх", "Up")} disabled={root === 0} onClick={() => enter(spots[root][1])}><ArrowUp size={15} /></button>
           <span><b title={inside}>{here?.[0] ?? folder}</b><small>{here ? bytes(here[2]) : ""}</small></span>
         </header>
         <ul>
@@ -146,8 +147,8 @@ export function Space({ folder, gone, tick, show, remove, onError }: Props) {
           ))}
         </ul>
         <footer>
-          <button className="tm-button" disabled={chosen < 0} onClick={() => show(paths[chosen])}>Показать в папке</button>
-          <button className="tm-button" disabled={chosen <= 0} onClick={() => remove(paths[chosen])}>Удалить</button>
+          <button className="tm-button" disabled={chosen < 0} onClick={() => show(paths[chosen])}>{tr("Показать в папке", "Show in folder")}</button>
+          <button className="tm-button" disabled={chosen <= 0} onClick={() => remove(paths[chosen])}>{tr("Удалить", "Delete")}</button>
         </footer>
       </aside>
     </div>

@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // Разбор фраз «напомни позвонить маме завтра в 9» и «таймер 30 мин отчёт».
 
 export type Reminder = {
@@ -78,9 +79,9 @@ export function parseReminder(input: string, now: Date): Reminder | null {
 
   // «через 20 минут», «через час», «через полчаса»
   let offset = 0;
-  if (take(word("через\\s+полчаса"))) offset = 1800;
+  if (take(word("(?:через\\s+полчаса|in\\s+half\\s+an\\s+hour)"))) offset = 1800;
   else {
-    const amount = take(word(`через\\s+${AMOUNT}`));
+    const amount = take(word(`(?:через|in)\\s+${AMOUNT}`));
     if (amount) offset = Number(amount[1].replace(",", ".")) * unitSeconds(amount[2])!;
     else {
       const single = take(word("через\\s+(минуту|час|день)"));
@@ -89,9 +90,9 @@ export function parseReminder(input: string, now: Date): Reminder | null {
   }
 
   let days: number[] = [];
-  if (take(word("каждый\\s+день|ежедневно"))) days = EVERY_DAY;
-  else if (take(word("по\\s+будням"))) days = [1, 2, 3, 4, 5];
-  else if (take(word("по\\s+выходным"))) days = [0, 6];
+  if (take(word("каждый\\s+день|ежедневно|every\\s+day|daily"))) days = EVERY_DAY;
+  else if (take(word("по\\s+будням|on\\s+weekdays|every\\s+weekday"))) days = [1, 2, 3, 4, 5];
+  else if (take(word("по\\s+выходным|on\\s+weekends|every\\s+weekend"))) days = [0, 6];
   else {
     const every = take(word(`кажд(?:ый|ую|ое)\\s+${DAY_WORD}(?:(?:\\s*,\\s*|\\s+и\\s+)${DAY_WORD})*`));
     if (every) {
@@ -104,9 +105,9 @@ export function parseReminder(input: string, now: Date): Reminder | null {
 
   let date: Date | null = null;
   const at = (add: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + add);
-  if (take(word("послезавтра"))) date = at(2);
-  else if (take(word("завтра"))) date = at(1);
-  else if (take(word("сегодня"))) date = at(0);
+  if (take(word("послезавтра|day\\s+after\\s+tomorrow"))) date = at(2);
+  else if (take(word("завтра|tomorrow"))) date = at(1);
+  else if (take(word("сегодня|today"))) date = at(0);
 
   const calendar = take(word("(\\d{1,2})\\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)"));
   if (calendar) {
@@ -126,18 +127,18 @@ export function parseReminder(input: string, now: Date): Reminder | null {
   }
 
   let time: [number, number] | null = null;
-  const clock = take(word("(?:в|at)\\s+(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s*(?:часов|часа|час|ч))?(?:\\s+(утра|дня|вечера|ночи))?"));
+  const clock = take(word("(?:в|at)\\s+(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s*(?:часов|часа|час|ч))?(?:\\s+(утра|дня|вечера|ночи|am|pm))?"));
   if (clock) {
     let hours = Number(clock[1]);
     const part = clock[3]?.toLowerCase();
-    if ((part === "дня" || part === "вечера") && hours < 12) hours += 12;
-    if ((part === "ночи" || part === "утра") && hours === 12) hours = 0;
+    if ((part === "дня" || part === "вечера" || part === "pm") && hours < 12) hours += 12;
+    if ((part === "ночи" || part === "утра" || part === "am") && hours === 12) hours = 0;
     const minutes = Number(clock[2] ?? 0);
     if (hours > 23 || minutes > 59) return null;
     time = [hours, minutes];
   }
 
-  const text = tidy(rest) || "Напоминание";
+  const text = tidy(rest) || tr("Напоминание", "Reminder");
 
   if (offset) return { text, at: now.getTime() + offset * 1000, days: [] };
   if (!time && !date && weekday === null && !days.length) return null;

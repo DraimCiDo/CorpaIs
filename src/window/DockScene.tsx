@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Сцена раздела «Панель задач»: панель, Пуск, Поиск и Alt+Tab в миниатюре.
 // Стоит над страницей и не уезжает, пока настройки прокручивают.
 import { CSSProperties, useLayoutEffect, useRef, useState } from "react";
@@ -13,7 +14,7 @@ import { Choice } from "./controls";
 import "./dock-page.css";
 
 export type DockView = "dock" | "start" | "search" | "switcher";
-const VIEWS: [DockView, string][] = [["dock", "Панель"], ["start", "Пуск"], ["search", "Поиск"], ["switcher", "Alt+Tab"]];
+const VIEWS = (): [DockView, string][] => [["dock", tr("Панель", "Taskbar")], ["start", tr("Пуск", "Start")], ["search", tr("Поиск", "Search")], ["switcher", "Alt+Tab"]];
 /** Кнопки «Пуск» и «Поиск» стоят на панели. */
 const BUTTONS: (keyof DockSettings)[] = ["start", "startLook", "startImage", "startTint", "search", "searchTint", "startOpens", "searchOpens", "startPins"];
 
@@ -106,8 +107,8 @@ export function DockScene({ settings, view, setView }: { settings: Settings; vie
         )}
       </div>
       <figcaption>
-        <Choice value={view} options={VIEWS} change={setView} />
-        {festive && settings.holiday === "dates" && view === "dock" && <small>Праздник виден здесь всегда, а на самой панели — в свои даты</small>}
+        <Choice value={view} options={VIEWS()} change={setView} />
+        {festive && settings.holiday === "dates" && view === "dock" && <small>{tr("Праздник виден здесь всегда, а на самой панели — в свои даты", "Holiday decorations always appear here in preview, and on the actual taskbar on their dates")}</small>}
       </figcaption>
     </figure>
   );

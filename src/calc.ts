@@ -1,3 +1,4 @@
+import { language } from "./i18n";
 // Калькулятор и перевод величин для командной строки. Без eval.
 
 /** Считает выражение. `null`, если это не пример. */
@@ -69,7 +70,7 @@ export function calculate(input: string): number | null {
 }
 
 export const formatNumber = (value: number) =>
-  new Intl.NumberFormat("ru-RU", { maximumFractionDigits: Math.abs(value) < 1 ? 6 : 4 }).format(value);
+  new Intl.NumberFormat(language(), { maximumFractionDigits: Math.abs(value) < 1 ? 6 : 4 }).format(value);
 
 type Unit = { group: string; factor: number; name: string; names: RegExp };
 

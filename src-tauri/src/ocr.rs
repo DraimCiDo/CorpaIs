@@ -98,7 +98,7 @@ fn recognize(png: &[u8]) -> Result<String, String> {
     let russian = read(&image, "ru");
     let english = read(&image, "en-US");
     if russian.is_err() && english.is_err() {
-        return Err("В Windows нет распознавателя текста. Добавьте язык в параметрах".into());
+        return Err(crate::i18n::tr("В Windows нет распознавателя текста. Добавьте язык в параметрах", "Windows has no text recognizer. Add a language in Settings").into());
     }
     Ok(merge(russian.unwrap_or_default(), english.unwrap_or_default()))
 }
@@ -107,7 +107,7 @@ fn recognize(png: &[u8]) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn ocr(request: Request<'_>) -> Result<String, String> {
     let InvokeBody::Raw(png) = request.body() else {
-        return Err("Ожидалась картинка".into());
+        return Err(crate::i18n::tr("Ожидалась картинка", "An image was expected").into());
     };
     recognize(png)
 }

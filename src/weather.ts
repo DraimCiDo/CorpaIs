@@ -1,3 +1,4 @@
+import { tr, language, localizeLabels } from "./islandI18n";
 // Прогноз и поиск городов: Open-Meteo, без ключа и регистрации.
 import { current } from "./settings";
 import { useStore } from "./store";
@@ -13,15 +14,15 @@ export type Kind = "clear" | "partly" | "cloudy" | "fog" | "drizzle" | "rain" | 
 
 /** Коды погоды ВМО. */
 export function describe(code: number): { kind: Kind; title: string } {
-  if (code === 0) return { kind: "clear", title: "Ясно" };
-  if (code <= 2) return { kind: "partly", title: "Переменная облачность" };
-  if (code === 3) return { kind: "cloudy", title: "Пасмурно" };
-  if (code === 45 || code === 48) return { kind: "fog", title: "Туман" };
-  if (code >= 51 && code <= 57) return { kind: "drizzle", title: "Морось" };
-  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return { kind: "rain", title: "Дождь" };
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { kind: "snow", title: "Снег" };
-  if (code >= 95) return { kind: "storm", title: "Гроза" };
-  return { kind: "cloudy", title: "Облачно" };
+  if (code === 0) return { kind: "clear", title: tr("Ясно", "Clear") };
+  if (code <= 2) return { kind: "partly", title: tr("Переменная облачность", "Partly cloudy") };
+  if (code === 3) return { kind: "cloudy", title: tr("Пасмурно", "Overcast") };
+  if (code === 45 || code === 48) return { kind: "fog", title: tr("Туман", "Fog") };
+  if (code >= 51 && code <= 57) return { kind: "drizzle", title: tr("Морось", "Drizzle") };
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return { kind: "rain", title: tr("Дождь", "Rain") };
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { kind: "snow", title: tr("Снег", "Snow") };
+  if (code >= 95) return { kind: "storm", title: tr("Гроза", "Thunderstorm") };
+  return { kind: "cloudy", title: tr("Облачно", "Cloudy") };
 }
 
 export type Hour = { time: string; temperature: number; code: number; precipitation: number; day: boolean };
@@ -100,7 +101,7 @@ export const temperature = (value: number, fahrenheit = current().units === "f")
   return `${rounded < 0 ? "−" : ""}${Math.abs(rounded)}°`;
 };
 
-const COMPASS = ["Северный", "Северо-восточный", "Восточный", "Юго-восточный", "Южный", "Юго-западный", "Западный", "Северо-западный"];
+const COMPASS = localizeLabels(["Северный", "Северо-восточный", "Восточный", "Юго-восточный", "Южный", "Юго-западный", "Западный", "Северо-западный"], [[0,"Северный","Northerly"],[1,"Северо-восточный","Northeasterly"],[2,"Восточный","Easterly"],[3,"Юго-восточный","Southeasterly"],[4,"Южный","Southerly"],[5,"Юго-западный","Southwesterly"],[6,"Западный","Westerly"],[7,"Северо-западный","Northwesterly"]]);
 export const windName = (degrees: number) => COMPASS[Math.round(degrees / 45) % 8];
 
 /** «Дождь» или «Снег», если сейчас сухо, а в ближайший час начнётся. */
@@ -111,7 +112,7 @@ export function precipitationSoon(forecast: Forecast): "Дождь" | "Снег"
 }
 
 const isWet = (h: Hour) => h.precipitation >= 0.1;
-const wetName = (code: number) => (describe(code).kind === "snow" ? "Снег" : "Дождь");
+const wetName = (code: number) => (describe(code).kind === "snow" ? tr("Снег", "Snow") : tr("Дождь", "Rain"));
 
 /** Одной фразой: когда кончатся или начнутся осадки и каких ждать холодов ночью. */
 export function summary({ hours, now }: Forecast): string {
@@ -120,10 +121,10 @@ export function summary({ hours, now }: Forecast): string {
   if (hours[0] && isWet(hours[0])) {
     const dry = hours.find((h, i) => i > 0 && !isWet(h));
     const name = wetName(hours[0].code);
-    parts.push(dry ? `${name} закончится к ${at(dry)}` : `${name} не закончится и через сутки`);
+    parts.push(dry ? tr(`${name} закончится к ${at(dry)}`, `${name} ends by ${at(dry)}`) : tr(`${name} не закончится и через сутки`, `${name} continues for over a day`));
   } else {
     const wet = hours.find((h, i) => i > 0 && isWet(h));
-    parts.push(wet ? `${wetName(wet.code)} начнётся около ${at(wet)}` : "Сутки без осадков");
+    parts.push(wet ? tr(`${wetName(wet.code)} начнётся около ${at(wet)}`, `${wetName(wet.code)} starts around ${at(wet)}`) : tr("Сутки без осадков", "No precipitation for 24 hours"));
   }
   // Ближайшая ночь, а если она уже идёт — её остаток.
   const start = hours.findIndex((h) => !h.day);
@@ -131,7 +132,7 @@ export function summary({ hours, now }: Forecast): string {
     const rest = hours.slice(start);
     const end = rest.findIndex((h) => h.day);
     const coldest = Math.min(...(end < 0 ? rest : rest.slice(0, end)).map((h) => h.temperature));
-    if (now.day || coldest < now.temperature - 0.5) parts.push(`ночью до ${temperature(coldest)}`);
+    if (now.day || coldest < now.temperature - 0.5) parts.push(tr(`ночью до ${temperature(coldest)}`, `overnight down to ${temperature(coldest)}`));
   }
   return parts.join(", ");
 }
@@ -148,14 +149,14 @@ export async function fetchForecast({ lat, lon }: City): Promise<Forecast> {
     forecast_days: "7",
   });
   const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`);
-  if (!response.ok) throw new Error("Прогноз сейчас недоступен");
+  if (!response.ok) throw new Error(tr("Прогноз сейчас недоступен", "Forecast currently unavailable"));
   return parseForecast(await response.json());
 }
 
 export async function searchCities(name: string): Promise<City[]> {
-  const query = new URLSearchParams({ name, count: "5", language: "ru" });
+  const query = new URLSearchParams({ name, count: "5", language: language() });
   const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${query}`);
-  if (!response.ok) throw new Error("Поиск городов сейчас недоступен");
+  if (!response.ok) throw new Error(tr("Поиск городов сейчас недоступен", "City search currently unavailable"));
   const data: { results?: { name: string; admin1?: string; country?: string; latitude: number; longitude: number }[] } =
     await response.json();
   return (data.results ?? []).map((r) => ({
@@ -185,7 +186,7 @@ export function useForecast() {
     const load = () =>
       fetchForecast(city).then(
         (next) => !stale && (setForecast(next), setError("")),
-        () => !stale && setError("Не удалось получить прогноз"),
+        () => !stale && setError(tr("Не удалось получить прогноз", "Could not load forecast")),
       );
     void load();
     const timer = setInterval(load, 15 * 60_000);

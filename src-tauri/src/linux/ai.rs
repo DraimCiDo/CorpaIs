@@ -13,7 +13,7 @@ fn attributes(id: &str) -> HashMap<&str, &str> {
 }
 
 fn failed(error: secret_service::Error) -> String {
-    format!("Связка ключей недоступна (KWallet или GNOME Keyring): {error}")
+    crate::trf!("Связка ключей недоступна (KWallet или GNOME Keyring): {error}", "Keyring unavailable (KWallet or GNOME Keyring): {error}")
 }
 
 /// Отдельный поток: блокирующий клиент нельзя вызывать изнутри асинхронного кода.
@@ -22,7 +22,7 @@ fn apart<T: Send>(action: impl FnOnce() -> Result<T, String> + Send) -> Result<T
         scope
             .spawn(action)
             .join()
-            .map_err(|_| "Связка ключей не ответила".to_string())?
+            .map_err(|_| crate::i18n::tr("Связка ключей не ответила", "The keyring did not respond").to_string())?
     })
 }
 
@@ -49,7 +49,7 @@ fn find<T: Send>(
         let item = match found.unlocked.first() {
             Some(item) => item,
             None => {
-                let item = found.locked.first().ok_or("Ключ не найден в связке")?;
+                let item = found.locked.first().ok_or(crate::i18n::tr("Ключ не найден в связке", "Key not found in the keyring"))?;
                 item.unlock().map_err(failed)?;
                 item
             }
@@ -72,7 +72,7 @@ pub fn protect(service: &str, data: &[u8]) -> Result<Vec<u8>, String> {
 pub fn unprotect_for(service: &str, sealed: &[u8]) -> Result<Vec<u8>, String> {
     let own = id(service);
     if sealed.strip_prefix(MARK) != Some(own.as_bytes()) {
-        return Err("Неверная запись в связке ключей".into());
+        return Err(crate::i18n::tr("Неверная запись в связке ключей", "Invalid keyring entry").into());
     }
     find(&own, |item| item.get_secret())
 }
@@ -82,7 +82,7 @@ pub fn forget_checked(service: &str) -> Result<(), String> {
 }
 
 pub fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, String> {
-    let id = sealed.strip_prefix(MARK).ok_or("Ключ сохранён на другой системе")?;
+    let id = sealed.strip_prefix(MARK).ok_or(crate::i18n::tr("Ключ сохранён на другой системе", "The key was saved on a different system"))?;
     let id = std::str::from_utf8(id).map_err(|e| e.to_string())?;
     find(id, |item| item.get_secret())
 }

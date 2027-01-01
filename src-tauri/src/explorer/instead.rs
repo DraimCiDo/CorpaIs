@@ -87,7 +87,7 @@ pub fn instead_set(what: String, on: bool) -> Result<(), String> {
             }
             act::tm_act(Act::Instead { on })
         }
-        _ => Err("Неизвестная замена".into()),
+        _ => Err(crate::i18n::tr("Неизвестная замена", "Unknown replacement").into()),
     }
 }
 

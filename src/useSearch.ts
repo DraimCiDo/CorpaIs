@@ -1,4 +1,5 @@
 // Общий поиск для строки острова и Пуска.
+import { language } from "./i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Result, allCommands, askResult, currencyResult, fileSearchConfig, instantResults, searchDeep, searchSource, webResult } from "./commands";
 import { call, subscribe, type DeepSearchStatus } from "./bridge";
@@ -27,7 +28,7 @@ export function useSearch(query: string, openTab: (tab: string) => void, onError
     });
     return () => { stopped = true; stop(); };
   }, []);
-  const key = JSON.stringify([text, kind, limit, filesEnabled, folders, deep]);
+  const key = JSON.stringify([text, kind, limit, filesEnabled, folders, deep, language()]);
   useEffect(() => {
     if (!text || text.startsWith(">") || /^qr\s/i.test(text)) return;
     const controller = new AbortController();

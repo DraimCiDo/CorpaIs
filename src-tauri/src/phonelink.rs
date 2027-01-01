@@ -211,7 +211,7 @@ pub fn phone_link_ask() -> Result<bool, String> {
     #[cfg(windows)]
     return windows_link::ask().map_err(|e| e.message().to_string());
     #[cfg(not(windows))]
-    Err("«Связь с Windows» есть только в Windows".into())
+    Err(crate::i18n::tr("«Связь с Windows» есть только в Windows", "Phone Link is available only on Windows").into())
 }
 
 #[cfg(test)]

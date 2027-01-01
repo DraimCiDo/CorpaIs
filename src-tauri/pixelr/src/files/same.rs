@@ -333,7 +333,7 @@ pub fn as_before(shown: &Listing, list: &Listing) -> Listing {
 }
 
 fn head(n: usize, size: u64) -> String {
-    format!("Одинаковых: {n}, каждый {}", crate::words::size(size))
+    crate::trf!("Одинаковых: {n}, каждый {}", "Duplicates: {n}, each {}", crate::words::size(size))
 }
 
 fn is_as_it_was(m: &std::fs::Metadata, size: u64, modified: i64) -> bool {

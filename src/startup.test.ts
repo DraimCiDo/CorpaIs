@@ -9,16 +9,22 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: ui.
 vi.mock("./ambient", () => ({ calmAnimations() {} }));
 vi.mock("./Island", () => ({ Island() {} }));
 vi.mock("./SettingsWindow", () => ({ SettingsWindow() {} }));
+let cleanup: (() => void) | undefined;
 beforeEach(() => {
+  cleanup = undefined;
   vi.resetModules();
   vi.clearAllMocks();
   Object.assign(ui, { label: "island", linux: false });
-  vi.stubGlobal("document", { getElementById: () => ({}) });
+  ui.bind.mockReset().mockImplementation((_event, _notify, ready) => { ready?.(); return () => {}; });
+  ui.call.mockReset().mockResolvedValue({});
+  vi.stubGlobal("document", { getElementById: () => ({}), documentElement: { lang: "ru" } });
+  vi.stubGlobal("window", { addEventListener: (_name: string, handler: () => void) => cleanup = handler });
+
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { cleanup?.(); vi.unstubAllGlobals(); });
 
 it("в Windows первый кадр дожидается настоящих правил и активного окна", async () => {
-  const settings = { hideFullscreen: true };
+  const settings = { hideFullscreen: true, language: "en" };
   const front = { fullscreen: true, process: "game.exe" };
   let release!: () => void;
   ui.call.mockImplementation(async (name: string) => {
@@ -30,7 +36,8 @@ it("в Windows первый кадр дожидается настоящих п�
   expect(ui.render).not.toHaveBeenCalled();
   release();
   await vi.waitFor(() => expect(ui.render).toHaveBeenCalledOnce());
-  expect(ui.render.mock.calls[0][0].props).toMatchObject({ initialSettings: settings, initialFront: front });
+  expect(ui.render.mock.calls[0][0].props.render().props).toMatchObject({ initialSettings: settings, initialFront: front });
+  expect(document.documentElement.lang).toBe("en");
 });
 
 it("при разовом сбое IPC монтирует остров с защитой до свежего снимка", async () => {
@@ -39,7 +46,7 @@ it("при разовом сбое IPC монтирует остров с защ
   try {
     await import("./main");
     await vi.waitFor(() => expect(ui.render).toHaveBeenCalledOnce());
-    expect(ui.render.mock.calls[0][0].props).toMatchObject({
+    expect(ui.render.mock.calls[0][0].props.render().props).toMatchObject({
       waitForPolicy: true, initialSettings: undefined, initialFront: undefined,
     });
   } finally { warn.mockRestore(); }
@@ -50,7 +57,7 @@ it.each([{ label: "settings", linux: false }, { label: "island", linux: true }])
     Object.assign(ui, mode);
     await import("./main");
     await vi.waitFor(() => expect(ui.render).toHaveBeenCalledOnce());
-    expect(ui.call).not.toHaveBeenCalled();
+    expect(ui.call.mock.calls.map(([name]) => name)).toEqual(["settings_get"]);
   },
 );
 

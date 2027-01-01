@@ -5,6 +5,7 @@
 //! соединения и кто держит файл. И сами файлы (`files`). Окон здесь нет: их рисует CorpaIs.
 #![cfg(windows)]
 
+pub mod i18n;
 pub mod about;
 pub mod calc;
 pub mod details;

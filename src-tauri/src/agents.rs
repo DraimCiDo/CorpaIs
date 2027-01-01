@@ -448,9 +448,9 @@ pub fn agent_reply(id: String, reply: Reply, dir: State<'_, DataDir>) -> Result<
     let ask = pending(&folder)
         .into_iter()
         .find(|ask| ask.id == id)
-        .ok_or("Агент уже не ждёт ответа")?;
+        .ok_or(crate::i18n::tr("Агент уже не ждёт ответа", "The agent is no longer waiting for a response"))?;
     if ask.cut && reply == Reply::Allow {
-        return Err("Команда показана не полностью: разрешите её в терминале".into());
+        return Err(crate::i18n::tr("Команда показана не полностью: разрешите её в терминале", "The full command is not displayed: approve it in the terminal").into());
     }
     put(&folder.join(format!("{}.reply", ask.id)), &reply).map_err(|e| e.to_string())
 }
@@ -461,7 +461,7 @@ fn home() -> Result<PathBuf, String> {
     std::env::var_os("CORPAIS_AGENT_HOME")
         .or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }))
         .map(PathBuf::from)
-        .ok_or_else(|| "Не найдена домашняя папка".into())
+        .ok_or_else(|| crate::i18n::tr("Не найдена домашняя папка", "Home directory not found").into())
 }
 
 /// Папка настроек агента: её наличие значит, что агент установлен.
@@ -519,12 +519,12 @@ fn is_ours(entry: &Value) -> bool {
 fn edit(agent: Agent, mut settings: Value, exe: Option<&str>) -> Result<Value, String> {
     let root = settings
         .as_object_mut()
-        .ok_or("Файл настроек агента устроен неожиданно")?;
+        .ok_or(crate::i18n::tr("Файл настроек агента устроен неожиданно", "The agent settings file has an unexpected structure"))?;
     let hooks = root.entry("hooks").or_insert_with(|| json!({}));
-    let hooks = hooks.as_object_mut().ok_or("Раздел hooks устроен неожиданно")?;
+    let hooks = hooks.as_object_mut().ok_or(crate::i18n::tr("Раздел hooks устроен неожиданно", "The hooks section has an unexpected structure"))?;
     for (event, matcher, kind) in agent.hooks() {
         let list = hooks.entry(*event).or_insert_with(|| json!([]));
-        let list = list.as_array_mut().ok_or("Раздел hooks устроен неожиданно")?;
+        let list = list.as_array_mut().ok_or(crate::i18n::tr("Раздел hooks устроен неожиданно", "The hooks section has an unexpected structure"))?;
         list.retain(|entry| !is_ours(entry));
         if let Some(exe) = exe {
             let waits = matches!(*kind, "ask" | "question");
@@ -551,7 +551,7 @@ fn edit(agent: Agent, mut settings: Value, exe: Option<&str>) -> Result<Value, S
 fn read_settings(path: &Path) -> Result<Value, String> {
     match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}'))
-            .map_err(|_| format!("{} содержит ошибку, поэтому не изменён", path.display())),
+            .map_err(|_| crate::trf!("{} содержит ошибку, поэтому не изменён", "{} contains an error and was not changed", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
         Err(e) => Err(e.to_string()),
     }
@@ -633,13 +633,13 @@ pub fn agent_status() -> Result<Vec<AgentStatus>, String> {
 /// Меняет настройки агента. Вызывается только кнопкой в настройках.
 #[tauri::command(async)]
 pub fn agent_connect(id: String, on: bool) -> Result<(), String> {
-    let agent = Agent::find(&id).ok_or("Неизвестный агент")?;
+    let agent = Agent::find(&id).ok_or(crate::i18n::tr("Неизвестный агент", "Unknown agent"))?;
     let path = agent_file(agent)?;
     let exe = executable()?;
     if agent == Agent::Opencode {
         // Весь файл наш, но чужой с тем же именем не затирается.
         if fs::read_to_string(&path).is_ok_and(|text| !text.contains(FLAG)) {
-            return Err(format!("{} создан не CorpaIs, поэтому не изменён", path.display()));
+            return Err(crate::trf!("{} создан не CorpaIs, поэтому не изменён", "{} was not created by CorpaIs and was not changed", path.display()));
         }
         if !on {
             return match fs::remove_file(&path) {

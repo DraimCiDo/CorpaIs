@@ -76,10 +76,10 @@ fn meant(ids: &[String]) -> Result<Vec<ProcId>, Fault> {
     let running: Vec<_> = sys::ProcReader::default().read().into_iter().filter(|p| ids.contains(&p.id)).collect();
     for p in &running {
         if p.id.pid == std::process::id() {
-            return Err(Fault::Text("Это сам CorpaIs. Выйти из него можно в настройках".into()));
+            return Err(Fault::Text(crate::i18n::tr("Это сам CorpaIs. Выйти из него можно в настройках", "This is CorpaIs itself. You can exit it in settings").into()));
         }
         if p.id.pid <= 4 || calc::is_protected(&p.image, sys::exe_path(p.id.pid).as_deref(), &windows) {
-            return Err(Fault::Text(format!("Без «{}» Windows не проживёт", p.image)));
+            return Err(Fault::Text(crate::trf!("Без «{}» Windows не проживёт", "Windows requires “{}”", p.image)));
         }
     }
     Ok(running.into_iter().map(|p| p.id).collect())
@@ -109,19 +109,19 @@ pub fn perform(act: &Act) -> Result<(), Fault> {
         Act::Priority { id, priority } => done!(details::set_priority(id_from(id)?, *priority)),
         Act::Efficient { id, on } => done!(details::set_efficient(id_from(id)?, *on)),
         Act::Cores { id, cores } => {
-            let mask: usize = cores.parse().ok().filter(|m| *m != 0).ok_or_else(|| Fault::Text("Нужно хотя бы одно ядро".into()))?;
+            let mask: usize = cores.parse().ok().filter(|m| *m != 0).ok_or_else(|| Fault::Text(crate::i18n::tr("Нужно хотя бы одно ядро", "At least one CPU core is required").into()))?;
             done!(details::set_cores(id_from(id)?, mask))
         }
         Act::Startup { place, name, on } => done!(startup::set(place_from(place)?, name, *on)),
         Act::Service { name, run } => {
             if run != "start" && services::is_needed(name) {
-                return Err(Fault::Text("Без этой службы Windows не проживёт".into()));
+                return Err(Fault::Text(crate::i18n::tr("Без этой службы Windows не проживёт", "Windows requires this service").into()));
             }
             match run.as_str() {
                 "start" => done!(services::set_running(name, true)),
                 "stop" => done!(services::set_running(name, false)),
                 "restart" => done!(services::restart(name)),
-                _ => Err(Fault::Text("Неизвестное действие".into())),
+                _ => Err(Fault::Text(crate::i18n::tr("Неизвестное действие", "Unknown action").into())),
             }
         }
         Act::ServiceStart { name, start } => {
@@ -130,10 +130,10 @@ pub fn perform(act: &Act) -> Result<(), Fault> {
                 "late" => Start::Late,
                 "byHand" => Start::ByHand,
                 "off" => Start::Off,
-                _ => return Err(Fault::Text("Неизвестный вид запуска".into())),
+                _ => return Err(Fault::Text(crate::i18n::tr("Неизвестный вид запуска", "Unknown startup type").into())),
             };
             if services::is_needed(name) && start != Start::Automatic {
-                return Err(Fault::Text("Без этой службы Windows не запустится".into()));
+                return Err(Fault::Text(crate::i18n::tr("Без этой службы Windows не запустится", "Windows cannot start without this service").into()));
             }
             done!(services::set_start(name, start))
         }
@@ -146,7 +146,7 @@ pub fn perform(act: &Act) -> Result<(), Fault> {
             done!(tasks::run_now(path))
         }
         Act::Cut { local, remote } => {
-            let read = |text: &str| text.parse().map_err(|_| Fault::Text("Неверный адрес".into()));
+            let read = |text: &str| text.parse().map_err(|_| Fault::Text(crate::i18n::tr("Неверный адрес", "Invalid address").into()));
             done!(sockets::cut(read(local)?, read(remote)?))
         }
         Act::Instead { on } => instead::switch_tasks(*on).map_err(|e| match e {
@@ -201,7 +201,7 @@ fn as_admin(act: &Act) -> Result<(), String> {
             ..Default::default()
         };
         if let Err(e) = ShellExecuteExW(&mut info) {
-            return Err(if e.code() == ERROR_CANCELLED.to_hresult() { "Без прав администратора это не изменить".into() } else { e.message() });
+            return Err(if e.code() == ERROR_CANCELLED.to_hresult() { crate::i18n::tr("Без прав администратора это не изменить", "Administrator privileges are required to change this").into() } else { e.message() });
         }
         let mut code = 0;
         WaitForSingleObject(info.hProcess, PATIENCE);
@@ -211,9 +211,9 @@ fn as_admin(act: &Act) -> Result<(), String> {
         const STILL_ACTIVE: u32 = 259;
         match code {
             0 => Ok(()),
-            STILL_ACTIVE => Err("Windows ещё выполняет это. Обновите список позже".into()),
-            _ if HRESULT(code as i32) == E_ACCESSDENIED => Err("Windows не разрешает это даже администратору".into()),
-            _ => Err("Не получилось: Windows отказала".into()),
+            STILL_ACTIVE => Err(crate::i18n::tr("Windows ещё выполняет это. Обновите список позже", "Windows is still performing this action. Refresh the list later").into()),
+            _ if HRESULT(code as i32) == E_ACCESSDENIED => Err(crate::i18n::tr("Windows не разрешает это даже администратору", "Windows does not permit this even for an administrator").into()),
+            _ => Err(crate::i18n::tr("Не получилось: Windows отказала", "The operation failed: Windows refused it").into()),
         }
     }
 }
@@ -221,7 +221,7 @@ fn as_admin(act: &Act) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn tm_act(act: Act) -> Result<(), String> {
     match perform(&act) {
-        Err(Fault::Denied) if pixelr::is_admin() => Err("Windows не разрешает это даже администратору".into()),
+        Err(Fault::Denied) if pixelr::is_admin() => Err(crate::i18n::tr("Windows не разрешает это даже администратору", "Windows does not permit this even for an administrator").into()),
         Err(Fault::Denied) => as_admin(&act),
         Err(Fault::Text(text)) => Err(text),
         Ok(()) => Ok(()),

@@ -1,3 +1,4 @@
+import { tr, language } from "../i18n";
 // Чем заняты процессы и железо: сведения для окна диспетчера и их порядок.
 import type { Load, Task } from "../bridge";
 import { bytes } from "../format";
@@ -101,7 +102,7 @@ export const sortBy = (now: Sort, by: Column): Sort => ({ by, down: now.by === b
 type Amounts = { name: string; cpu: number; memory: number; io: number; gpu: number };
 const compare = ({ by, down }: Sort) => (a: Amounts, b: Amounts) => {
   const order = by === "name" ? 0 : a[by] - b[by];
-  return (down ? -order : order) || (by === "name" && down ? -1 : 1) * a.name.localeCompare(b.name, "ru") || b.memory - a.memory;
+  return (down ? -order : order) || (by === "name" && down ? -1 : 1) * a.name.localeCompare(b.name, language()) || b.memory - a.memory;
 };
 
 const plain = (text: string) => text.toLowerCase().replaceAll("ё", "е");
@@ -115,9 +116,9 @@ export function pickApps(apps: App[], query: string, sort: Sort): App[] {
     .sort(compare(sort));
 }
 
-const GROUPS: [App["kind"], string][] = [["app", "Программы"], ["background", "Работают в фоне"], ["system", "Windows"]];
+const GROUPS = (): [App["kind"], string][] => [["app", tr("Программы", "Apps")], ["background", tr("Работают в фоне", "Background processes")], ["system", "Windows"]];
 export const groupApps = (apps: App[]) =>
-  GROUPS.map(([id, title]) => ({ id, title, apps: apps.filter((a) => (a.kind || "background") === id) })).filter((g) => g.apps.length);
+  GROUPS().map(([id, title]) => ({ id, title, apps: apps.filter((a) => (a.kind || "background") === id) })).filter((g) => g.apps.length);
 
 /** Процесс в дереве: `depth` — насколько он сдвинут вправо. */
 export type Branch = { app: App; proc: Proc; depth: number; children: number };
@@ -161,20 +162,20 @@ export function family(apps: App[], root: string): string[] {
 /** Насколько подкрасить клетку, 0–1: корень делает заметным и небольшое. */
 export const heat = (value: number, most: number) => (value > 0 && most > 0 ? Math.min(1, Math.sqrt(value / most)) : 0);
 
-const comma = (value: number, digits: number) => value.toFixed(digits).replace(".", ",");
+const comma = (value: number, digits: number) => tr(value.toFixed(digits).replace(".", ","), value.toFixed(digits));
 export const percent = (v: number) => `${comma(v, v >= 0.05 && v < 9.95 ? 1 : 0)} %`;
-export const rate = (v: number) => `${bytes(v)}/с`;
-export const ghz = (mhz: number) => `${comma(mhz / 1000, 2)} ГГц`;
+export const rate = (v: number) => tr(`${bytes(v)}/с`, `${bytes(v)}/s`);
+export const ghz = (mhz: number) => tr(`${comma(mhz / 1000, 2)} ГГц`, `${comma(mhz / 1000, 2)} GHz`);
 
 /** «4 мин», «3 ч 12 мин», «2 дн 4 ч». */
 export function duration(seconds: number): string {
   const [days, hours, minutes] = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60];
-  return days ? `${days} дн ${hours} ч` : hours ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
+  return days ? tr(`${days} дн ${hours} ч`, `${days} d ${hours} h`) : hours ? tr(`${hours} ч ${minutes} мин`, `${hours} h ${minutes} min`) : tr(`${minutes} мин`, `${minutes} min`);
 }
 
 /** Время планировщика: минуты с 1970 года по часам на стене. */
 export const wallTime = (minutes: number | null) =>
-  minutes === null ? "" : new Date(minutes * 60_000).toLocaleString("ru", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  minutes === null ? "" : new Date(minutes * 60_000).toLocaleString(language(), { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Круглый верх графика: ничто его не касается. */
 export function ceiling(value: number): number {
@@ -192,8 +193,8 @@ export const maskOf = (cores: number[]): string => cores.reduce((mask, i) => mas
 
 export const LEAK = ([what, from, to]: NonNullable<Proc["leak"]>) =>
   what === "memory"
-    ? `Память только растёт: с ${bytes(from)} до ${bytes(to)} за десять минут. Похоже на утечку`
-    : `Открывает всё больше дескрипторов: с ${from} до ${to} за десять минут. Похоже на утечку`;
+    ? tr(`Память только растёт: с ${bytes(from)} до ${bytes(to)} за десять минут. Похоже на утечку`, `Memory keeps growing: from ${bytes(from)} to ${bytes(to)} in ten minutes. Possible leak`)
+    : tr(`Открывает всё больше дескрипторов: с ${from} до ${to} за десять минут. Похоже на утечку`, `Handle count keeps growing: from ${from} to ${to} in ten minutes. Possible leak`);
 
 /** В Linux сведения собираются из того же, что и в пилюле. */
 export function fromTasks(tasks: Task[], load: Load): View {
@@ -212,7 +213,7 @@ export function fromTasks(tasks: Task[], load: Load): View {
       // Здесь известна только доля.
       memory: { used: load.memory, total: 100, cached: 0, committed: 0, limit: 0, paged: 0, fixed: 0, compressed: 0, pageFile: [0, 0], modified: null, standby: null, free: null },
       warmth: null, slowed: null, watts: null, disks: [], cards: [],
-      nets: [{ part: "net:0", name: "Сеть", wifi: false, down: load.down, up: load.up, received: 0, sent: 0 }],
+      nets: [{ part: "net:0", name: tr("Сеть", "Network"), wifi: false, down: load.down, up: load.up, received: 0, sent: 0 }],
     },
   };
 }

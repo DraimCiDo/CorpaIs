@@ -162,7 +162,7 @@ pub fn next_layout() -> Result<(), String> {
         Desktop::Hyprland => output("hyprctl", &["switchxkblayout", "main", "next"]).map(|_| ()),
         _ => None,
     };
-    done.ok_or_else(|| "Здесь раскладка с острова не переключается".into())
+    done.ok_or_else(|| crate::i18n::tr("Здесь раскладка с острова не переключается", "The keyboard layout cannot be switched from the island here").into())
 }
 
 fn kde_desktop() -> Option<String> {

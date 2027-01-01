@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Передача через интернет без самого окна: что пришло из программы и какими словами это сказать.
 import { bytes } from "../format";
 
@@ -14,26 +15,26 @@ export const isOver = (w: Way) => w.stage === "done" || w.stage === "failed";
 export const isBusy = (w: Way) => !isOver(w) && w.stage !== "waits";
 
 export function lasts(seconds: number): string {
-  if (seconds < 60) return "меньше минуты";
+  if (seconds < 60) return tr("меньше минуты", "less than a minute");
   const minutes = Math.round(seconds / 60);
-  return minutes < 60 ? `${minutes} мин` : `${Math.floor(minutes / 60)} ч ${minutes % 60} мин`;
+  return minutes < 60 ? tr(`${minutes} мин`, `${minutes} min`) : tr(`${Math.floor(minutes / 60)} ч ${minutes % 60} мин`, `${Math.floor(minutes / 60)} h ${minutes % 60} min`);
 }
 
 export function said(w: Way): string {
-  if (w.stage === "failed") return w.trouble ?? "Передача прервалась";
+  if (w.stage === "failed") return w.trouble ?? tr("Передача прервалась", "Transfer interrupted");
   const size = w.total > 0 ? bytes(w.total) : "";
   const now = {
-    starts: w.sends ? "Готовлю файлы…" : "Ищу другой компьютер…",
-    waits: `Ждёт, пока введут код${size && ` · ${size}`}`,
-    looks: "Сверяю то, что уже пришло…",
-    line: "Связь прервалась, пробую снова…",
-    done: w.sends ? "Получено. Код действует, пока вы его не уберёте" : `Готово${size && ` · ${size}`}`,
+    starts: w.sends ? tr("Готовлю файлы…", "Preparing files…") : tr("Ищу другой компьютер…", "Looking for the other computer…"),
+    waits: tr(`Ждёт, пока введут код${size && ` · ${size}`}`, `Waiting for someone to enter the code${size && ` · ${size}`}`),
+    looks: tr("Сверяю то, что уже пришло…", "Verifying received data…"),
+    line: tr("Связь прервалась, пробую снова…", "Connection interrupted, retrying…"),
+    done: w.sends ? tr("Получено. Код действует, пока вы его не уберёте", "Received. The code remains active until you remove it") : tr(`Готово${size && ` · ${size}`}`, `Done${size && ` · ${size}`}`),
     goes: [
-      `${bytes(w.done)} из ${bytes(w.total)}`,
-      w.speed ? `${bytes(w.speed)}/с` : "",
-      w.left !== null && w.speed ? `осталось ${lasts(w.left)}` : "",
-      w.people > 1 ? `забирают: ${w.people}` : "",
-      w.straight === false ? "через посредника, поэтому медленнее" : "",
+      tr(`${bytes(w.done)} из ${bytes(w.total)}`, `${bytes(w.done)} of ${bytes(w.total)}`),
+      w.speed ? tr(`${bytes(w.speed)}/с`, `${bytes(w.speed)}/s`) : "",
+      w.left !== null && w.speed ? tr(`осталось ${lasts(w.left)}`, `${lasts(w.left)} remaining`) : "",
+      w.people > 1 ? tr(`забирают: ${w.people}`, `receiving: ${w.people}`) : "",
+      w.straight === false ? tr("через посредника, поэтому медленнее", "via a relay, so it is slower") : "",
     ].filter(Boolean).join(" · "),
   }[w.stage];
   return w.trouble ? `${now} · ${w.trouble}` : now;

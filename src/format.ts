@@ -1,11 +1,12 @@
+import { tr, language } from "./islandI18n";
 export function bytes(value: number): string {
-  const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+  const units = [tr("Б", "B"), tr("КБ", "KB"), tr("МБ", "MB"), tr("ГБ", "GB"), tr("ТБ", "TB")];
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit++;
   }
-  return `${value.toFixed(unit < 2 || value >= 100 ? 0 : 1).replace(".", ",")} ${units[unit]}`;
+  return `${value.toFixed(unit < 2 || value >= 100 ? 0 : 1).replace(".", language() === "ru" ? "," : ".")} ${units[unit]}`;
 }
 
 export const hex = (r: number, g: number, b: number) =>

@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // Текст из документов для чата. Всё читается на этом компьютере.
 import JSZip from "jszip";
 
@@ -24,7 +25,7 @@ async function office(data: ArrayBuffer, extension: string): Promise<string> {
   }
   if (extension === "pptx") {
     const slides = numbered(zip, /^ppt\/slides\/slide\d+\.xml$/);
-    const parts = await Promise.all(slides.map(async (name, i) => `Слайд ${i + 1}:\n${texts(await read(name), "t").join("\n")}`));
+    const parts = await Promise.all(slides.map(async (name, i) => `${tr("Слайд", "Slide")} ${i + 1}:\n${texts(await read(name), "t").join("\n")}`));
     return parts.join("\n\n");
   }
   // xlsx: строки ячеек лежат отдельно и ссылаются по номеру.
@@ -40,7 +41,9 @@ async function office(data: ArrayBuffer, extension: string): Promise<string> {
           return cell.getAttribute("t") === "s" ? (shared[Number(value)] ?? "") : value;
         }).join("\t"),
       );
-      return `Лист ${i + 1}:\n${rows.join("\n")}`;
+      return tr(`Лист ${i + 1}:
+${rows.join("\n")}`, `Sheet ${i + 1}:
+${rows.join("\n")}`);
     }),
   );
   return parts.join("\n\n");
@@ -61,7 +64,7 @@ async function pdf(data: ArrayBuffer): Promise<string> {
 
 export async function readDocument(file: File): Promise<string> {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (file.size > 15_000_000) throw new Error("Файл больше 15 МБ");
+  if (file.size > 15_000_000) throw new Error(tr("Файл больше 15 МБ", "File exceeds 15 MB"));
 
   let text: string;
   if (extension === "pdf") text = await pdf(await file.arrayBuffer());
@@ -69,8 +72,10 @@ export async function readDocument(file: File): Promise<string> {
   else {
     text = await file.text();
     // Нулевые байты — признак двоичного файла.
-    if (text.includes("\u0000")) throw new Error("Этот вид файлов прочитать нельзя");
+    if (text.includes("\u0000")) throw new Error(tr("Этот вид файлов прочитать нельзя", "This file type cannot be read"));
   }
-  if (!text.trim()) throw new Error("В файле не нашлось текста. Если это скан, приложите снимок страницы");
-  return text.length > LIMIT ? `${text.slice(0, LIMIT)}\n…(обрезано)` : text;
+  if (!text.trim()) throw new Error(tr("В файле не нашлось текста. Если это скан, приложите снимок страницы", "No text found in the file. If it is a scan, attach a screenshot of the page"));
+  return text.length > LIMIT ? tr(`${text.slice(0, LIMIT)}
+…(обрезано)`, `${text.slice(0, LIMIT)}
+…(truncated)`) : text;
 }

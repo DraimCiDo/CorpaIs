@@ -1,3 +1,4 @@
+import { tr, language } from "../i18n";
 // Окно «Файлы» без самого окна: пути, порядок, выделение и вкладки.
 
 /** Имя (у найденного по дискам — весь путь), размер, время изменения в мс и пометки. */
@@ -56,18 +57,18 @@ export function tidy(path: string): string {
 
 /** Метки по номерам, начиная с единицы. */
 export const TAGS = [
-  { key: "red", name: "Красная", colour: "#e5484d" },
-  { key: "orange", name: "Оранжевая", colour: "#f08030" },
-  { key: "yellow", name: "Жёлтая", colour: "#e8b820" },
-  { key: "green", name: "Зелёная", colour: "#30a46c" },
-  { key: "blue", name: "Синяя", colour: "#3b82f6" },
-  { key: "purple", name: "Фиолетовая", colour: "#9b6cf0" },
+  { key: "red", get name() { return tr("Красная", "Red"); }, colour: "#e5484d" },
+  { key: "orange", get name() { return tr("Оранжевая", "Orange"); }, colour: "#f08030" },
+  { key: "yellow", get name() { return tr("Жёлтая", "Yellow"); }, colour: "#e8b820" },
+  { key: "green", get name() { return tr("Зелёная", "Green"); }, colour: "#30a46c" },
+  { key: "blue", get name() { return tr("Синяя", "Blue"); }, colour: "#3b82f6" },
+  { key: "purple", get name() { return tr("Фиолетовая", "Purple"); }, colour: "#9b6cf0" },
 ];
 /** Вместо папки: всё с этой меткой, где бы оно ни лежало. */
 export const tagged = (key: string) => `tag:${key}`;
 export const tagOf = (folder: string) => TAGS.find((t) => tagged(t.key) === folder);
 /** Как папка называется на вкладке и в пути. */
-export const titleOf = (folder: string) => (folder === HOME ? "Начало" : tagOf(folder) ? `Метка: ${tagOf(folder)!.name.toLowerCase()}` : nameOf(folder.replace(/^(sftp:.*)\/~$/i, "$1")));
+export const titleOf = (folder: string) => (folder === HOME ? tr("Начало", "Home") : tagOf(folder) ? tr(`Метка: ${tagOf(folder)!.name.toLowerCase()}`, `Tag: ${tagOf(folder)!.name.toLowerCase()}`) : nameOf(folder.replace(/^(sftp:.*)\/~$/i, "$1")));
 
 export const join = (dir: string, name: string) => {
   if (isFar(dir)) return `${dir}${dir.endsWith("/") ? "" : "/"}${name.replace(/%/g, "%25").replace(/^\s|\s$/g, encodeURIComponent)}`;
@@ -114,18 +115,19 @@ export const ending = (name: string) => {
   const at = name.lastIndexOf(".");
   return at > 0 ? name.slice(at + 1).toLowerCase() : "";
 };
-export const kindOf = (e: Entry) => (e.dir ? "Папка" : ending(e.name) ? ending(e.name).toUpperCase() : "Файл");
+export const kindOf = (e: Entry) => (e.dir ? tr("Папка", "Folder") : ending(e.name) ? ending(e.name).toUpperCase() : tr("Файл", "File"));
 
 export type By = "name" | "modified" | "size" | "kind";
 export type Sort = { by: By; down: boolean };
 /** Даты и размеры сначала показываются от больших. */
 export const sortBy = (now: Sort, by: By): Sort => ({ by, down: now.by === by ? !now.down : by === "modified" || by === "size" });
 
-const names = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
+const collation = { ru: new Intl.Collator("ru", { numeric: true, sensitivity: "base" }), en: new Intl.Collator("en", { numeric: true, sensitivity: "base" }) };
 const plain = (text: string) => text.toLowerCase().replaceAll("ё", "е");
 
 /** Что показать: папки вперёд, потом по столбцу. У слов из поиска порядок не важен. */
 export function shown(all: Entry[], query: string, sort: Sort, hidden: boolean): Entry[] {
+  const names = collation[language()];
   const words = plain(query).split(/\s+/).filter(Boolean);
   const list = all.filter((e) => (hidden || !e.hidden) && (!words.length || words.every((w) => plain(e.name).includes(w))));
   const by = (a: Entry, b: Entry) =>

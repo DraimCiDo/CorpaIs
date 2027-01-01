@@ -1,3 +1,4 @@
+import { tr, language } from "../islandI18n";
 import { useEffect, useState } from "react";
 import { File as FileIcon, GripVertical, Maximize2, Trash2, X } from "lucide-react";
 import { FileInfo, call } from "../bridge";
@@ -9,10 +10,10 @@ import { linux } from "../platform";
 import type { Settings } from "../settings";
 import { PhoneLink } from "./PhoneLink";
 
-const clock = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
-const day = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
+const clock = () => new Intl.DateTimeFormat(language(), { hour: "2-digit", minute: "2-digit" });
+const day = () => new Intl.DateTimeFormat(language(), { day: "numeric", month: "short" });
 const when = (time: number) =>
-  new Date(time).toDateString() === new Date().toDateString() ? clock.format(time) : day.format(time);
+  new Date(time).toDateString() === new Date().toDateString() ? clock().format(time) : day().format(time);
 
 type Props = {
   active: boolean;
@@ -38,15 +39,15 @@ export function Shelf({ active, settings, save, onError }: Props) {
   const existing = items.map((i) => i.path).filter((path) => files[path]?.exists);
 
   const list = !items.length ? (
-    <p className="empty drop">Полка: перетащите сюда файлы, они подождут, пока понадобятся</p>
+    <p className="empty drop">{tr("Полка: перетащите сюда файлы, они подождут, пока понадобятся", "Shelf: drop files here to keep them handy")}</p>
   ) : (
     <div className="column">
       <div className="shelf-bar">
         <button className="card" disabled={!existing.length} {...drag(existing, files[existing[0]]?.icon ?? null)}>
-          <GripVertical size={16} /> Перетащить все {existing.length}
+          <GripVertical size={16} /> {tr("Перетащить все", "Drag all")} {existing.length}
         </button>
         <button onClick={() => shelfStore.set(() => [])}>
-          <Trash2 size={16} /> Очистить
+          <Trash2 size={16} /> {tr("Очистить", "Clear")}
         </button>
       </div>
       <ul className="shelf">
@@ -56,7 +57,9 @@ export function Shelf({ active, settings, save, onError }: Props) {
           return (
             <li key={path} className={missing ? "is-missing" : undefined}>
               <button
-                title={`${path}\nДвойной клик — открыть, правый — показать в папке`}
+                title={tr(`${path}
+Двойной клик — открыть, правый — показать в папке`, `${path}
+Double-click to open, right-click to show in folder`)}
                 {...(missing ? {} : drag([path], file?.icon ?? null))}
                 onDoubleClick={() => call("open_target", { target: path, admin: false }).catch((e) => onError(String(e)))}
                 onContextMenu={(e) => {
@@ -66,16 +69,16 @@ export function Shelf({ active, settings, save, onError }: Props) {
               >
                 {file?.icon ? <img src={file.icon} alt="" draggable={false} /> : <FileIcon size={44} strokeWidth={1.2} />}
                 <span className="line">{file?.name ?? path}</span>
-                <span className="line dim">{missing ? "файла нет" : when(added)}</span>
+                <span className="line dim">{missing ? tr("файла нет", "file missing") : when(added)}</span>
               </button>
-              <button className="remove" aria-label="Убрать с полки" onClick={() => remove(path)}>
+              <button className="remove" aria-label={tr("Убрать с полки", "Remove from shelf")} onClick={() => remove(path)}>
                 <X size={12} />
               </button>
             </li>
           );
         })}
       </ul>
-      <footer className="hint">Тяните файл в любое окно · двойной клик — открыть</footer>
+      <footer className="hint">{tr("Тяните файл в любое окно · двойной клик — открыть", "Drag into any window · double-click to open")}</footer>
     </div>
   );
 
@@ -88,7 +91,7 @@ export function Shelf({ active, settings, save, onError }: Props) {
         {!linux && (
           <div className="shelf-bar">
             <button onClick={() => void call("fx_open", { folder: null }).catch((e) => onError(String(e)))}>
-              <Maximize2 size={16} /> Окно «Файлы»
+              <Maximize2 size={16} /> {tr("Окно «Файлы»", "Files window")}
             </button>
           </div>
         )}

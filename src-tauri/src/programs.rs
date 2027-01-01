@@ -120,7 +120,7 @@ pub fn task_end(members: Vec<Member>) -> Result<(), String> {
     let mut refused = None;
     for member in members {
         if member.pid == std::process::id() || is_vital(&member.name) {
-            return Err("Этот процесс нужен системе или самому CorpaIs".into());
+            return Err(crate::i18n::tr("Этот процесс нужен системе или самому CorpaIs", "This process is required by the system or CorpaIs itself").into());
         }
         if running.iter().any(|p| p.pid == member.pid && p.name == member.name) {
             // Помощники часто завершаются сами вслед за главным.
@@ -283,7 +283,7 @@ pub(crate) mod system {
     pub fn end(pid: u32) -> Result<(), String> {
         unsafe {
             let handle = OpenProcess(PROCESS_TERMINATE, false, pid)
-                .map_err(|_| "Windows не даёт завершить эту программу: она запущена с правами администратора".to_string())?;
+                .map_err(|_| crate::i18n::tr("Windows не даёт завершить эту программу: она запущена с правами администратора", "Windows cannot terminate this program because it runs as administrator").to_string())?;
             let done = TerminateProcess(handle, 1).map_err(|e| e.message());
             let _ = CloseHandle(handle);
             done

@@ -188,6 +188,7 @@ fn vendors() -> Vec<Peripheral> {
         if !known {
             continue;
         }
+        // This fallback is also a persisted hidden-device identity; do not change it with the UI language.
         let product = info.product_string().unwrap_or("Устройство").to_string();
         if found.iter().any(|p| p.name.starts_with(&product)) {
             continue;

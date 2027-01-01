@@ -1,3 +1,4 @@
+import { tr } from "../islandI18n";
 import { useState, useRef, type CSSProperties } from "react";
 import { typingProps } from "../typing";
 
@@ -17,7 +18,7 @@ export function QuickLevel({ label, level, disabled, onCommit }: {
   };
   return <div className="quick-level" style={{ "--level": (draft ?? level ?? 0) + "%" } as CSSProperties}>
     <output aria-hidden="true">{draft ?? level ?? "—"}{(draft ?? level) !== null && "%"}</output>
-    <input type="range" min="0" max="100" step="1" aria-label={label} aria-valuetext={level === null ? "Недоступно" : undefined}
+    <input type="range" min="0" max="100" step="1" aria-label={label} aria-valuetext={level === null ? tr("Недоступно", "Unavailable") : undefined}
       // A slow write must not remove keyboard focus. Disable the HTML input only
       // when the device is absent; block additional writes while it's busy.
       disabled={level === null} aria-busy={disabled && level !== null || undefined}

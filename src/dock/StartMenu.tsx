@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n";
 // Свои Пуск и Поиск: одно окно, два вида.
 import { CSSProperties, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, ArrowLeft, ChevronLeft, ChevronRight, Clock3, Download, FileText, Files, Folder, Image, LayoutGrid, Lock, LogOut, Moon, Music, Music2, Pause, Pin as PinIcon, PinOff, Play, Power, RotateCcw, Search, Settings, Settings2, ShieldAlert, SkipBack, SkipForward, UserRound, Video, X, Zap } from "lucide-react";
@@ -21,7 +22,7 @@ type Card = "power" | "account";
 type Menu = { app: Found; x: number; y: number };
 
 const WHOLE = { gridColumn: "1 / -1" };
-const greeting = (hour: number) => (hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер");
+const greeting = (hour: number) => (hour < 5 ? tr("Доброй ночи", "Good night") : hour < 12 ? tr("Доброе утро", "Good morning") : hour < 18 ? tr("Добрый день", "Good afternoon") : tr("Добрый вечер", "Good evening"));
 
 /** Буква раздела в списке всех программ. */
 export const sectionOf = (name: string) => {
@@ -29,13 +30,13 @@ export const sectionOf = (name: string) => {
   return /\p{L}/u.test(first) ? first : "#";
 };
 
-const KINDS: [Kind, string, typeof AppWindow][] = [["apps", "Программы", AppWindow], ["files", "Файлы", Files], ["commands", "Команды", Zap]];
-const FOLDERS: Record<string, [typeof Folder, string]> = {
-  "Документы": [FileText, "#6d8fc9"],
-  "Загрузки": [Download, "#3aa676"],
-  "Изображения": [Image, "#3b9fe8"],
-  "Музыка": [Music, "#e8743b"],
-  "Видео": [Video, "#9a62e8"],
+const kinds = (): [Kind, string, typeof AppWindow][] => [["apps", tr("Программы", "Apps"), AppWindow], ["files", tr("Файлы", "Files"), Files], ["commands", tr("Команды", "Commands"), Zap]];
+const FOLDERS: Record<string, [typeof Folder, string, () => string]> = {
+  "shell:Personal": [FileText, "#6d8fc9", () => tr("Документы", "Documents")],
+  "shell:Downloads": [Download, "#3aa676", () => tr("Загрузки", "Downloads")],
+  "shell:My Pictures": [Image, "#3b9fe8", () => tr("Изображения", "Pictures")],
+  "shell:My Music": [Music, "#e8743b", () => tr("Музыка", "Music")],
+  "shell:My Video": [Video, "#9a62e8", () => tr("Видео", "Videos")],
 };
 
 /** «Очистить» прячет открытое раньше только здесь: список самой Windows не трогается. */
@@ -176,16 +177,16 @@ export function StartMenu() {
   // Значки находок: у Поиска свой размер, у Пуска — как у его плиток.
   const zoom = (view === "search" ? dock.searchIcon : dock.startIcon) / 100;
   const tile = { zoom, names: view === "search" || dock.startNames };
-  const chosen = KINDS.find(([id]) => id === kind);
+  const chosen = kinds().find(([id]) => id === kind);
   const field = (
     <label className="start-field start-isle">
       <Search size={18} />
-      {chosen && <button className="start-kind" aria-label={`Искать везде, а не только: ${chosen[1]}`} onClick={() => setKind(null)}>{chosen[1]}<X size={12} /></button>}
-      <input ref={input} value={query} placeholder={chosen ? "Что найти?" : "Программы, файлы, расчёты, команды…"} aria-label="Поиск" onChange={(e) => setQuery(e.target.value)} />
+      {chosen && <button className="start-kind" aria-label={tr(`Искать везде, а не только: ${chosen[1]}`, `Search everywhere, not just ${chosen[1]}`)} onClick={() => setKind(null)}>{chosen[1]}<X size={12} /></button>}
+      <input ref={input} value={query} placeholder={chosen ? tr("Что найти?", "Search here…") : tr("Программы, файлы, расчёты, команды…", "Apps, files, calculations, commands…")} aria-label={tr("Поиск", "Search")} onChange={(e) => setQuery(e.target.value)} />
     </label>
   );
   const found = qr ? (
-    <div className="start-qr"><img src={qr} alt="QR-код" /></div>
+    <div className="start-qr"><img src={qr} alt={tr("QR-код", "QR code")} /></div>
   ) : results.length ? (
     <ul className="start-found">
       {results.map((result, i) => (
@@ -199,12 +200,12 @@ export function StartMenu() {
           >
             <span className="start-icon">{result.target ? <LazyIcon target={result.target} game={result.source === "apps" ? result.gameUrl : undefined} size={Math.round(24 * zoom)} /> : <result.icon size={Math.round(20 * zoom)} />}</span>
             <b className="line">{result.title}</b>
-            <small className="line">{armed === result.id ? "Нажмите ещё раз" : result.hint}</small>
+            <small className="line">{armed === result.id ? tr("Нажмите ещё раз", "Press again") : result.hint}</small>
           </button>
         </li>
       ))}
     </ul>
-  ) : <p className="start-empty">Ничего не нашлось</p>;
+  ) : <p className="start-empty">{tr("Ничего не нашлось", "No results")}</p>;
   const tiled = view === "start" && dock.startApps === "grid";
   const everyApp = (
     <div className="start-all">
@@ -236,13 +237,13 @@ export function StartMenu() {
         </button>
       ))}
     </div>
-  ) : <p className="start-empty">Здесь появятся файлы, которые вы открывали</p>;
+  ) : <p className="start-empty">{tr("Здесь появятся файлы, которые вы открывали", "Files you open will appear here")}</p>;
 
   const spot = (
     <>
       <div className="start-line">
         {field}
-        {dock.searchButtons && !query && !kind && KINDS.map(([id, title, Icon]) => (
+        {dock.searchButtons && !query && !kind && kinds().map(([id, title, Icon]) => (
           <button key={id} className="start-round start-isle" aria-label={title} title={title} onClick={() => { setKind(id); input.current?.focus(); }}><Icon size={18} /></button>
         ))}
       </div>
@@ -251,7 +252,7 @@ export function StartMenu() {
           : kind === "files" ? <section className="start-isle start-drop">{fileList}</section>
             : dock.searchStrip && (files.length || pins.length) ? (
               <section className="start-isle start-strip">
-                <h2>{files.length ? "Недавно открытые" : "Закреплённые"}</h2>
+                <h2>{files.length ? tr("Недавно открытые", "Recently opened") : tr("Закреплённые", "Pinned")}</h2>
                 <div>
                   {files.length
                     ? files.slice(0, 7).map((f) => <Tile look={tile} key={f.path} name={f.name} app="" exe={f.path} onClick={() => open(f.path)} />)
@@ -274,7 +275,7 @@ export function StartMenu() {
       }}>
         {query ? <section className="start-isle start-main">{found}</section> : all ? (
           <section className="start-isle start-main">
-            <header><button className="start-chip" onClick={() => setAll(false)}><ArrowLeft size={14} />{dock.startFirst === "all" ? "Закреплённые" : "Назад"}</button><h2>Все программы</h2></header>
+            <header><button className="start-chip" onClick={() => setAll(false)}><ArrowLeft size={14} />{dock.startFirst === "all" ? tr("Закреплённые", "Pinned") : tr("Назад", "Back")}</button><h2>{tr("Все программы", "All apps")}</h2></header>
             {everyApp}
           </section>
         ) : (
@@ -282,26 +283,27 @@ export function StartMenu() {
             {dock.startHero && <Hero whole={!dock.startPlayer} name={account?.name ?? ""} picture={wallpaper.picture} time={(now) => formatClock(now, settings.timeFormat, false)} />}
             {dock.startPlayer && <Now whole={!dock.startHero} active={shown} />}
             <section className="start-isle start-main" style={dock.startAside ? undefined : WHOLE}>
-              <header><h2>Закреплённые</h2><button className="start-chip" onClick={() => setAll(true)}>Все программы<ChevronRight size={14} /></button></header>
+              <header><h2>{tr("Закреплённые", "Pinned")}</h2><button className="start-chip" onClick={() => setAll(true)}>{tr("Все программы", "All apps")}<ChevronRight size={14} /></button></header>
               <div className="start-scroll">
                 {pins.length ? <div className="start-tiles">{pins.map((p) => <PinTile look={tile} key={p.target} pin={p} open={open} context={context} />)}</div> : (
-                  <button className="start-hint" onClick={() => setAll(true)}><LayoutGrid size={18} />Откройте «Все программы» и закрепите нужное правой кнопкой</button>
+                  <button className="start-hint" onClick={() => setAll(true)}><LayoutGrid size={18} />{tr("Откройте «Все программы» и закрепите нужное правой кнопкой", "Open All apps and right-click an app to pin it")}</button>
                 )}
                 {fresh.length > 0 && (
                   <>
-                    <h3>Недавно добавленные</h3>
+                    <h3>{tr("Недавно добавленные", "Recently added")}</h3>
                     <div className="start-tiles">{fresh.map((app) => <PinTile look={tile} key={app.target} pin={{ ...app, app: "", exe: "" }} open={open} context={context} />)}</div>
                   </>
                 )}
               </div>
             </section>
             {dock.startAside && <section className="start-isle start-aside">
-              <header><h2>Недавние</h2>{files.length > 0 && <button className="start-clear" onClick={clear}>Очистить</button>}</header>
-              <div className="start-scroll">{dock.recent ? fileList : <p className="start-empty">Недавние файлы выключены в настройках</p>}</div>
+              <header><h2>{tr("Недавние", "Recent")}</h2>{files.length > 0 && <button className="start-clear" onClick={clear}>{tr("Очистить", "Clear")}</button>}</header>
+              <div className="start-scroll">{dock.recent ? fileList : <p className="start-empty">{tr("Недавние файлы выключены в настройках", "Recent files are disabled in settings")}</p>}</div>
               <div className="start-folders">
                 {account?.folders.map(([name, target]) => {
-                  const [Icon, color] = FOLDERS[name] ?? [Folder, "#6d8fc9"];
-                  return <button key={target} title={name} aria-label={name} style={{ background: color }} onClick={() => open(target)}><Icon size={17} /></button>;
+                  const [Icon, color, label] = FOLDERS[target] ?? [Folder, "#6d8fc9", () => name];
+                  const folder = label();
+                  return <button key={target} title={folder} aria-label={folder} style={{ background: color }} onClick={() => open(target)}><Icon size={17} /></button>;
                 })}
               </div>
             </section>}
@@ -309,30 +311,30 @@ export function StartMenu() {
         )}
       </div>
       <div className="start-line">
-        <button className="start-round start-isle" aria-label="Учётная запись" title={account?.name} aria-expanded={card === "account"} onClick={() => setCard("account")}>
+        <button className="start-round start-isle" aria-label={tr("Учётная запись", "Account")} title={account?.name} aria-expanded={card === "account"} onClick={() => setCard("account")}>
           {account?.picture ? <img src={account.picture} alt="" /> : <UserRound size={20} />}
         </button>
         {field}
-        <button className="start-round start-isle" aria-label="Параметры Windows" title="Параметры Windows" onClick={() => open("ms-settings:")}><Settings size={19} /></button>
-        <button className="start-round start-isle" aria-label="Питание" title="Питание" aria-expanded={card === "power"} onClick={() => setCard("power")}><Power size={19} /></button>
+        <button className="start-round start-isle" aria-label={tr("Параметры Windows", "Windows settings")} title={tr("Параметры Windows", "Windows settings")} onClick={() => open("ms-settings:")}><Settings size={19} /></button>
+        <button className="start-round start-isle" aria-label={tr("Питание", "Power")} title={tr("Питание", "Power")} aria-expanded={card === "power"} onClick={() => setCard("power")}><Power size={19} /></button>
       </div>
       {card && <div className="start-dim" onClick={() => setCard(null)} />}
       {card === "power" && (
         <section className="start-card is-power">
-          <Round title="Блокировка" color="#3b8ff2" icon={Lock} onClick={power("lock")} />
-          <Round title="Сон" color="#6f6cf0" icon={Moon} onClick={power("sleep")} />
-          {account?.hibernate && <Round title="Гибернация" color="#a05cf0" icon={Clock3} onClick={power("hibernate")} />}
-          <Round title="Выключение" color="#f0505a" icon={Power} onClick={power("shutdown")} />
-          <Round title="Перезагрузка" color="#f5a02a" icon={RotateCcw} onClick={power("restart")} />
+          <Round title={tr("Блокировка", "Lock")} color="#3b8ff2" icon={Lock} onClick={power("lock")} />
+          <Round title={tr("Сон", "Sleep")} color="#6f6cf0" icon={Moon} onClick={power("sleep")} />
+          {account?.hibernate && <Round title={tr("Гибернация", "Hibernate")} color="#a05cf0" icon={Clock3} onClick={power("hibernate")} />}
+          <Round title={tr("Выключение", "Shut down")} color="#f0505a" icon={Power} onClick={power("shutdown")} />
+          <Round title={tr("Перезагрузка", "Restart")} color="#f5a02a" icon={RotateCcw} onClick={power("restart")} />
         </section>
       )}
       {card === "account" && (
         <section className="start-card is-account">
           <header>{account?.picture ? <img src={account.picture} alt="" /> : <UserRound size={26} />}<b className="line">{account?.name}</b></header>
-          <button onClick={() => open("ms-settings:yourinfo")}><UserRound size={16} />Моя учётная запись</button>
-          <button onClick={() => { hide(); void openSettings("dock").catch(fail); }}><Settings2 size={16} />Настройки CorpaIs</button>
-          <button onClick={power("lock")}><Lock size={16} />Заблокировать</button>
-          <button onClick={power("signout")}><LogOut size={16} />Выйти из Windows</button>
+          <button onClick={() => open("ms-settings:yourinfo")}><UserRound size={16} />{tr("Моя учётная запись", "My account")}</button>
+          <button onClick={() => { hide(); void openSettings("dock").catch(fail); }}><Settings2 size={16} />{tr("Настройки CorpaIs", "CorpaIs settings")}</button>
+          <button onClick={power("lock")}><Lock size={16} />{tr("Заблокировать", "Lock")}</button>
+          <button onClick={power("signout")}><LogOut size={16} />{tr("Выйти из Windows", "Sign out of Windows")}</button>
         </section>
       )}
     </>
@@ -361,15 +363,15 @@ export function StartMenu() {
       {error && <p className="start-error start-isle">{error}</p>}
       {menu && (
         <div className="start-menu" style={{ left: menu.x, top: menu.y }} onClick={() => setMenu(null)}>
-          <button onClick={() => void pinStart(menu.app).catch(fail)}>{pinned(menu.app.target) ? <PinOff size={16} /> : <PinIcon size={16} />}{pinned(menu.app.target) ? "Убрать из Пуска" : "Закрепить в Пуске"}</button>
+          <button onClick={() => void pinStart(menu.app).catch(fail)}>{pinned(menu.app.target) ? <PinOff size={16} /> : <PinIcon size={16} />}{pinned(menu.app.target) ? tr("Убрать из Пуска", "Unpin from Start") : tr("Закрепить в Пуске", "Pin to Start")}</button>
           {view === "start" && !all && !query && place >= 0 && (
             <span className="start-move">
-              <button disabled={place === 0} onClick={() => change({ startPins: move(pins, place, place - 1) })}><ChevronLeft size={16} />Левее</button>
-              <button disabled={place === pins.length - 1} onClick={() => change({ startPins: move(pins, place, place + 1) })}>Правее<ChevronRight size={16} /></button>
+              <button disabled={place === 0} onClick={() => change({ startPins: move(pins, place, place - 1) })}><ChevronLeft size={16} />{tr("Левее", "Move left")}</button>
+              <button disabled={place === pins.length - 1} onClick={() => change({ startPins: move(pins, place, place + 1) })}>{tr("Правее", "Move right")}<ChevronRight size={16} /></button>
             </span>
           )}
-          <button onClick={() => void pinDock(menu.app).catch(fail)}>{dock.pins.some((p) => p.target === menu.app.target) ? <PinOff size={16} /> : <PinIcon size={16} />}{dock.pins.some((p) => p.target === menu.app.target) ? "Убрать с панели задач" : "Закрепить на панели задач"}</button>
-          <button onClick={() => open(menu.app.target, true)}><ShieldAlert size={16} />Запустить от имени администратора</button>
+          <button onClick={() => void pinDock(menu.app).catch(fail)}>{dock.pins.some((p) => p.target === menu.app.target) ? <PinOff size={16} /> : <PinIcon size={16} />}{dock.pins.some((p) => p.target === menu.app.target) ? tr("Убрать с панели задач", "Unpin from taskbar") : tr("Закрепить на панели задач", "Pin to taskbar")}</button>
+          <button onClick={() => open(menu.app.target, true)}><ShieldAlert size={16} />{tr("Запустить от имени администратора", "Run as administrator")}</button>
         </div>
       )}
     </div>
@@ -386,7 +388,7 @@ function Hero({ whole, name, picture, time }: { whole: boolean; name: string; pi
     <section className="start-isle start-hero" style={{ ...(whole && WHOLE), ...(picture && { backgroundImage: `linear-gradient(90deg, #000a, #0003 70%), url("${picture}")` }) }}>
       <b>{greeting(now.getHours())}{name && `, ${name}`}</b>
       <strong>{time(now)}</strong>
-      <span>{now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span>
+      <span>{now.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span>
     </section>
   );
 }
@@ -403,15 +405,15 @@ function Now({ whole, active }: { whole: boolean; active: boolean }) {
     return () => void (stale = true);
   }, [art]);
   const control = (action: "toggle" | "next" | "previous") => () => void call("media_control", { action }).then(() => setTimeout(() => void refresh(), 350), console.error);
-  if (!track) return <section className="start-isle start-now is-quiet" style={whole ? WHOLE : undefined}><Music2 size={22} /><span>Сейчас ничего не играет</span></section>;
+  if (!track) return <section className="start-isle start-now is-quiet" style={whole ? WHOLE : undefined}><Music2 size={22} /><span>{tr("Сейчас ничего не играет", "Nothing playing")}</span></section>;
   return (
     <section className="start-isle start-now" style={{ ...(whole && WHOLE), "--tone": color || "var(--accent)", ...(art && { backgroundImage: `linear-gradient(#0003, #000c), url("${art}")` }) } as CSSProperties}>
       <b className="line">{track.title}</b>
       <span className="line">{track.artist}</span>
       <div>
-        <button aria-label="Предыдущий трек" onClick={control("previous")}><SkipBack size={16} /></button>
-        <button className="is-main" aria-label={track.playing ? "Пауза" : "Играть"} onClick={control("toggle")}>{track.playing ? <Pause size={17} /> : <Play size={17} />}</button>
-        <button aria-label="Следующий трек" onClick={control("next")}><SkipForward size={16} /></button>
+        <button aria-label={tr("Предыдущий трек", "Previous track")} onClick={control("previous")}><SkipBack size={16} /></button>
+        <button className="is-main" aria-label={track.playing ? tr("Пауза", "Pause") : tr("Играть", "Play")} onClick={control("toggle")}>{track.playing ? <Pause size={17} /> : <Play size={17} />}</button>
+        <button aria-label={tr("Следующий трек", "Next track")} onClick={control("next")}><SkipForward size={16} /></button>
       </div>
     </section>
   );

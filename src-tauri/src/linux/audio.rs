@@ -110,7 +110,7 @@ fn flag(on: bool) -> &'static str {
 }
 
 pub fn set_volume(app: &AppHandle, level: Option<u8>, mute: Option<bool>) -> Result<(), String> {
-    let sink = chosen_sink(app).ok_or("Нет устройства вывода")?;
+    let sink = chosen_sink(app).ok_or(crate::i18n::tr("Нет устройства вывода", "Output device unavailable"))?;
     let name = text(&sink["name"]);
     if let Some(level) = level {
         run("pactl", &["set-sink-volume", &name, &format!("{}%", level.min(100))])?;
@@ -188,7 +188,7 @@ pub fn microphone_muted(app: &AppHandle) -> bool {
 pub fn toggle_microphones(app: &AppHandle) -> Result<bool, String> {
     let list = controlled(app);
     if list.is_empty() {
-        return Err("Микрофон не найден".into());
+        return Err(crate::i18n::tr("Микрофон не найден", "Microphone not found").into());
     }
     let next = !list.iter().all(muted);
     for microphone in list {

@@ -1,3 +1,4 @@
+import { localizeLabels } from "./islandI18n";
 // Персонажи пилюли. Все нарисованы для CorpaIs.
 import type { CSSProperties } from "react";
 import { Grid, Items } from "./pixels";
@@ -7,26 +8,26 @@ export type Mood = "idle" | "music" | "thinking" | "done" | "alert" | "file" | "
 export type Look = { x: number; y: number };
 
 export const MOODS: [Mood, string][] = [
-  ["idle", "Покой"],
-  ["music", "Музыка"],
-  ["thinking", "ИИ думает"],
-  ["done", "Готово"],
-  ["alert", "Внимание"],
-  ["file", "Файл"],
-  ["sleep", "Сон"],
+  localizeLabels(["idle", "Покой"], [[1,"Покой","Idle"]]),
+  localizeLabels(["music", "Музыка"], [[1,"Музыка","Music"]]),
+  localizeLabels(["thinking", "ИИ думает"], [[1,"ИИ думает","AI thinking"]]),
+  localizeLabels(["done", "Готово"], [[1,"Готово","Done"]]),
+  localizeLabels(["alert", "Внимание"], [[1,"Внимание","Attention"]]),
+  localizeLabels(["file", "Файл"], [[1,"Файл","File"]]),
+  localizeLabels(["sleep", "Сон"], [[1,"Сон","Sleep"]]),
 ];
 
 /** Группы галереи. «liquid» и «none» — это сам остров, без фигурки. */
 export const GROUPS: [string, [id: string, name: string][]][] = [
-  ["Остров", [["liquid", "Жидкий остров"], ["tail", "Хвост"], ["legs", "Остров на ножках"], ["none", "Без персонажа"]]],
-  ["Новый год", [["snowman", "Снеговик"], ["santa", "Дед Мороз"], ["bullfinch", "Снегирь"], ["gingerbread", "Пряник"], ["reindeer", "Олень"]]],
-  ["Персонажи", [
-    ["pixel", "Пиксель"], ["spark", "Искра"], ["eyes", "Глазки"], ["robot", "Робот"], ["cat", "Котик"], ["drop", "Капля"],
-    ["jellyfish", "Медуза"], ["sloth", "Ленивец"], ["astronaut", "Космонавт"], ["sprout", "Росток"], ["swarm", "Рой"],
-    ["kaomoji", "Каомодзи"], ["ghost", "Привидение"],
-  ]],
-  ["Существа", [["hamster", "Хомяк в колесе"], ["stickman", "Человечек"], ["koi", "Рыбка-кои"], ["snail", "Улитка"]]],
-  ["Вещи", [["flame", "Костёр"], ["lava", "Лава-лампа"], ["lens", "Объектив"], ["coffee", "Кофе"], ["cradle", "Маятник Ньютона"], ["pulse", "Пульс"]]],
+  localizeLabels(["Остров", [localizeLabels(["liquid", "Жидкий остров"], [[1,"Жидкий остров","Liquid island"]]), localizeLabels(["tail", "Хвост"], [[1,"Хвост","Tail"]]), localizeLabels(["legs", "Остров на ножках"], [[1,"Остров на ножках","Walking island"]]), localizeLabels(["none", "Без персонажа"], [[1,"Без персонажа","No character"]])]], [[0,"Остров","Island"]]),
+  localizeLabels(["Новый год", [localizeLabels(["snowman", "Снеговик"], [[1,"Снеговик","Snowman"]]), localizeLabels(["santa", "Дед Мороз"], [[1,"Дед Мороз","Santa"]]), localizeLabels(["bullfinch", "Снегирь"], [[1,"Снегирь","Bullfinch"]]), localizeLabels(["gingerbread", "Пряник"], [[1,"Пряник","Gingerbread"]]), localizeLabels(["reindeer", "Олень"], [[1,"Олень","Reindeer"]])]], [[0,"Новый год","New Year"]]),
+  localizeLabels(["Персонажи", [
+    localizeLabels(["pixel", "Пиксель"], [[1,"Пиксель","Pixel"]]), localizeLabels(["spark", "Искра"], [[1,"Искра","Spark"]]), localizeLabels(["eyes", "Глазки"], [[1,"Глазки","Eyes"]]), localizeLabels(["robot", "Робот"], [[1,"Робот","Robot"]]), localizeLabels(["cat", "Котик"], [[1,"Котик","Kitten"]]), localizeLabels(["drop", "Капля"], [[1,"Капля","Droplet"]]),
+    localizeLabels(["jellyfish", "Медуза"], [[1,"Медуза","Jellyfish"]]), localizeLabels(["sloth", "Ленивец"], [[1,"Ленивец","Sloth"]]), localizeLabels(["astronaut", "Космонавт"], [[1,"Космонавт","Astronaut"]]), localizeLabels(["sprout", "Росток"], [[1,"Росток","Sprout"]]), localizeLabels(["swarm", "Рой"], [[1,"Рой","Swarm"]]),
+    localizeLabels(["kaomoji", "Каомодзи"], [[1,"Каомодзи","Kaomoji"]]), localizeLabels(["ghost", "Привидение"], [[1,"Привидение","Ghost"]]),
+  ]], [[0,"Персонажи","Characters"]]),
+  localizeLabels(["Существа", [localizeLabels(["hamster", "Хомяк в колесе"], [[1,"Хомяк в колесе","Hamster wheel"]]), localizeLabels(["stickman", "Человечек"], [[1,"Человечек","Stick figure"]]), localizeLabels(["koi", "Рыбка-кои"], [[1,"Рыбка-кои","Koi fish"]]), localizeLabels(["snail", "Улитка"], [[1,"Улитка","Snail"]])]], [[0,"Существа","Creatures"]]),
+  localizeLabels(["Вещи", [localizeLabels(["flame", "Костёр"], [[1,"Костёр","Campfire"]]), localizeLabels(["lava", "Лава-лампа"], [[1,"Лава-лампа","Lava lamp"]]), localizeLabels(["lens", "Объектив"], [[1,"Объектив","Lens"]]), localizeLabels(["coffee", "Кофе"], [[1,"Кофе","Coffee"]]), localizeLabels(["cradle", "Маятник Ньютона"], [[1,"Маятник Ньютона","Newton's cradle"]]), localizeLabels(["pulse", "Пульс"], [[1,"Пульс","Pulse"]])]], [[0,"Вещи","Objects"]]),
 ];
 
 export const CHARACTERS = GROUPS.flatMap(([, list]) => list);

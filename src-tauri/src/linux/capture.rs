@@ -150,13 +150,13 @@ fn portal() -> Result<PathBuf, String> {
         })
     })
     .join()
-    .map_err(|_| "Портал не ответил".to_string())?
-    .map_err(|e| format!("Не удалось снять экран: {e}"))
+    .map_err(|_| crate::i18n::tr("Портал не ответил", "The portal did not respond").to_string())?
+    .map_err(|e| crate::trf!("Не удалось снять экран: {e}", "Could not capture the screen: {e}"))
     .and_then(|uri| {
         reqwest::Url::parse(&uri)
             .ok()
             .and_then(|u| u.to_file_path().ok())
-            .ok_or_else(|| "Портал вернул непонятный адрес".into())
+            .ok_or_else(|| crate::i18n::tr("Портал вернул непонятный адрес", "The portal returned an unexpected address").into())
     })
 }
 
@@ -173,7 +173,7 @@ fn monitor_of(app: &AppHandle, width: u32, height: u32) -> Result<Area, String> 
         .or_else(|| monitors.iter().find(fits))
         .or(own.as_ref())
         .or_else(|| monitors.first())
-        .ok_or("Монитор не найден")?;
+        .ok_or(crate::i18n::tr("Монитор не найден", "Monitor not found"))?;
     Ok(Area { x: found.position().x, y: found.position().y, width, height })
 }
 
@@ -190,11 +190,11 @@ fn crop_to_island(app: &AppHandle, width: u32, height: u32, rgba: Vec<u8>) -> Re
         let (x, y) = ((m.position().x - left) as u32, (m.position().y - top) as u32);
         let (w, h) = (m.size().width, m.size().height);
         if x + w <= width && y + h <= height {
-            let png = image::encode_png(w, h, &crop(width, &rgba, x, y, w, h)).ok_or("Не удалось снять экран")?;
+            let png = image::encode_png(w, h, &crop(width, &rgba, x, y, w, h)).ok_or(crate::i18n::tr("Не удалось снять экран", "Could not capture the screen"))?;
             return Ok((Area { x: m.position().x, y: m.position().y, width: w, height: h }, png));
         }
     }
-    let png = image::encode_png(width, height, &rgba).ok_or("Не удалось снять экран")?;
+    let png = image::encode_png(width, height, &rgba).ok_or(crate::i18n::tr("Не удалось снять экран", "Could not capture the screen"))?;
     Ok((monitor_of(app, width, height)?, png))
 }
 
@@ -210,7 +210,7 @@ fn crop(stride: u32, rgba: &[u8], x: u32, y: u32, width: u32, height: u32) -> Ve
 fn wayland_shot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
     let scratch = Scratch::new()?;
     let path = scratch.file();
-    let encoded = |w: u32, h: u32, rgba: &[u8]| image::encode_png(w, h, rgba).ok_or("Не удалось снять экран");
+    let encoded = |w: u32, h: u32, rgba: &[u8]| image::encode_png(w, h, rgba).ok_or(crate::i18n::tr("Не удалось снять экран", "Could not capture the screen"));
     if matches!(desktop(), Desktop::Hyprland | Desktop::Sway | Desktop::Other) && has("grim") {
         let Some(focused) = focused_output() else {
             // Выход под курсором неизвестен: снимается монитор острова.
@@ -245,7 +245,7 @@ fn island_monitor(app: &AppHandle) -> Result<(Area, String), String> {
         .get_webview_window("island")
         .and_then(|w| w.current_monitor().ok().flatten())
         .or_else(|| app.available_monitors().ok()?.into_iter().next())
-        .ok_or("Монитор не найден")?;
+        .ok_or(crate::i18n::tr("Монитор не найден", "Monitor not found"))?;
     let (position, size) = (*monitor.position(), *monitor.size());
     let area = Area { x: position.x, y: position.y, width: size.width, height: size.height };
     let region = grim_region(&area, monitor.scale_factor());
@@ -266,7 +266,7 @@ fn grim_region(area: &Area, scale: f64) -> String {
 
 fn portal_shot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
     let file = portal()?;
-    let shot = read_png(&file).ok_or("Не удалось прочитать снимок портала");
+    let shot = read_png(&file).ok_or(crate::i18n::tr("Не удалось прочитать снимок портала", "Could not read the portal screenshot"));
     // Портал оставляет файл в «Изображениях»: он не нужен.
     let _ = fs::remove_file(&file);
     let (width, height, rgba) = shot?;
@@ -300,7 +300,7 @@ pub fn snapshot(app: &AppHandle) -> Result<(Area, Vec<u8>), String> {
         wayland_shot(app)
     } else {
         crate::capture::monitor_under_cursor(app).and_then(|area| {
-            let png = x11_grab(&area).ok_or("Не удалось снять экран")?;
+            let png = x11_grab(&area).ok_or(crate::i18n::tr("Не удалось снять экран", "Could not capture the screen"))?;
             Ok((area, png))
         })
     };
@@ -332,7 +332,7 @@ pub fn cover(app: &AppHandle, window: &WebviewWindow, area: &Area) {
 /// «2026-12-03 14-05-09» по местному времени.
 pub fn stamp(milliseconds: bool) -> String {
     let Ok(now) = gtk::glib::DateTime::now_local() else {
-        return "без даты".into();
+        return crate::i18n::tr("без даты", "no date").into();
     };
     let base = now.format("%Y-%m-%d %H-%M-%S").map(|s| s.to_string()).unwrap_or_default();
     if milliseconds {

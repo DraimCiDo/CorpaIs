@@ -1,3 +1,4 @@
+import { tr, localizeLabels } from "../islandI18n";
 import { useState } from "react";
 import { ClipboardPaste, Copy, Undo2 } from "lucide-react";
 import QRCode from "qrcode";
@@ -7,16 +8,16 @@ import * as t from "../text";
 import { typingProps } from "../typing";
 
 const TOOLS: [label: string, apply: (text: string) => string][] = [
-  ["Раскладка", t.fixLayout],
-  ["ВЕРХНИЙ", t.upper],
-  ["нижний", t.lower],
-  ["Каждое Слово", t.titleCase],
-  ["Предложение", t.sentenceCase],
-  ["Транслит", t.translit],
-  ["Убрать переносы", t.joinLines],
-  ["Лишние пробелы", t.squeezeSpaces],
-  ["JSON красиво", t.jsonPretty],
-  ["JSON в строку", t.jsonCompact],
+  localizeLabels(["Раскладка", t.fixLayout], [[0,"Раскладка","Keyboard layout"]]),
+  localizeLabels(["ВЕРХНИЙ", t.upper], [[0,"ВЕРХНИЙ","UPPERCASE"]]),
+  localizeLabels(["нижний", t.lower], [[0,"нижний","lowercase"]]),
+  localizeLabels(["Каждое Слово", t.titleCase], [[0,"Каждое Слово","Title Case"]]),
+  localizeLabels(["Предложение", t.sentenceCase], [[0,"Предложение","Sentence case"]]),
+  localizeLabels(["Транслит", t.translit], [[0,"Транслит","Transliterate"]]),
+  localizeLabels(["Убрать переносы", t.joinLines], [[0,"Убрать переносы","Join lines"]]),
+  localizeLabels(["Лишние пробелы", t.squeezeSpaces], [[0,"Лишние пробелы","Trim extra spaces"]]),
+  localizeLabels(["JSON красиво", t.jsonPretty], [[0,"JSON красиво","Pretty JSON"]]),
+  localizeLabels(["JSON в строку", t.jsonCompact], [[0,"JSON в строку","Compact JSON"]]),
   ["→ Base64", t.toBase64],
   ["Base64 →", t.fromBase64],
   ["→ URL", t.urlEncode],
@@ -56,7 +57,7 @@ export function TextTools({ onError }: { onError: (message: string) => void }) {
     try {
       replace(tool(text));
     } catch {
-      onError("Этот текст так преобразовать нельзя");
+      onError(tr("Этот текст так преобразовать нельзя", "This text cannot be converted that way"));
     }
   };
 
@@ -64,7 +65,7 @@ export function TextTools({ onError }: { onError: (message: string) => void }) {
     try {
       setQr(await QRCode.toDataURL(text, { margin: 2, width: 280, errorCorrectionLevel: "M" }));
     } catch {
-      onError("Текст слишком длинный для QR-кода");
+      onError(tr("Текст слишком длинный для QR-кода", "Text too long for QR code"));
     }
   };
 
@@ -72,25 +73,25 @@ export function TextTools({ onError }: { onError: (message: string) => void }) {
     <div className="text-tools">
       <div className="column">
         {qr ? (
-          <button className="card qr" title="Вернуться к тексту" onClick={() => setQr(null)}>
-            <img src={qr} alt="QR-код текста" />
+          <button className="card qr" title={tr("Вернуться к тексту", "Back to text")} onClick={() => setQr(null)}>
+            <img src={qr} alt={tr("QR-код текста", "Text QR code")} />
           </button>
         ) : (
           <textarea
             {...typingProps}
             className="card"
             value={text}
-            placeholder="Вставьте текст кнопкой внизу или щёлкните и печатайте"
+            placeholder={tr("Вставьте текст кнопкой внизу или щёлкните и печатайте", "Paste text using the button below, or click and type")}
             spellCheck={false}
             onChange={(e) => setText(e.target.value)}
           />
         )}
         <footer className="text-footer">
           <span className="dim">
-            {count.characters} симв. · {count.withoutSpaces} без пробелов · {count.words} слов · {count.lines} стр.
+            {count.characters} {tr("симв. ·", "chars ·")} {count.withoutSpaces} {tr("без пробелов ·", "non-space ·")} {count.words} {tr("слов ·", "words ·")} {count.lines} {tr("стр.", "lines")}
           </span>
           <button
-            title="Отменить"
+            title={tr("Отменить", "Cancel")}
             disabled={previous === null}
             onClick={() => {
               setText(previous!);
@@ -100,18 +101,18 @@ export function TextTools({ onError }: { onError: (message: string) => void }) {
           >
             <Undo2 size={16} />
           </button>
-          <button title="Вставить из буфера" onClick={() => void call("clipboard_text").then(replace)}>
+          <button title={tr("Вставить из буфера", "Paste from clipboard")} onClick={() => void call("clipboard_text").then(replace)}>
             <ClipboardPaste size={16} />
           </button>
-          <button title="Копировать" disabled={!text} onClick={() => call("copy_text", { text }).catch((e) => onError(String(e)))}>
+          <button title={tr("Копировать", "Copy")} disabled={!text} onClick={() => call("copy_text", { text }).catch((e) => onError(String(e)))}>
             <Copy size={16} />
           </button>
         </footer>
       </div>
       <div className="column">
         <div className="switch">
-          <button aria-pressed={!ai} onClick={() => setAi(false)}>Инструменты</button>
-          <button aria-pressed={ai} onClick={() => setAi(true)}>ИИ</button>
+          <button aria-pressed={!ai} onClick={() => setAi(false)}>{tr("Инструменты", "Tools")}</button>
+          <button aria-pressed={ai} onClick={() => setAi(true)}>{tr("ИИ", "AI")}</button>
         </div>
         <div className="tool-grid">
           {ai ? (
@@ -128,7 +129,7 @@ export function TextTools({ onError }: { onError: (message: string) => void }) {
                 </button>
               ))}
               <button className="card" disabled={!text} onClick={() => void showQr()}>
-                QR-код
+                {tr("QR-код", "QR code")}
               </button>
             </>
           )}

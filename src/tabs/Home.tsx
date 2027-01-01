@@ -1,3 +1,4 @@
+import { tr, language } from "../islandI18n";
 import { FormEvent, useState } from "react";
 import {
   Eraser,
@@ -46,7 +47,7 @@ function Player({ active, settings, save }: { active: boolean } & HomeSettings) 
     return (
       <section className={`card player is-empty is-${settings.homePlayer}`}>
         <Music size={settings.homePlayer === "compact" ? 22 : 32} strokeWidth={1.5} />
-        <p>Сейчас ничего не играет</p>
+        <p>{tr("Сейчас ничего не играет", "Nothing playing")}</p>
       </section>
     );
   }
@@ -62,7 +63,7 @@ function Player({ active, settings, save }: { active: boolean } & HomeSettings) 
         <Select
           enabled={active}
           className="player-choice"
-          label="Какой плеер показывать"
+          label={tr("Какой плеер показывать", "Choose player")}
           value={track.source}
           options={others.map((p) => [p.id, p.name] as const)}
           onChange={(player) => void save({ player }).then(() => setTimeout(() => void refresh(), 200))}
@@ -76,13 +77,13 @@ function Player({ active, settings, save }: { active: boolean } & HomeSettings) 
       </div>
       <div className="controls">
         <time>{clock(track.position)}</time>
-        <button aria-label="Предыдущий" onClick={() => void control("previous")}>
+        <button aria-label={tr("Предыдущий", "Previous")} onClick={() => void control("previous")}>
           <SkipBack size={20} />
         </button>
-        <button className="play" aria-label={track.playing ? "Пауза" : "Играть"} onClick={() => void control("toggle")}>
+        <button className="play" aria-label={track.playing ? tr("Пауза", "Pause") : tr("Играть", "Play")} onClick={() => void control("toggle")}>
           {track.playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
         </button>
-        <button aria-label="Следующий" onClick={() => void control("next")}>
+        <button aria-label={tr("Следующий", "Next")} onClick={() => void control("next")}>
           <SkipForward size={20} />
         </button>
         <time>{clock(track.duration)}</time>
@@ -99,7 +100,7 @@ function Recent({ active, onError }: { active: boolean; onError: (message: strin
   return (
     <section className="card recent">
       {clips.map((clip) => (
-        <button key={clip.id} className="line" title="Копировать" onClick={() => call("clip_use", { id: clip.id }).catch((e) => onError(String(e)))}>
+        <button key={clip.id} className="line" title={tr("Копировать", "Copy")} onClick={() => call("clip_use", { id: clip.id }).catch((e) => onError(String(e)))}>
           {clip.text}
         </button>
       ))}
@@ -121,22 +122,22 @@ function Actions({ onDone, onRecord, onCommand, onError }: ActionProps) {
     setTimeout(() => task().catch((e) => onError(String(e))), 250);
   };
   const actions = [
-    { label: "Область", icon: SquareDashedMousePointer, run: run(() => call("capture_start", { mode: "shot" })) },
-    { label: "Весь экран", icon: Monitor, run: run(() => call("capture_start", { mode: "screen" })) },
-    { label: "Текст с экрана", icon: ScanText, run: run(() => call("capture_start", { mode: "ocr" })) },
-    { label: "QR-код", icon: QrCode, run: run(() => call("capture_start", { mode: "qr" })) },
-    { label: "Пипетка", icon: Pipette, run: run(() => call("capture_start", { mode: "color" })) },
-    { label: "Чистый текст", icon: Eraser, run: run(() => call("paste_plain")) },
-    { label: "Запись экрана", icon: Video, run: onRecord },
-    { label: "Команда", icon: Search, run: onCommand },
+    { label: "Область", display: tr("Область", "Region"), icon: SquareDashedMousePointer, run: run(() => call("capture_start", { mode: "shot" })) },
+    { label: "Весь экран", display: tr("Весь экран", "Full screen"), icon: Monitor, run: run(() => call("capture_start", { mode: "screen" })) },
+    { label: "Текст с экрана", display: tr("Текст с экрана", "Screen text"), icon: ScanText, run: run(() => call("capture_start", { mode: "ocr" })) },
+    { label: "QR-код", display: tr("QR-код", "QR code"), icon: QrCode, run: run(() => call("capture_start", { mode: "qr" })) },
+    { label: "Пипетка", display: tr("Пипетка", "Color picker"), icon: Pipette, run: run(() => call("capture_start", { mode: "color" })) },
+    { label: "Чистый текст", display: tr("Чистый текст", "Plain text"), icon: Eraser, run: run(() => call("paste_plain")) },
+    { label: "Запись экрана", display: tr("Запись экрана", "Screen recording"), icon: Video, run: onRecord },
+    { label: "Команда", display: tr("Команда", "Command"), icon: Search, run: onCommand },
   ];
   const hidden = current().hiddenBlocks;
   return (
     <div className="actions">
-      {actions.filter((a) => !hidden.includes(a.label)).map(({ label, icon: Icon, run }) => (
+      {actions.filter((a) => !hidden.includes(a.label)).map(({ label, display, icon: Icon, run }) => (
         <button key={label} className="card" onClick={run}>
           <Icon size={18} />
-          <span>{label}</span>
+          <span>{display}</span>
         </button>
       ))}
     </div>
@@ -150,7 +151,7 @@ function Launcher({ active, onError }: { active: boolean; onError: (message: str
 
   const reload = async () => setItems(await call("shortcuts"));
   // Значки читаются редко: раз при открытии и потом изредка.
-  usePoll(reload, 30_000, active);
+  usePoll(reload, 30_000, active, language());
 
   const change = async (task: Promise<void>) => {
     try {
@@ -176,20 +177,20 @@ function Launcher({ active, onError }: { active: boolean; onError: (message: str
           <input
             {...typingProps}
             value={link}
-            placeholder="Щёлкните и введите адрес, затем Enter"
+            placeholder={tr("Щёлкните и введите адрес, затем Enter", "Click and enter the address, then press Enter")}
             onChange={(e) => setLink(e.target.value)}
           />
-          <button type="button" onClick={() => setAdding(null)}>Отмена</button>
+          <button type="button" onClick={() => setAdding(null)}>{tr("Отмена", "Cancel")}</button>
         </form>
       ) : adding === "menu" ? (
         <>
           <button className="choice" onClick={() => { setAdding(null); void change(call("shortcut_pick")); }}>
-            <FilePlus2 size={18} /> Программа или файл
+            <FilePlus2 size={18} /> {tr("Программа или файл", "App or file")}
           </button>
           <button className="choice" onClick={() => setAdding("link")}>
-            <Link size={18} /> Ссылка
+            <Link size={18} /> {tr("Ссылка", "Link")}
           </button>
-          <button className="choice" onClick={() => setAdding(null)}>Отмена</button>
+          <button className="choice" onClick={() => setAdding(null)}>{tr("Отмена", "Cancel")}</button>
         </>
       ) : (
         <>
@@ -197,7 +198,9 @@ function Launcher({ active, onError }: { active: boolean; onError: (message: str
             <button
               key={`${index}:${item.target}`}
               className="shortcut"
-              title={`${item.name}\nПравый клик — убрать`}
+              title={tr(`${item.name}
+Правый клик — убрать`, `${item.name}
+Right-click to remove`)}
               onClick={() => call("shortcut_open", { index }).catch((e) => onError(String(e)))}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -207,7 +210,7 @@ function Launcher({ active, onError }: { active: boolean; onError: (message: str
               {item.icon ? <img src={item.icon} alt={item.name} /> : <span>{item.name.slice(0, 1).toUpperCase()}</span>}
             </button>
           ))}
-          <button className="shortcut add" aria-label="Добавить ярлык" onClick={() => setAdding("menu")}>
+          <button className="shortcut add" aria-label={tr("Добавить ярлык", "Add shortcut")} onClick={() => setAdding("menu")}>
             <Plus size={18} />
           </button>
         </>

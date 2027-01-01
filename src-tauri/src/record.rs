@@ -240,7 +240,7 @@ pub fn record_start(app: AppHandle, recorder: State<'_, Recorder>) -> Result<(),
 #[tauri::command(async)]
 pub fn record_stop(recorder: State<'_, Recorder>) -> Result<String, String> {
     let active = recorder.0.lock().map_err(|e| e.to_string())?.take();
-    let active = active.ok_or("Запись не идёт")?;
+    let active = active.ok_or(crate::i18n::tr("Запись не идёт", "No recording in progress"))?;
     if let Some(sound) = active.sound {
         let _ = sound.stop.send(());
         let _ = sound.thread.join();
@@ -249,7 +249,7 @@ pub fn record_stop(recorder: State<'_, Recorder>) -> Result<String, String> {
     active.control.stop().map_err(|e| e.to_string())?;
     let mut writer = writer.lock();
     writer.send_audio().map_err(|e| e.to_string())?;
-    let encoder = writer.encoder.take().ok_or("Кодировщик уже закрыт")?;
+    let encoder = writer.encoder.take().ok_or(crate::i18n::tr("Кодировщик уже закрыт", "The encoder has already closed"))?;
     encoder.finish().map_err(|e| e.to_string())?;
     Ok(active.path.to_string_lossy().into_owned())
 }

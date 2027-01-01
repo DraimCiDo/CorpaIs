@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Какие кнопки стоят на панели: закреплённые программы и программы с окнами.
 // Правила сопоставления — из PixelPerch (MIT), см. THIRD_PARTY.md.
 
@@ -110,7 +111,7 @@ export function move<T>(list: T[], from: number, to: number): T[] {
 
 /** Имя для подписи: из закрепления, из списка программ или из файла. */
 export function nameOf(group: Pick<Group, "pin" | "app" | "exe" | "windows">, names: Map<string, string>): string {
-  return group.pin?.name || names.get(lower(group.app)) || group.windows[0]?.name || (group.exe.split("\\").pop() ?? "").replace(/\.exe$/i, "") || "Программа";
+  return group.pin?.name || names.get(lower(group.app)) || group.windows[0]?.name || (group.exe.split("\\").pop() ?? "").replace(/\.exe$/i, "") || tr("Программа", "App");
 }
 
 type TrayIcon = { key: string; legacyKey?: string | null; aliasKey?: string | null; promoted: boolean };

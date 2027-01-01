@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 import { CSSProperties, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePoll } from "./usePoll";
 import { observe } from "./startup";
@@ -149,9 +150,9 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
       setOpen(false);
       setCommand(true);
     },
-    onText: (text) => live.show({ kind: "voice", title: text, note: "Надиктовано · в буфере", value: text, time: 10_000 }),
-    onVideo: (path) => live.show({ kind: "video", title: "Запись готова", note: fileName(path), value: path, time: 10_000 }),
-    onSpeechReady: () => live.show({ kind: "voice", title: "Голос готов", note: "Нажмите сочетание ещё раз и говорите", time: 10_000 }),
+    onText: (text) => live.show({ kind: "voice", title: text, note: tr("Надиктовано · в буфере", "Dictated · copied"), value: text, time: 10_000 }),
+    onVideo: (path) => live.show({ kind: "video", title: tr("Запись готова", "Recording ready"), note: fileName(path), value: path, time: 10_000 }),
+    onSpeechReady: () => live.show({ kind: "voice", title: tr("Голос готов", "Voice ready"), note: tr("Нажмите сочетание ещё раз и говорите", "Press the shortcut again and speak"), time: 10_000 }),
   });
   const { forecast } = useForecast();
   const recording = recorders.voice !== null || recorders.recording !== null;
@@ -184,7 +185,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const { show } = live;
   useEffect(() => {
     if (soon && settings.rainWarning) {
-      show({ kind: "rain", title: `${soon} в течение часа`, note: `Сейчас ${temperature(forecast.now.temperature)}`, time: 12_000 });
+      show({ kind: "rain", title: tr(`${soon} в течение часа`, `${soon === "Дождь" ? "Rain" : "Snow"} within an hour`), note: tr(`Сейчас ${temperature(forecast.now.temperature)}`, `Now: ${temperature(forecast.now.temperature)}`), time: 12_000 });
     }
   }, [soon, show]);
   const thinking = useBusy() !== null;
@@ -680,7 +681,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
             const level = Math.max(0, Math.min(100, v.level + step));
             await call("set_volume", { level, muted: false });
             // Если слежение за громкостью включено, карточку покажет оно.
-            if (!settings.evVolume) live.show({ kind: "volume", title: `Громкость ${level}`, note: v.device, value: String(level), time: 1500 });
+            if (!settings.evVolume) live.show({ kind: "volume", title: tr(`Громкость ${level}`, `Volume ${level}`), note: v.device, value: String(level), time: 1500 });
           });
         }}
       >
@@ -743,7 +744,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
             close={() => setTrimming("")}
             onDone={(path) => {
               setTrimming("");
-              live.show({ kind: "replay", title: "Фрагмент готов", note: fileName(path), value: path, time: 20_000 });
+              live.show({ kind: "replay", title: tr("Фрагмент готов", "Clip ready"), note: fileName(path), value: path, time: 20_000 });
             }}
             onError={setError}
           />
@@ -778,7 +779,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
             <div className="tools">
               <button
                 className="tool"
-                title="Голос в текст (Ctrl+Alt+D)"
+                title={tr("Голос в текст (Ctrl+Alt+D)", "Voice to text (Ctrl+Alt+D)")}
                 onClick={() => {
                   setOpen(false);
                   void recorders.toggleDictation();
@@ -788,13 +789,13 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
               </button>
               <button
                 className={pinned ? "tool is-on" : "tool"}
-                title="Не закрывать остров"
+                title={tr("Не закрывать остров", "Keep island open")}
                 aria-pressed={pinned}
                 onClick={() => setPinned((value) => !value)}
               >
                 <Pin size={18} />
               </button>
-              <button className="tool" title="Настройки" onClick={() => void call("settings_open")}>
+              <button className="tool" title={tr("Настройки", "Settings")} onClick={() => void call("settings_open")}>
                 <Settings2 size={18} />
               </button>
             </div>

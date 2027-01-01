@@ -26,7 +26,7 @@ impl Open {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        Err("Буфер обмена занят другой программой".into())
+        Err(crate::i18n::tr("Буфер обмена занят другой программой", "The clipboard is busy").into())
     }
 }
 

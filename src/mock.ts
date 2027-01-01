@@ -24,6 +24,7 @@ export const answers: Record<string, unknown> = {
   qbit_port: null,
   qbit_download: null,
   settings_get: {
+    language: "ru",
     autostart: false, hideFullscreen: true, autoHide: false, through: false, showInCapture: false,
     monitor: 0, offset: 0, scale: 100, theme: "dark", accent: "#8ea2ff", opacityClosed: 100,
     opacityOpen: 100, seconds: false, character: "cat", holiday: "off", hiddenTabs: [], pillTemperature: true, rainWarning: true, autoUpdate: true,
@@ -125,6 +126,17 @@ const stored: Record<string, string> = {
 export function mock(command: string, payload?: unknown): Promise<unknown> {
   const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[]; service?: string; config?: object; key?: string; id?: string; shown?: boolean };
   switch (command) {
+    case "settings_set_language": {
+      const language = (payload as { language: unknown })?.language;
+      if (language !== "ru" && language !== "en") return Promise.reject("Unsupported language");
+      answers.settings_get = { ...(answers.settings_get as object), language };
+      return Promise.resolve();
+    }
+    case "settings_save": {
+      const current = answers.settings_get as { language?: string };
+      answers.settings_get = { ...(payload as { settings: object }).settings, language: current.language ?? "ru" };
+      return Promise.resolve([]);
+    }
     // All changes here affect the in-memory browser preview only.
     case "set_radio": {
       const { kind, on } = args as unknown as { kind: "wifi" | "bluetooth"; on: boolean };

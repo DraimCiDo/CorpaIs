@@ -68,7 +68,7 @@ pub fn paste(window: &WebviewWindow, typing: &Typing) -> Result<(), String> {
         restore(window, typing, true)?;
         thread::sleep(Duration::from_millis(80));
         if foreground() == own_handle(window)? {
-            return Err("Некуда вставить: нет окна для вставки".into());
+            return Err(crate::i18n::tr("Некуда вставить: нет окна для вставки", "Cannot paste: no target window").into());
         }
     }
     let key = |code: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
@@ -89,7 +89,7 @@ pub fn paste(window: &WebviewWindow, typing: &Typing) -> Result<(), String> {
     ];
     let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
     if sent as usize != inputs.len() {
-        return Err("Windows не приняла нажатие".into());
+        return Err(crate::i18n::tr("Windows не приняла нажатие", "Windows did not accept the keystroke").into());
     }
     Ok(())
 }

@@ -42,7 +42,7 @@ pub async fn update_check(app: AppHandle) -> Result<Status, String> {
     let update = updater(&app)?
         .check()
         .await
-        .map_err(|e| format!("Не удалось проверить обновления: {e}"))?;
+        .map_err(|e| crate::trf!("Не удалось проверить обновления: {e}", "Could not check for updates: {e}"))?;
     Ok(Status {
         current,
         available: update.map(|u| Available {
@@ -57,14 +57,14 @@ pub async fn update_check(app: AppHandle) -> Result<Status, String> {
 #[tauri::command]
 pub async fn update_install(app: AppHandle, recorder: State<'_, Recorder>) -> Result<(), String> {
     if recorder.active() {
-        return Err("Сначала остановите запись экрана".into());
+        return Err(crate::i18n::tr("Сначала остановите запись экрана", "Stop screen recording first").into());
     }
     let update = updater(&app)?
         .check()
         .await
         .map_err(|e| e.to_string())?
-        .ok_or("Новой версии нет")?;
-    let failed = |e| format!("Не удалось обновить: {e}");
+        .ok_or(crate::i18n::tr("Новой версии нет", "No new version available"))?;
+    let failed = |e| crate::trf!("Не удалось обновить: {e}", "Could not update: {e}");
     let installer = update.download(|_, _| {}, || {}).await.map_err(failed)?;
     // Установщик закрывает программу сразу: панель Windows возвращается до него.
     crate::taskbar::stop(&app);

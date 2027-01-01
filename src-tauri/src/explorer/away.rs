@@ -132,13 +132,13 @@ impl Ways {
 
 fn told(why: &Fail) -> String {
     match why {
-        Fail::Escapes => "Другой компьютер прислал опасные имена файлов".into(),
+        Fail::Escapes => crate::i18n::tr("Другой компьютер прислал опасные имена файлов", "The other computer sent unsafe file names").into(),
         other => other.words(),
     }
 }
 
 fn many(name: &str, more: usize) -> String {
-    if more == 0 { name.into() } else { format!("{name} и ещё {more}") }
+    if more == 0 { name.into() } else { crate::trf!("{name} и ещё {more}", "{name} and {more} more") }
 }
 
 fn hear(app: &AppHandle, id: u32, news: News) {
@@ -186,7 +186,7 @@ pub fn fx_away(app: AppHandle, ways: State<'_, Ways>) -> Table {
 fn send(app: &AppHandle, files: Vec<PathBuf>, was: Option<&Note>) -> Result<(), String> {
     let ways = app.state::<Ways>();
     let id = ways.last.fetch_add(1, Ordering::Relaxed) + 1;
-    let first = files.first().ok_or("Нечего передавать")?;
+    let first = files.first().ok_or(crate::i18n::tr("Нечего передавать", "Nothing to transfer"))?;
     let name = first.file_name().unwrap_or(first.as_os_str()).to_string_lossy();
     let (name, book, hears) = (many(&name, files.len() - 1), Book::own(), app.clone());
     // Новости могут прийти раньше, чем раздача попадёт в список: пусть подождут.
@@ -210,7 +210,7 @@ pub fn fx_away_send(files: Vec<PathBuf>, app: AppHandle, ways: State<'_, Ways>) 
     // Те же файлы после обрыва: и код пусть будет прежним.
     let was = unfinished::sent_before(&notes, &files);
     if was.and_then(Note::code).is_some_and(|code| ways.is_on(true, &code)) {
-        return Err("Эти файлы уже передаются".into());
+        return Err(crate::i18n::tr("Эти файлы уже передаются", "These files are already being transferred").into());
     }
     send(&app, files, was)
 }
@@ -218,14 +218,14 @@ pub fn fx_away_send(files: Vec<PathBuf>, app: AppHandle, ways: State<'_, Ways>) 
 fn receive(app: &AppHandle, code: Code, into: PathBuf, was: Option<Note>) -> Result<(), String> {
     let ways = app.state::<Ways>();
     if ways.is_on(false, &code) {
-        return Err("По этому коду уже идёт приём".into());
+        return Err(crate::i18n::tr("По этому коду уже идёт приём", "A transfer using this code is already being received").into());
     }
     if ways.is_on(true, &code) {
-        return Err("Это ваш собственный код: его вводят на другом компьютере".into());
+        return Err(crate::i18n::tr("Это ваш собственный код: его вводят на другом компьютере", "This is your own code: enter it on the other computer").into());
     }
     let id = ways.last.fetch_add(1, Ordering::Relaxed) + 1;
     let progress = Arc::new(Progress::default());
-    let name = was.as_ref().map_or_else(|| "Файлы по коду".into(), |n| many(&n.name, n.more));
+    let name = was.as_ref().map_or_else(|| crate::i18n::tr("Файлы по коду", "Files by code").into(), |n| many(&n.name, n.more));
     ways.list().push(Way { id, sends: false, name, code: code.clone(), stage: Stage::Starts, straight: None, trouble: None, made: Vec::new(), progress: progress.clone(), pace: Pace::default(), offer: None });
     let app = app.clone();
     std::thread::spawn(move || {
@@ -252,9 +252,9 @@ fn receive(app: &AppHandle, code: Code, into: PathBuf, was: Option<Note>) -> Res
 /// Забирает по коду в папку `into`.
 #[tauri::command(async)]
 pub fn fx_away_get(code: String, into: PathBuf, app: AppHandle) -> Result<(), String> {
-    let code = Code::read(&code).ok_or("В коде 16 букв и цифр, например 7K2M-9QXD-4TRB-HW3E")?;
+    let code = Code::read(&code).ok_or(crate::i18n::tr("В коде 16 букв и цифр, например 7K2M-9QXD-4TRB-HW3E", "A code contains 16 letters and digits, e.g. 7K2M-9QXD-4TRB-HW3E"))?;
     if !into.is_absolute() || !into.is_dir() {
-        return Err("Такой папки на этом компьютере нет".into());
+        return Err(crate::i18n::tr("Такой папки на этом компьютере нет", "This folder does not exist on this computer").into());
     }
     if let Err(e) = away::keep_place(&into) {
         eprintln!("папка для полученного не запомнилась: {e}");
@@ -265,19 +265,19 @@ pub fn fx_away_get(code: String, into: PathBuf, app: AppHandle) -> Result<(), St
 }
 
 fn note(id: &str) -> Result<Note, String> {
-    Book::own().all().into_iter().find(|n| n.id.to_string() == id).ok_or_else(|| "Продолжать уже нечего".into())
+    Book::own().all().into_iter().find(|n| n.id.to_string() == id).ok_or_else(|| crate::i18n::tr("Продолжать уже нечего", "Nothing to resume").into())
 }
 
 /// Продолжает оборванное.
 #[tauri::command(async)]
 pub fn fx_away_again(id: String, app: AppHandle, ways: State<'_, Ways>) -> Result<(), String> {
     let note = note(&id)?;
-    let code = note.code().ok_or("Код больше не прочитать")?;
+    let code = note.code().ok_or(crate::i18n::tr("Код больше не прочитать", "The code can no longer be read"))?;
     if !note.sends {
         return receive(&app, code, note.into.clone(), Some(note));
     }
     if ways.is_on(true, &code) {
-        return Err("Эти файлы уже передаются".into());
+        return Err(crate::i18n::tr("Эти файлы уже передаются", "These files are already being transferred").into());
     }
     send(&app, note.files.clone(), Some(&note))
 }
@@ -287,7 +287,7 @@ pub fn fx_away_again(id: String, app: AppHandle, ways: State<'_, Ways>) -> Resul
 pub fn fx_away_forget(id: String, ways: State<'_, Ways>) -> Result<(), String> {
     let note = note(&id)?;
     if note.code().is_some_and(|code| ways.is_on(note.sends, &code)) {
-        return Err("Сначала остановите передачу".into());
+        return Err(crate::i18n::tr("Сначала остановите передачу", "Stop the transfer first").into());
     }
     away::give_up(&Book::own(), &note).map_err(|e| told(&e))
 }

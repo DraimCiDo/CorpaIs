@@ -17,6 +17,7 @@ use crate::linux::{hotkeys, settings as os};
 
 use crate::data::DataDir;
 use crate::island;
+use crate::i18n::{self, Locale};
 use crate::taskbar::{self, Dock};
 
 #[cfg(windows)]
@@ -51,6 +52,7 @@ const HOTKEYS: [(&str, &str); 20] = [
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    pub language: Locale,
     pub autostart: bool,
     pub hide_fullscreen: bool,
     pub auto_hide: bool,
@@ -202,6 +204,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Locale::Ru,
             autostart: false,
             hide_fullscreen: true,
             auto_hide: false,
@@ -373,6 +376,11 @@ impl Settings {
 
 /// По нему своя панель задач узнаёт единственное окно программы, которому нужна кнопка.
 pub const WINDOW_TITLE: &str = "CorpaIs — настройки";
+pub const WINDOW_TITLE_EN: &str = "CorpaIs — Settings";
+#[cfg(windows)]
+pub fn is_settings_title(title: &str) -> bool {
+    title == WINDOW_TITLE || title == WINDOW_TITLE_EN
+}
 
 pub struct Current(pub Mutex<Settings>);
 // Serialize file writes and settings events across the taskbar and settings windows.
@@ -522,7 +530,7 @@ fn sync_snow(app: &AppHandle, on: bool) {
                 return Ok(());
             };
             let window = WebviewWindowBuilder::new(&app, "snow", WebviewUrl::App("index.html".into()))
-                .title("CorpaIs — снег")
+                .title(i18n::tr("CorpaIs — снег", "CorpaIs — Snow"))
                 .decorations(false)
                 .transparent(true)
                 .shadow(false)
@@ -565,7 +573,7 @@ pub fn screen_snow(app: &AppHandle, on: bool) {
 pub fn apply(app: &AppHandle, settings: &Settings) -> Result<Vec<String>, String> {
     let window = app
         .get_webview_window("island")
-        .ok_or("окно острова не создано")?;
+        .ok_or(i18n::tr("окно острова не создано", "The island window has not been created"))?;
     place(&window, settings)?;
     crate::volkeys::set_enabled(settings.popups && settings.ev_volume && settings.volume_only_island);
     window
@@ -590,6 +598,8 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
         // snapshot from another monitor cannot undo a completed move.
         settings.dock.tray_shown.clone_from(&current.dock.tray_shown);
         settings.dock.tray_hidden.clone_from(&current.dock.tray_hidden);
+        // Язык также меняется отдельной командой; старый снимок не отменяет выбор.
+        settings.language = current.language;
         let changed = current.autostart != settings.autostart;
         *current = settings.clone();
         changed
@@ -603,6 +613,39 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
     drop(write);
     taskbar::changed(&app);
     apply(&app, &settings)
+}
+
+/// Narrow, atomic language edit; safe when another open window has an older
+/// full Settings snapshot. No shell, window-placement or hotkey changes.
+#[tauri::command(async)]
+pub fn settings_set_language(language: String, app: AppHandle) -> Result<(), String> {
+    let language = Locale::from_code(&language)
+        .ok_or_else(|| i18n::tr("Неизвестный язык", "Unknown language").to_string())?;
+    let _write = SETTINGS_WRITES.lock().map_err(|e| e.to_string())?;
+    let state = app.state::<Current>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    if current.language != language {
+        let mut next = current.clone();
+        next.language = language;
+        let path = app.state::<DataDir>().0.join("settings.json");
+        let temporary = path.with_extension("language.tmp");
+        let data = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
+        let result = fs::write(&temporary, data).and_then(|_| fs::rename(&temporary, &path));
+        if let Err(error) = result {
+            let _ = fs::remove_file(&temporary);
+            return Err(error.to_string());
+        }
+        *current = next;
+    }
+    let next = current.clone();
+    i18n::set(language);
+    drop(current);
+    // Keep write serialization through emit; other settings cannot be published
+    // out of order. Native menu methods dispatch to the main event thread.
+    app.emit("settings", &next).map_err(|e| e.to_string())?;
+    drop(_write);
+    crate::refresh_native_language(&app);
+    Ok(())
 }
 
 /// Placement is a narrow edit to the current settings (not a stale copy of
@@ -658,7 +701,7 @@ pub fn open_window(app: &AppHandle) -> Result<(), String> {
         return window.set_focus().map_err(|e| e.to_string());
     }
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
-        .title(WINDOW_TITLE)
+        .title(i18n::tr(WINDOW_TITLE, WINDOW_TITLE_EN))
         // В Windows заголовок рисует само окно настроек. Системное
         // изменение размера, тень и ограничения размеров сохраняются.
         .decorations(!cfg!(windows))
@@ -708,11 +751,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unknown_language_does_not_discard_other_preferences() {
+        let loaded: Settings = serde_json::from_str(r#"{"language":null,"scale":120,"autostart":true}"#).unwrap();
+        assert_eq!(loaded.language, Locale::Ru);
+        assert_eq!(loaded.scale, 120);
+        assert!(loaded.autostart);
+        let english: Settings = serde_json::from_str(r#"{"language":"en","scale":140}"#).unwrap();
+        let data = serde_json::to_string(&english).unwrap();
+        let restored: Settings = serde_json::from_str(&data).unwrap();
+        assert_eq!(restored.language, Locale::En);
+        assert_eq!(restored.scale, 140);
+    }
+
+    #[test]
     fn old_files_get_new_defaults_and_bad_values_are_fixed() {
         let saved: Settings =
             serde_json::from_str(r#"{"scale": 900, "hotkeys": {"toggle": "ctrl+shift+x", "gone": "f1"}}"#)
                 .unwrap();
         let fixed = saved.sanitize();
+        assert_eq!(fixed.language, Locale::Ru);
         assert_eq!(fixed.scale, 200);
         assert_eq!(fixed.hotkeys["toggle"], "ctrl+shift+x");
         assert_eq!(fixed.hotkeys["command"], "alt+space");

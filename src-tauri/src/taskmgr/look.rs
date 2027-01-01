@@ -53,7 +53,7 @@ pub fn id_from(text: &str) -> Result<ProcId, String> {
         let (pid, time) = text.split_once(':')?;
         Some(ProcId { pid: pid.parse().ok()?, create_time: time.parse().ok()? })
     };
-    read().ok_or_else(|| "Неверный номер процесса".into())
+    read().ok_or_else(|| crate::i18n::tr("Неверный номер процесса", "Invalid process ID").into())
 }
 
 fn part_text(part: Part) -> String {
@@ -233,7 +233,14 @@ pub fn tm_threads(id: String) -> Result<Value, String> {
     let modules = threads::modules(id.pid);
     let list = threads::threads(id.pid, modules.as_deref().unwrap_or_default());
     Ok(json!({
-        "threads": list.iter().map(|t| json!({ "id": t.id, "cpu": t.cpu / 10_000, "priority": t.priority, "state": t.state, "from": t.from })).collect::<Vec<_>>(),
+        "threads": list.iter().map(|t| json!({ "id": t.id, "cpu": t.cpu / 10_000, "priority": t.priority, "state": match t.state {
+            "Работает" => crate::i18n::tr("Работает", "Running"),
+            "Остановлен" => crate::i18n::tr("Остановлен", "Suspended"),
+            "Ждёт" => crate::i18n::tr("Ждёт", "Waiting"),
+            "Завершён" => crate::i18n::tr("Завершён", "Terminated"),
+            "Готов" => crate::i18n::tr("Готов", "Ready"),
+            other => other,
+        }, "from": t.from })).collect::<Vec<_>>(),
         "modules": modules.map(|all| all.into_iter().map(|m| m.path).collect::<Vec<_>>()),
     }))
 }
@@ -263,7 +270,7 @@ const PLACES: [(startup::Place, &str); 5] = [
 ];
 
 pub fn place_from(text: &str) -> Result<startup::Place, String> {
-    PLACES.iter().find(|p| p.1 == text).map(|p| p.0).ok_or_else(|| "Неизвестное место автозагрузки".into())
+    PLACES.iter().find(|p| p.1 == text).map(|p| p.0).ok_or_else(|| crate::i18n::tr("Неизвестное место автозагрузки", "Unknown startup location").into())
 }
 
 #[tauri::command(async)]
@@ -320,10 +327,10 @@ fn running() -> HashMap<u32, sys::ProcRaw> {
 fn owner(pid: u32, all: &HashMap<u32, sys::ProcRaw>) -> (String, String) {
     let path = sys::exe_path(pid).unwrap_or_default();
     let name = match all.get(&pid) {
-        _ if pid == 4 => "Система".into(),
+        _ if pid == 4 => crate::i18n::tr("Система", "System").into(),
         _ if !path.is_empty() => programs::title(&path),
         Some(p) => pixelr::calc::plain_name(&p.image),
-        None => format!("Процесс {pid}"),
+        None => crate::trf!("Процесс {pid}", "Process {pid}"),
     };
     (name, path)
 }
@@ -371,7 +378,7 @@ const MOST: usize = 400;
 pub fn tm_holders(query: String) -> Result<Value, String> {
     let wanted = query.trim().trim_matches('"').to_string();
     if wanted.chars().count() < 2 {
-        return Err("Введите путь или хотя бы два знака имени".into());
+        return Err(crate::i18n::tr("Введите путь или хотя бы два знака имени", "Enter a path or at least two characters of a name").into());
     }
     let running = running();
     let mut found: BTreeMap<u32, Vec<String>> = BTreeMap::new();
@@ -410,7 +417,7 @@ pub fn tm_holders(query: String) -> Result<Value, String> {
 #[tauri::command(async)]
 pub fn tm_pick(app: tauri::AppHandle, folder: bool) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
-    let dialog = app.dialog().file().set_title("Кто это держит");
+    let dialog = app.dialog().file().set_title(crate::i18n::tr("Кто это держит", "Find the process using this file"));
     let picked = if folder { dialog.blocking_pick_folder() } else { dialog.blocking_pick_file() };
     Some(picked?.into_path().ok()?.to_string_lossy().into_owned())
 }

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Square, Copy, X } from "lucide-react";
@@ -48,22 +49,22 @@ export function SettingsTitlebar({ search, onError }: { search: ReactNode; onErr
     });
   };
 
-  const resizeLabel = maximized ? "Восстановить окно" : "Развернуть окно";
+  const resizeLabel = maximized ? tr("Восстановить окно", "Restore window") : tr("Развернуть окно", "Maximize window");
   return (
     <header className="settings-titlebar">
       <div className="settings-title" data-tauri-drag-region>
         <img src={appIcon} width={16} height={16} alt="" draggable={false} />
-        <span>CorpaIs — настройки</span>
+        <span>{tr("CorpaIs — настройки", "CorpaIS — Settings")}</span>
       </div>
       {search}
       <div className="settings-heading-right">
         <div className="settings-drag-space" data-tauri-drag-region aria-hidden="true" />
         <div className="settings-caption-buttons">
-          <button type="button" title="Свернуть окно" aria-label="Свернуть окно" disabled={!settingsWindow} onClick={() => perform("minimize")}><Minus size={16} /></button>
+          <button type="button" title={tr("Свернуть окно", "Minimize window")} aria-label={tr("Свернуть окно", "Minimize window")} disabled={!settingsWindow} onClick={() => perform("minimize")}><Minus size={16} /></button>
           <button type="button" title={resizeLabel} aria-label={resizeLabel} disabled={!settingsWindow} onClick={() => perform("toggleMaximize")}>
             {maximized ? <Copy size={13} /> : <Square size={13} />}
           </button>
-          <button type="button" className="settings-close" title="Закрыть окно" aria-label="Закрыть окно" disabled={!settingsWindow} onClick={() => perform("close")}><X size={16} /></button>
+          <button type="button" className="settings-close" title={tr("Закрыть окно", "Close window")} aria-label={tr("Закрыть окно", "Close window")} disabled={!settingsWindow} onClick={() => perform("close")}><X size={16} /></button>
         </div>
       </div>
     </header>

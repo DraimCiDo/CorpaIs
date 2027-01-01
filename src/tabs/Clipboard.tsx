@@ -1,3 +1,4 @@
+import { tr } from "../islandI18n";
 import { KeyboardEvent, useCallback, useEffect, useState } from "react";
 import { Image, Pin, Search, Trash2, Type, X } from "lucide-react";
 import { Clip, call, onClipboard } from "../bridge";
@@ -5,10 +6,10 @@ import { typingProps } from "../typing";
 
 function ago(time: number): string {
   const minutes = Math.floor((Date.now() - time) / 60_000);
-  if (minutes < 1) return "только что";
-  if (minutes < 60) return `${minutes} мин`;
-  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)} ч`;
-  return `${Math.floor(minutes / 60 / 24)} дн`;
+  if (minutes < 1) return tr("только что", "just now");
+  if (minutes < 60) return tr(`${minutes} мин`, `${minutes} min`);
+  if (minutes < 60 * 24) return tr(`${Math.floor(minutes / 60)} ч`, `${Math.floor(minutes / 60)} h`);
+  return tr(`${Math.floor(minutes / 60 / 24)} дн`, `${Math.floor(minutes / 60 / 24)} d`);
 }
 
 export function Clipboard({ active, onError }: { active: boolean; onError: (message: string) => void }) {
@@ -70,24 +71,24 @@ export function Clipboard({ active, onError }: { active: boolean; onError: (mess
         <input
           {...typingProps}
           value={query}
-          placeholder="Поиск по истории"
+          placeholder={tr("Поиск по истории", "Search history")}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
         />
         <button
-          title="Очистить всё, кроме закреплённого"
+          title={tr("Очистить всё, кроме закреплённого", "Clear all except pinned")}
           className={confirming ? "danger" : undefined}
           onClick={() => {
             if (confirming) void run(call("clip_clear"));
             setConfirming(!confirming);
           }}
         >
-          {confirming ? "Точно очистить?" : <Trash2 size={16} />}
+          {confirming ? tr("Точно очистить?", "Clear history?") : <Trash2 size={16} />}
         </button>
       </div>
 
       {clips.length === 0 ? (
-        <p className="empty">{query ? "Ничего не нашлось" : "Скопируйте что-нибудь, и оно появится здесь"}</p>
+        <p className="empty">{query ? tr("Ничего не нашлось", "No results") : tr("Скопируйте что-нибудь, и оно появится здесь", "Copy something to see it here")}</p>
       ) : (
         <ul className="clips">
           {clips.map((clip, index) => (
@@ -97,27 +98,27 @@ export function Clipboard({ active, onError }: { active: boolean; onError: (mess
                   {clip.preview ? <img src={clip.preview} alt="" /> : clip.text === null ? <Image size={16} /> : <Type size={16} />}
                 </span>
                 <span className="body-text">
-                  <span className="line">{clip.text?.trim() ?? "Картинка"}</span>
+                  <span className="line">{clip.text?.trim() ?? tr("Картинка", "Image")}</span>
                   <span className="line dim">
-                    {copied === clip.id ? "Скопировано" : <>{clip.source && `${clip.source} · `}{ago(clip.created)}</>}
+                    {copied === clip.id ? tr("Скопировано", "Copied") : <>{clip.source && `${clip.source} · `}{ago(clip.created)}</>}
                   </span>
                 </span>
               </button>
               <button
                 className={clip.pinned ? "row-tool is-on" : "row-tool"}
-                aria-label={clip.pinned ? "Открепить" : "Закрепить"}
+                aria-label={clip.pinned ? tr("Открепить", "Unpin") : tr("Закрепить", "Pin")}
                 onClick={() => void run(call("clip_pin", { id: clip.id }))}
               >
                 <Pin size={14} />
               </button>
-              <button className="row-tool" aria-label="Удалить" onClick={() => void run(call("clip_remove", { id: clip.id }))}>
+              <button className="row-tool" aria-label={tr("Удалить", "Delete")} onClick={() => void run(call("clip_remove", { id: clip.id }))}>
                 <X size={14} />
               </button>
             </li>
           ))}
         </ul>
       )}
-      <footer className="hint">Клик — копировать</footer>
+      <footer className="hint">{tr("Клик — копировать", "Click to copy")}</footer>
     </div>
   );
 }

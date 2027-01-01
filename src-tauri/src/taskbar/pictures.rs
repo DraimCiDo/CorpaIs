@@ -98,7 +98,7 @@ pub fn pictures_place(places: Vec<Place>, clip: Option<Rect>, window: WebviewWin
         return Ok(());
     }
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let own = handle(&window).ok_or("Нет окна")?;
+    let own = handle(&window).ok_or(crate::i18n::tr("Нет окна", "Window unavailable"))?;
     let host = own.0 as isize;
     let clip = clip.map(|c| (c.x, c.y, c.x + c.width, c.y + c.height));
     let mut pictures = PICTURES.lock().map_err(|e| e.to_string())?;

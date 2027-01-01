@@ -271,7 +271,7 @@ pub fn open_target(target: String, admin: bool) -> Result<(), String> {
 pub fn reveal(path: String) -> Result<(), String> {
     // Кавычка в имени файла в Windows невозможна, значит это не путь.
     if path.contains('"') {
-        return Err("Неверный путь".into());
+        return Err(crate::i18n::tr("Неверный путь", "Invalid path").into());
     }
     Command::new("explorer")
         .raw_arg(format!("/select,\"{path}\""))
@@ -303,7 +303,7 @@ pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
         "hibernate" => ("shutdown", vec!["/h"]),
         "signout" => ("shutdown", vec!["/l"]),
         "lock" => ("rundll32", vec!["user32.dll,LockWorkStation"]),
-        _ => return Err("Неизвестная команда".into()),
+        _ => return Err(crate::i18n::tr("Неизвестная команда", "Unknown command").into()),
     };
     let status = Command::new(program)
         .args(args)
@@ -311,7 +311,7 @@ pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
         .status()
         .map_err(|e| e.to_string())?;
     if !status.success() {
-        return Err("Windows отклонила команду".into());
+        return Err(crate::i18n::tr("Windows отклонила команду", "Windows rejected the command").into());
     }
     Ok(())
 }

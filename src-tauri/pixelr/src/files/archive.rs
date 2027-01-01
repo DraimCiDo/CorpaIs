@@ -39,11 +39,11 @@ pub enum Fail {
 impl Fail {
     pub fn words(&self) -> String {
         match self {
-            Fail::NeedsPassword => "Архив закрыт паролем".into(),
-            Fail::WrongPassword => "Пароль не подошёл".into(),
-            Fail::Cancelled => "Остановлено".into(),
-            Fail::Escapes => "Архив пытается записать файлы за пределы своей папки, поэтому не распакован. Он может быть опасен".into(),
-            Fail::NoRoom => "На диске не хватает места".into(),
+            Fail::NeedsPassword => crate::i18n::tr("Архив закрыт паролем", "The archive is password-protected").into(),
+            Fail::WrongPassword => crate::i18n::tr("Пароль не подошёл", "Incorrect password").into(),
+            Fail::Cancelled => crate::i18n::tr("Остановлено", "Stopped").into(),
+            Fail::Escapes => crate::i18n::tr("Архив пытается записать файлы за пределы своей папки, поэтому не распакован. Он может быть опасен", "The archive tried to write files outside its destination folder, so it was not extracted. It may be dangerous").into(),
+            Fail::NoRoom => crate::i18n::tr("На диске не хватает места", "Not enough disk space").into(),
             Fail::Other(e) => e.clone(),
         }
     }
@@ -678,7 +678,7 @@ fn unpack_ourselves(archive: &Path, root: &Path, only: Option<&BTreeSet<String>>
         a.verify_password()?;
     }
     if let Some((e, why)) = a.unsupported() {
-        return Err(Fail::Other(format!("«{}» не распаковать: {why}", e.name)));
+        return Err(Fail::Other(crate::trf!("«{}» не распаковать: {why}", "Could not extract “{}”: {why}", e.name)));
     }
     let total: u64 = a.entries().iter().map(|e| e.size).sum();
     if free_room(root).is_some_and(|free| total > free) {
@@ -1101,7 +1101,7 @@ fn pack_tar(jobs: &[Job], to: &Path, kind: Kind, level: Level, progress: &Progre
                     file.flush()
                 });
                 let written = write_tar(jobs, BufWriter::with_capacity(1 << 18, into), progress).and_then(|mut w| Ok(w.flush()?));
-                squeeze.join().map_err(|_| Fail::Other("Не удалось упаковать".into()))??;
+                squeeze.join().map_err(|_| Fail::Other(crate::i18n::tr("Не удалось упаковать", "Could not create the archive").into()))??;
                 written
             });
         }

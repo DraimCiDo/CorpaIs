@@ -114,11 +114,11 @@ pub fn set_radio(kind: String, on: bool) -> Result<(), String> {
     let kind = match kind.as_str() {
         "wifi" => RadioKind::WiFi,
         "bluetooth" => RadioKind::Bluetooth,
-        _ => return Err("Неизвестное радио".into()),
+        _ => return Err(crate::i18n::tr("Неизвестное радио", "Unknown radio").into()),
     };
     let adapter = radio(kind)
         .map_err(|e| e.message())?
-        .ok_or("Такого адаптера нет")?;
+        .ok_or(crate::i18n::tr("Такого адаптера нет", "Adapter not found"))?;
     let status = adapter
         .SetStateAsync(if on { RadioState::On } else { RadioState::Off })
         .and_then(|op| op.join())
@@ -131,12 +131,12 @@ fn radio_result(status: RadioAccessStatus) -> Result<(), String> {
     match status {
         RadioAccessStatus::Allowed => Ok(()),
         RadioAccessStatus::DeniedByUser => {
-            Err("Доступ к радиомодулю не разрешён пользователем".into())
+            Err(crate::i18n::tr("Доступ к радиомодулю не разрешён пользователем", "Radio access was denied by the user").into())
         }
         RadioAccessStatus::DeniedBySystem => {
-            Err("Windows не разрешила изменить состояние радиомодуля".into())
+            Err(crate::i18n::tr("Windows не разрешила изменить состояние радиомодуля", "Windows did not permit changing the radio state").into())
         }
-        _ => Err("Не удалось подтвердить переключение радиомодуля".into()),
+        _ => Err(crate::i18n::tr("Не удалось подтвердить переключение радиомодуля", "Could not confirm the radio switch").into()),
     }
 }
 
@@ -384,7 +384,7 @@ pub fn set_brightness(index: Option<usize>, level: u8) -> Result<(), String> {
     if changed {
         Ok(())
     } else {
-        Err("Монитор не даёт менять яркость".into())
+        Err(crate::i18n::tr("Монитор не даёт менять яркость", "The monitor does not support brightness control").into())
     }
 }
 
@@ -542,7 +542,7 @@ pub fn sleep_computer() -> Result<(), String> {
     if unsafe { SetSuspendState(false, false, false) } {
         Ok(())
     } else {
-        Err("Windows не разрешила сон".into())
+        Err(crate::i18n::tr("Windows не разрешила сон", "Windows did not permit sleep").into())
     }
 }
 

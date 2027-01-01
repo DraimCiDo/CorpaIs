@@ -1,3 +1,4 @@
+import { tr, localizeLabels } from "../islandI18n";
 import { ClipboardEvent, FormEvent, KeyboardEvent, ReactNode, isValidElement, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { ArrowUp, Check, Copy, FileText, LoaderCircle, Mic, Paperclip, RotateCcw, Settings2, Sparkles, Square, SquarePen, X } from "lucide-react";
@@ -8,7 +9,7 @@ import { Service, enabled, serviceOf, setService, useService } from "../services
 import { useSettings } from "../settings";
 import { prepareSpeech, useSpeechDownload } from "../speech";
 import { startTyping, stopTyping, typingProps } from "../typing";
-import { AiSettings, FREE_NOTE } from "./AiSettings";
+import { AiSettings, freeNote } from "./AiSettings";
 import { ServiceSettings, isReady } from "./ServiceSettings";
 
 const open = (target: string) => void call("open_target", { target, admin: false });
@@ -36,8 +37,8 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
   }, [copied]);
   const Icon = copied ? Check : Copy;
   return (
-    <button type="button" title="Скопировать" onClick={() => { copy(text); setCopied(true); }}>
-      <Icon size={13} /> {label && (copied ? "Скопировано" : label)}
+    <button type="button" title={tr("Скопировать", "Copy")} onClick={() => { copy(text); setCopied(true); }}>
+      <Icon size={13} /> {label && (copied ? tr("Скопировано", "Copied") : label)}
     </button>
   );
 }
@@ -46,10 +47,10 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
 function Code({ children }: { children?: ReactNode }) {
   const inner = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : null;
   const text = String(inner?.children ?? "").replace(/\n$/, "");
-  const language = /language-(\S+)/.exec(inner?.className ?? "")?.[1] ?? "код";
+  const language = /language-(\S+)/.exec(inner?.className ?? "")?.[1] ?? tr("код", "code");
   return (
     <figure className="code">
-      <figcaption><span>{language}</span><CopyButton text={text} label="Скопировать" /></figcaption>
+      <figcaption><span>{language}</span><CopyButton text={text} label={tr("Скопировать", "Copy")} /></figcaption>
       <pre><code>{text}</code></pre>
     </figure>
   );
@@ -111,7 +112,7 @@ function useDictation(active: boolean, onText: (text: string) => void, onError: 
   return { phase, toggle };
 }
 
-const IDEAS = ["Объясни простыми словами: ", "Переведи на английский: ", "Напиши вежливый ответ на письмо: "];
+const IDEAS = localizeLabels(["Объясни простыми словами: ", "Переведи на английский: ", "Напиши вежливый ответ на письмо: "], [[0,"Объясни простыми словами: ","Explain in simple terms: "],[1,"Переведи на английский: ","Translate into English: "],[2,"Напиши вежливый ответ на письмо: ","Write a polite reply to this email: "]]);
 
 const Dot = ({ service }: { service: Service }) => <i className="service-dot" style={{ background: service.color }} aria-hidden />;
 
@@ -153,7 +154,7 @@ export function Chat({ active, onError }: { active: boolean; onError: (message: 
           ))}
         </div>
         <span className="spacer" />
-        {ready && <button title={`Настройки: ${service.name}`} aria-pressed={setup} onClick={() => setSetup(!setup)}><Settings2 size={15} /></button>}
+        {ready && <button title={tr(`Настройки: ${service.name}`, `Settings: ${service.name}`)} aria-pressed={setup} onClick={() => setSetup(!setup)}><Settings2 size={15} /></button>}
       </nav>
       {ready === null ? <div /> : setup || !ready ? (
         service.id === "island"
@@ -185,7 +186,7 @@ function Conversation({ service, free, active, onError }: ConversationProps) {
   const [document_, setDocument] = useState<{ name: string; text: string } | null>(null);
   const attach = (file: File | null | undefined) => {
     if (!file) return;
-    if (file.type.startsWith("image/")) return void shrink(file).then(setImage, () => onError("Не удалось прочитать картинку"));
+    if (file.type.startsWith("image/")) return void shrink(file).then(setImage, () => onError(tr("Не удалось прочитать картинку", "Could not read the image")));
     void readDocument(file).then(
       (text) => setDocument({ name: file.name, text }),
       (error) => onError(error instanceof Error ? error.message : String(error)),
@@ -199,8 +200,18 @@ function Conversation({ service, free, active, onError }: ConversationProps) {
     e?.preventDefault();
     const content = text.trim();
     if (busy || (!content && !image && !document_)) return;
-    const body = document_ ? `${content || "Что в этом файле?"}\n\nФайл «${document_.name}»:\n\`\`\`\n${document_.text}\n\`\`\`` : content;
-    void send(service.id, body || "Что на картинке?", image ?? undefined);
+    const body = document_ ? tr(`${content || tr("Что в этом файле?", "What is in this file?")}
+
+Файл «${document_.name}»:
+\`\`\`
+${document_.text}
+\`\`\``, `${content || tr("Что в этом файле?", "What is in this file?")}
+
+File "${document_.name}":
+\`\`\`
+${document_.text}
+\`\`\``) : content;
+    void send(service.id, body || tr("Что на картинке?", "What is in this image?"), image ?? undefined);
     setText("");
     setImage(null);
     setDocument(null);
@@ -226,8 +237,8 @@ function Conversation({ service, free, active, onError }: ConversationProps) {
         {messages.length === 0 && (
           <div className="chat-hello">
             <span className="avatar"><Sparkles size={17} /></span>
-            <p>{service.id === "island" ? "Спросите что-нибудь" : `Спросите ${service.name}`}</p>
-            <span className="dim">{free ? FREE_NOTE : "Картинку можно вставить из буфера, файл — приложить"}</span>
+            <p>{service.id === "island" ? tr("Спросите что-нибудь", "Ask something") : tr(`Спросите ${service.name}`, `Ask ${service.name}`)}</p>
+            <span className="dim">{free ? freeNote() : tr("Картинку можно вставить из буфера, файл — приложить", "Paste an image from the clipboard or attach a file")}</span>
             <div>
               {IDEAS.map((idea) => (
                 <button key={idea} onClick={() => { setText(idea); if (field.current) void startTyping(field.current); }}>{idea.replace(/: $/, "")}</button>
@@ -237,18 +248,18 @@ function Conversation({ service, free, active, onError }: ConversationProps) {
         )}
         {messages.map((m, i) => m.role === "user" ? (
           <div key={i} className="message user">
-            {m.image && <img src={m.image} alt="Приложенная картинка" />}
+            {m.image && <img src={m.image} alt={tr("Приложенная картинка", "Attached image")} />}
             <p>{m.content}</p>
           </div>
         ) : (
           <div key={i} className={m.failed ? "message assistant failed" : "message assistant"}>
             <span className="avatar"><Sparkles size={13} /></span>
             <div>
-              {m.content ? <Answer text={m.content} /> : <span className="thinking" aria-label="Думает"><i /><i /><i /></span>}
+              {m.content ? <Answer text={m.content} /> : <span className="thinking" aria-label={tr("Думает", "Thinking")}><i /><i /><i /></span>}
               {m.content && !(answering === service.id && i === messages.length - 1) && (
                 <span className="message-tools">
                   <CopyButton text={m.content} />
-                  {i === messages.length - 1 && <button title="Ответить заново" onClick={() => void retry(service.id)}><RotateCcw size={13} /></button>}
+                  {i === messages.length - 1 && <button title={tr("Ответить заново", "Retry response")} onClick={() => void retry(service.id)}><RotateCcw size={13} /></button>}
                 </span>
               )}
             </div>
@@ -257,16 +268,16 @@ function Conversation({ service, free, active, onError }: ConversationProps) {
       </div>
 
       <form className="composer-row" onSubmit={submit}>
-        <button type="button" className="chat-new" title="Новый разговор" disabled={busy || !messages.length} onClick={() => clearChat(service.id)}><SquarePen size={17} /></button>
+        <button type="button" className="chat-new" title={tr("Новый разговор", "New conversation")} disabled={busy || !messages.length} onClick={() => clearChat(service.id)}><SquarePen size={17} /></button>
         <div className="composer">
           {(image || document_) && (
             <div className="attached">
-              {image && <span><img src={image} alt="" /><button type="button" aria-label="Убрать картинку" onClick={() => setImage(null)}><X size={12} /></button></span>}
-              {document_ && <span><FileText size={14} /> <b className="line">{document_.name}</b><button type="button" aria-label="Убрать файл" onClick={() => setDocument(null)}><X size={12} /></button></span>}
+              {image && <span><img src={image} alt="" /><button type="button" aria-label={tr("Убрать картинку", "Remove image")} onClick={() => setImage(null)}><X size={12} /></button></span>}
+              {document_ && <span><FileText size={14} /> <b className="line">{document_.name}</b><button type="button" aria-label={tr("Убрать файл", "Remove file")} onClick={() => setDocument(null)}><X size={12} /></button></span>}
             </div>
           )}
           <div className="composer-line">
-            <button type="button" title="Приложить картинку или документ" onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
+            <button type="button" title={tr("Приложить картинку или документ", "Attach image or document")} onClick={() => picker.current?.click()}><Paperclip size={16} /></button>
             <input ref={picker} type="file" accept="image/*,text/*,.pdf,.docx,.xlsx,.pptx,.md,.json,.csv,.log,.ts,.js,.py,.rs,.toml,.yml,.xml" hidden onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ""; }} />
             <textarea
               {...typingProps}
@@ -274,11 +285,11 @@ function Conversation({ service, free, active, onError }: ConversationProps) {
               rows={1}
               value={text}
               placeholder={
-                dictation.phase === "listening" ? "Слушаю… нажмите микрофон ещё раз"
-                  : dictation.phase === "recognizing" ? "Распознаю…"
-                  : loaded !== null ? `Скачиваю модель для голоса, один раз: ${loaded} %`
-                  : dictation.phase === "ready" ? "Готово: нажмите микрофон и говорите"
-                  : `Сообщение: ${service.name}…`
+                dictation.phase === "listening" ? tr("Слушаю… нажмите микрофон ещё раз", "Listening… click the microphone again")
+                  : dictation.phase === "recognizing" ? tr("Распознаю…", "Recognizing…")
+                  : loaded !== null ? tr(`Скачиваю модель для голоса, один раз: ${loaded} %`, `Downloading voice model (one time): ${loaded}%`)
+                  : dictation.phase === "ready" ? tr("Готово: нажмите микрофон и говорите", "Ready: click the microphone and speak")
+                  : tr(`Сообщение: ${service.name}…`, `Message: ${service.name}…`)
               }
               onChange={(e) => setText(e.target.value)}
               onKeyDown={key}
@@ -287,7 +298,7 @@ function Conversation({ service, free, active, onError }: ConversationProps) {
             <button
               type="button"
               className={dictation.phase === "listening" ? "is-listening" : undefined}
-              title="Надиктовать"
+              title={tr("Надиктовать", "Dictate")}
               aria-pressed={dictation.phase === "listening"}
               disabled={dictation.phase === "recognizing" || dictation.phase === "loading"}
               onClick={() => void dictation.toggle()}
@@ -295,9 +306,9 @@ function Conversation({ service, free, active, onError }: ConversationProps) {
               {dictation.phase === "recognizing" || dictation.phase === "loading" ? <LoaderCircle size={16} className="spin" /> : <Mic size={16} />}
             </button>
             {busy ? (
-              <button type="button" className="send is-ready" aria-label="Остановить" onClick={stop}><Square size={12} fill="currentColor" /></button>
+              <button type="button" className="send is-ready" aria-label={tr("Остановить", "Stop")} onClick={stop}><Square size={12} fill="currentColor" /></button>
             ) : (
-              <button type="submit" className={text.trim() || image || document_ ? "send is-ready" : "send"} aria-label="Отправить"><ArrowUp size={17} /></button>
+              <button type="submit" className={text.trim() || image || document_ ? "send is-ready" : "send"} aria-label={tr("Отправить", "Send")}><ArrowUp size={17} /></button>
             )}
           </div>
         </div>

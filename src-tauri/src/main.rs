@@ -17,6 +17,7 @@ mod explorer;
 mod files;
 mod history;
 mod image;
+mod i18n;
 #[cfg_attr(target_os = "linux", path = "linux/input.rs")]
 mod input;
 mod island;
@@ -57,6 +58,35 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager};
+
+/// Храним элементы меню, чтобы смена языка не требовала перезапуска.
+struct TrayLabels(Vec<(MenuItem<tauri::Wry>, &'static str, &'static str)>);
+
+fn refresh_native_language(app: &tauri::AppHandle) {
+    if let Some(labels) = app.try_state::<TrayLabels>() {
+        for (item, ru, en) in &labels.0 {
+            let _ = item.set_text(i18n::tr(ru, en));
+        }
+    }
+    for (label, window) in app.webview_windows() {
+        if label.starts_with("dock-") {
+            let _ = window.set_title(i18n::tr("CorpaIs — панель задач", "CorpaIs — Taskbar"));
+        }
+    }
+    for (label, ru, en) in [
+        ("settings", "CorpaIs — настройки", "CorpaIs — Settings"),
+        ("taskmgr", "Диспетчер CorpaIs", "CorpaIs Task Manager"),
+        ("files", "Файлы CorpaIs", "CorpaIs Files"),
+        ("capture", "CorpaIs — снимок", "CorpaIs — Capture"),
+        ("snow", "CorpaIs — снег", "CorpaIs — Snow"),
+        ("start", "CorpaIs — пуск", "CorpaIs — Start"),
+        ("switcher", "CorpaIs — окна", "CorpaIs — Windows"),
+    ] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.set_title(i18n::tr(ru, en));
+        }
+    }
+}
 
 /// Что делает горячая клавиша (какая именно, задаётся в настройках).
 pub(crate) fn run_hotkey(app: &tauri::AppHandle, action: String) {
@@ -227,6 +257,7 @@ fn main() {
             qbittorrent::qbit_download,
             settings::settings_get,
             settings::settings_save,
+            settings::settings_set_language,
             settings::hotkeys_pause,
             settings::monitors,
             settings::settings_open,
@@ -426,6 +457,9 @@ fn main() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(&data)?;
+            let saved = settings::load(&data::DataDir(data.clone()));
+            i18n::set(saved.language);
+            app.manage(settings::Current(Mutex::new(saved.clone())));
             app.manage(history::Store::new(data.join("corpais.db")));
             app.manage(launcher::Launcher::load(data.join("launcher.json")));
             app.manage(data::DataDir(data.clone()));
@@ -439,9 +473,7 @@ fn main() {
 
             let window = app
                 .get_webview_window("island")
-                .ok_or("окно острова не создано")?;
-            let saved = settings::load(&app.state::<data::DataDir>());
-            app.manage(settings::Current(Mutex::new(saved.clone())));
+                .ok_or(i18n::tr("окно острова не создано", "The island window has not been created"))?;
             replay::watch(app.handle().clone());
             replaylite::watch(app.handle().clone());
             phonelink::watch(app.handle().clone());
@@ -496,13 +528,21 @@ fn main() {
             window.show()?;
             island::watch_front(window.clone());
             island::watch_cursor(window);
-            let toggle = MenuItem::with_id(app, "toggle", "Открыть или закрыть", true, None::<&str>)?;
-            let manager = MenuItem::with_id(app, "taskmgr", "Диспетчер", true, None::<&str>)?;
-            let preferences = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+            let toggle = MenuItem::with_id(app, "toggle", i18n::tr("Открыть или закрыть", "Open or close"), true, None::<&str>)?;
+            let manager = MenuItem::with_id(app, "taskmgr", i18n::tr("Диспетчер", "Task Manager"), true, None::<&str>)?;
+            let preferences = MenuItem::with_id(app, "settings", i18n::tr("Настройки", "Settings"), true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", i18n::tr("Выход", "Exit"), true, None::<&str>)?;
             #[cfg(windows)]
-            let files = MenuItem::with_id(app, "files", "Файлы", true, None::<&str>)?;
+            let files = MenuItem::with_id(app, "files", i18n::tr("Файлы", "Files"), true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&toggle, #[cfg(windows)] &files, &manager, &preferences, &quit])?;
+            app.manage(TrayLabels(vec![
+                (toggle, "Открыть или закрыть", "Open or close"),
+                (manager, "Диспетчер", "Task Manager"),
+                (preferences, "Настройки", "Settings"),
+                (quit, "Выход", "Exit"),
+                #[cfg(windows)]
+                (files, "Файлы", "Files"),
+            ]));
             let mut tray = TrayIconBuilder::new()
                 .tooltip("CorpaIs")
                 .menu(&menu)

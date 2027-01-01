@@ -349,7 +349,7 @@ pub fn next_layout() -> Result<(), String> {
             LPARAM(0),
         )
     }
-    .map_err(|_| "Это окно не даёт сменить раскладку".to_string())
+    .map_err(|_| crate::i18n::tr("Это окно не даёт сменить раскладку", "This window does not allow switching keyboard layout").to_string())
 }
 
 #[cfg(target_os = "linux")]

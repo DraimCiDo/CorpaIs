@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 export type Downloading = {
   name: string;
   /** У браузера — сколько скачано; у Steam и qBittorrent — полный размер. */
@@ -36,9 +37,9 @@ export function pollTorrent(read: () => Promise<TorrentDownload | null>, show: (
 }
 
 export function remaining(seconds: number): string {
-  if (seconds < 60) return `${seconds} с`;
+  if (seconds < 60) return tr(`${seconds} с`, `${seconds} s`);
   const minutes = Math.ceil(seconds / 60);
-  if (minutes < 60) return `${minutes} мин`;
+  if (minutes < 60) return tr(`${minutes} мин`, `${minutes} min`);
   const hours = Math.floor(minutes / 60);
-  return minutes % 60 ? `${hours} ч ${minutes % 60} мин` : `${hours} ч`;
+  return minutes % 60 ? tr(`${hours} ч ${minutes % 60} мин`, `${hours} h ${minutes % 60} min`) : tr(`${hours} ч`, `${hours} h`);
 }

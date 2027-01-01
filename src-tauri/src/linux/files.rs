@@ -124,7 +124,7 @@ pub fn user_folders() -> Vec<PathBuf> {
 
 /// Показывает файл в файловом менеджере.
 pub fn reveal(path: &str) -> Result<(), String> {
-    let url = reqwest::Url::from_file_path(path).map_err(|_| "Неверный путь".to_string())?;
+    let url = reqwest::Url::from_file_path(path).map_err(|_| crate::i18n::tr("Неверный путь", "Invalid path").to_string())?;
     let shown = session_bus().and_then(|bus| {
         bus.call_method(
             Some("org.freedesktop.FileManager1"),
@@ -137,7 +137,7 @@ pub fn reveal(path: &str) -> Result<(), String> {
     if shown.is_ok() {
         return Ok(());
     }
-    let folder = Path::new(path).parent().ok_or("Неверный путь")?;
+    let folder = Path::new(path).parent().ok_or(crate::i18n::tr("Неверный путь", "Invalid path"))?;
     super::launcher::open(&folder.to_string_lossy(), false)
 }
 
@@ -178,7 +178,7 @@ pub fn terminal() -> Option<(String, &'static str)> {
 
 /// Строка после «>» в командной строке: человек набрал её сам.
 pub fn run_console(line: &str) -> Result<(), String> {
-    let (program, key) = terminal().ok_or("Не найден терминал. Задайте переменную TERMINAL")?;
+    let (program, key) = terminal().ok_or(crate::i18n::tr("Не найден терминал. Задайте переменную TERMINAL", "Terminal not found. Set the TERMINAL environment variable"))?;
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     // Строка передаётся отдельным аргументом, затем окно остаётся с оболочкой.
     let mut command = std::process::Command::new(program);
@@ -197,7 +197,7 @@ fn logind(method: &str, body: &(impl serde::Serialize + zbus::zvariant::DynamicT
         .map_err(|e| e.to_string())?
         .call_method(Some(LOGIND), "/org/freedesktop/login1", Some("org.freedesktop.login1.Manager"), method, body)
         .map(drop)
-        .map_err(|e| format!("Система отклонила команду: {e}"))
+        .map_err(|e| crate::trf!("Система отклонила команду: {e}", "The system rejected the command: {e}"))
 }
 
 pub fn power_action(action: &str, seconds: u32) -> Result<(), String> {
@@ -208,7 +208,7 @@ pub fn power_action(action: &str, seconds: u32) -> Result<(), String> {
             return logind("CancelScheduledShutdown", &());
         }
         "lock" => return run("loginctl", &["lock-session"]),
-        _ => return Err("Неизвестная команда".into()),
+        _ => return Err(crate::i18n::tr("Неизвестная команда", "Unknown command").into()),
     };
     if seconds == 0 {
         return run("systemctl", &[kind]);

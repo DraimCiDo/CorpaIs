@@ -1,3 +1,4 @@
+import { setLanguage } from "../i18n";
 import { describe, expect, it } from "vitest";
 import { linePath } from "./Graph";
 import { App, Proc, ceiling, coresOf, duration, family, fromTasks, groupApps, heat, maskOf, percent, pickApps, sortBy, treeOf, wallTime } from "./model";
@@ -72,4 +73,17 @@ describe("диспетчер", () => {
     expect(view.totals.memory.used / view.totals.memory.total).toBe(0.4);
     expect(groupApps(view.apps)).toHaveLength(1);
   });
+});
+
+it("switches process group labels and numeric display without changing process identity", () => {
+  try {
+    setLanguage("en");
+    expect(groupApps(APPS).map(g => [g.id, g.title])).toEqual([["app", "Apps"], ["background", "Background processes"]]);
+    expect(groupApps(APPS)[0].apps[0].name).toBe("Терминал");
+    expect(percent(.42)).toBe("0.4 %");
+    expect(duration(11520)).toBe("3 h 12 min");
+    setLanguage("ru");
+    expect(groupApps(APPS)[0].title).toBe("Программы");
+    expect(percent(.42)).toBe("0,4 %");
+  } finally { setLanguage("ru"); }
 });

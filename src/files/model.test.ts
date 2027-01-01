@@ -1,3 +1,6 @@
+import { setLanguage } from "../i18n";
+import { TAGS, titleOf, kindOf } from "./model";
+import { KINDS } from "./treemap";
 import { describe, expect, it } from "vitest";
 import { Entry, HOME, NONE, choose, crumbs, folderOf, freeName, go, isFar, join, jump, keep, nameOf, newPane, parentOf, restored, saved, shown, step, tidy, toEntry } from "./model";
 
@@ -63,4 +66,15 @@ describe("файлы", () => {
     expect(folderOf(restored("мусор", "C:\\x").list[0].panes[0])).toBe("C:\\x");
     expect(restored(saved(tabs), "C:\\x").list.length).toBe(3);
   });
+});
+
+it("switches file labels without changing names, extensions or tag keys", () => {
+  const item = file("Отчёт.docx");
+  try {
+    setLanguage("en");
+    expect([titleOf(HOME), titleOf("tag:red"), TAGS[0].name, KINDS[0].name, kindOf(dir("Папка"))]).toEqual(["Home", "Tag: red", "Red", "Folders", "Folder"]);
+    expect([item.name, kindOf(item), TAGS[0].key]).toEqual(["Отчёт.docx", "DOCX", "red"]);
+    setLanguage("ru");
+    expect([titleOf(HOME), TAGS[0].name, KINDS[0].name]).toEqual(["Начало", "Красная", "Папки"]);
+  } finally { setLanguage("ru"); }
 });
