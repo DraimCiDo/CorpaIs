@@ -5,7 +5,7 @@ import { cancelSpeechDownload, prepareSpeech } from "./speech";
 
 export type Voice = { phase: "loading" | "listening" | "recognizing"; since: number; levels: number[] };
 
-type Options = { onCommandText: (text: string) => void; onText: (text: string) => void; onVideo: (path: string) => void; onSpeechReady: () => void; onError: (message: string) => void };
+type Options = { islandEnabled: boolean; onCommandText: (text: string) => void; onText: (text: string) => void; onVideo: (path: string) => void; onSpeechReady: () => void; onError: (message: string) => void };
 
 export function useRecorders(options: Options) {
   const [voice, setVoice] = useState<Voice | null>(null);
@@ -14,6 +14,7 @@ export function useRecorders(options: Options) {
   latest.current = { options, voice, recording };
   const starting = useRef(false);
   const asCommand = useRef(false);
+  const voiceEpoch = useRef(0);
 
   const run = useCallback(async (task: () => Promise<void>) => {
     if (starting.current) return;
@@ -33,16 +34,23 @@ export function useRecorders(options: Options) {
       run(async () => {
         const current = latest.current.voice;
         if (!current) {
+          const generation = voiceEpoch.current;
+          const command = asCommand.current;
+          const stale = () => generation !== voiceEpoch.current || (command && !latest.current.options.islandEnabled);
+          if (stale()) return;
           const status = await call("speech_status");
+          if (stale()) return;
           if (!status.ready) {
             setVoice({ phase: "loading", since: Date.now(), levels: [] });
             // Загрузка долгая: клавиши и запись экрана её не ждут.
             void prepareSpeech().then(
               () => {
+                if (stale()) return;
                 setVoice(null);
                 latest.current.options.onSpeechReady();
               },
               (error) => {
+                if (stale()) return;
                 setVoice(null);
                 if (!String(error).includes("отменена")) latest.current.options.onError(String(error));
               },
@@ -50,6 +58,10 @@ export function useRecorders(options: Options) {
             return;
           }
           await call("voice_start");
+          if (stale()) {
+            await call("voice_cancel");
+            return;
+          }
           setVoice({ phase: "listening", since: Date.now(), levels: [] });
         } else if (current.phase === "listening") {
           setVoice({ ...current, phase: "recognizing" });
@@ -71,19 +83,29 @@ export function useRecorders(options: Options) {
   );
 
   const toggleVoiceCommand = useCallback(() => {
+    if (starting.current || !latest.current.options.islandEnabled) return;
     if (!latest.current.voice) asCommand.current = true;
     return toggleVoice();
   }, [toggleVoice]);
   const toggleDictation = useCallback(() => {
+    if (starting.current) return;
     if (!latest.current.voice) asCommand.current = false;
     return toggleVoice();
   }, [toggleVoice]);
 
   const cancelVoice = useCallback(() => {
+    voiceEpoch.current++;
     if (latest.current.voice?.phase === "loading") cancelSpeechDownload();
     else void call("voice_cancel");
     setVoice(null);
   }, []);
+
+  useEffect(() => {
+    if (!options.islandEnabled && asCommand.current) {
+      voiceEpoch.current++;
+      if (latest.current.voice?.phase === "listening" || latest.current.voice?.phase === "loading") cancelVoice();
+    }
+  }, [options.islandEnabled, cancelVoice]);
 
   const toggleRecording = useCallback(
     () =>

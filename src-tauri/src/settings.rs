@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -53,6 +53,7 @@ const HOTKEYS: [(&str, &str); 20] = [
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub language: Locale,
+    pub island_enabled: bool,
     pub autostart: bool,
     pub hide_fullscreen: bool,
     pub auto_hide: bool,
@@ -205,6 +206,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: Locale::Ru,
+            island_enabled: true,
             autostart: false,
             hide_fullscreen: true,
             auto_hide: false,
@@ -383,8 +385,34 @@ pub fn is_settings_title(title: &str) -> bool {
 }
 
 pub struct Current(pub Mutex<Settings>);
+
+/// The native gate is authoritative even when a hidden webview still has an old snapshot.
+pub fn island_enabled(app: &AppHandle) -> bool {
+    app.try_state::<Current>()
+        .and_then(|state| state.0.lock().ok().map(|settings| settings.island_enabled))
+        .unwrap_or(false)
+}
+
+/// Shortcuts whose only purpose is manipulating or opening the island.
+/// Recording, dictation, clipboard paste, capture and system actions remain usable.
+pub fn island_only_action(action: &str) -> bool {
+    matches!(action, "toggle" | "command" | "history" | "chat" | "voice-command"
+        | "through" | "auto-hide" | "pill-style" | "fullscreen-hide" | "theme")
+}
+
+fn available_hotkeys(hotkeys: &BTreeMap<String, String>, enabled: bool) -> BTreeMap<String, String> {
+    hotkeys.iter().filter(|(action, _)| enabled || !island_only_action(action))
+        .map(|(action, keys)| (action.clone(), keys.clone())).collect()
+}
 // Serialize file writes and settings events across the taskbar and settings windows.
 static SETTINGS_WRITES: Mutex<()> = Mutex::new(());
+// A preference edit must not seize keys already yielded to a full-screen app
+// or paused while the user is assigning a shortcut in Settings.
+static HOTKEYS_PAUSED: AtomicBool = AtomicBool::new(false);
+static HOTKEYS_YIELDED: AtomicBool = AtomicBool::new(false);
+// Startup calls this before watchers exist; subsequent registration/release runs
+// off the UI thread, so one binding update cannot interleave with another.
+static HOTKEY_BINDINGS: Mutex<()> = Mutex::new(());
 
 pub fn load(dir: &DataDir) -> Settings {
     fs::read(dir.0.join("settings.json"))
@@ -420,15 +448,21 @@ fn register_hotkeys(
     hotkeys: &BTreeMap<String, String>,
     run: fn(&AppHandle, String),
 ) -> Vec<String> {
+    let _bindings = HOTKEY_BINDINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if !hotkeys_allowed(HOTKEYS_PAUSED.load(Ordering::Acquire), HOTKEYS_YIELDED.load(Ordering::Acquire)) {
+        let _ = release_hotkeys_unlocked(app);
+        return Vec::new();
+    }
+    let hotkeys = available_hotkeys(hotkeys, island_enabled(app));
     #[cfg(target_os = "linux")]
     if crate::linux::wayland() {
-        hotkeys::register(app, hotkeys, run);
+        hotkeys::register(app, &hotkeys, run);
         return Vec::new();
     }
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
     let mut failed = Vec::new();
-    for (action, keys) in hotkeys {
+    for (action, keys) in &hotkeys {
         if keys.is_empty() {
             continue;
         }
@@ -473,6 +507,11 @@ pub fn yields_hotkeys(app: &AppHandle) -> bool {
 }
 
 fn release_hotkeys(app: &AppHandle) -> Result<(), String> {
+    let _bindings = HOTKEY_BINDINGS.lock().unwrap_or_else(|e| e.into_inner());
+    release_hotkeys_unlocked(app)
+}
+
+fn release_hotkeys_unlocked(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if crate::linux::wayland() {
         hotkeys::unregister();
@@ -482,7 +521,10 @@ fn release_hotkeys(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Отдаёт клавиши программе на весь экран и забирает их обратно.
+fn hotkeys_allowed(paused: bool, yielded: bool) -> bool { !paused && !yielded }
+
 pub fn set_hotkeys_active(app: &AppHandle, active: bool) {
+    HOTKEYS_YIELDED.store(!active, Ordering::Release);
     if !active {
         let _ = release_hotkeys(app);
     } else if let Some(settings) = current(app) {
@@ -575,7 +617,7 @@ pub fn apply(app: &AppHandle, settings: &Settings) -> Result<Vec<String>, String
         .get_webview_window("island")
         .ok_or(i18n::tr("окно острова не создано", "The island window has not been created"))?;
     place(&window, settings)?;
-    crate::volkeys::set_enabled(settings.popups && settings.ev_volume && settings.volume_only_island);
+    refresh_volume_hook(app);
     window
         .set_content_protected(!settings.show_in_capture)
         .map_err(|e| e.to_string())?;
@@ -600,6 +642,7 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
         settings.dock.tray_hidden.clone_from(&current.dock.tray_hidden);
         // Язык также меняется отдельной командой; старый снимок не отменяет выбор.
         settings.language = current.language;
+        settings.island_enabled = current.island_enabled;
         let changed = current.autostart != settings.autostart;
         *current = settings.clone();
         changed
@@ -648,6 +691,54 @@ pub fn settings_set_language(language: String, app: AppHandle) -> Result<(), Str
     Ok(())
 }
 
+/// Independent island switch, durable and immune to older full-setting snapshots.
+#[tauri::command(async)]
+pub fn settings_set_island_enabled(enabled: bool, app: AppHandle) -> Result<(), String> {
+    let _write = SETTINGS_WRITES.lock().map_err(|e| e.to_string())?;
+    let state = app.state::<Current>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    if current.island_enabled != enabled {
+        let mut next = current.clone();
+        next.island_enabled = enabled;
+        let path = app.state::<DataDir>().0.join("settings.json");
+        let temporary = path.with_extension("island.tmp");
+        let data = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
+        let result = fs::write(&temporary, data).and_then(|_| fs::rename(&temporary, &path));
+        if let Err(error) = result {
+            let _ = fs::remove_file(&temporary);
+            return Err(error.to_string());
+        }
+        *current = next;
+    }
+    let next = current.clone();
+    drop(current);
+    app.emit("settings", &next).map_err(|e| e.to_string())?;
+    drop(_write);
+
+    // Re-read authoritative state; a delayed application of another window's
+    // snapshot must neither re-enable the volume hook nor reveal the island.
+    refresh_volume_hook(&app);
+    if let Some(settings) = current_settings(&app) {
+        if !settings.island_enabled {
+            crate::agents::release_waiters(&app.state::<DataDir>());
+            if let Some(window) = app.get_webview_window("island") {
+                island::deactivate(&window)?;
+            }
+        }
+        register_hotkeys(&app, &settings.hotkeys, crate::run_hotkey);
+    }
+    crate::refresh_island_menu(&app);
+    Ok(())
+}
+
+fn current_settings(app: &AppHandle) -> Option<Settings> { current(app) }
+
+fn refresh_volume_hook(app: &AppHandle) {
+    if let Ok(settings) = app.state::<Current>().0.lock() {
+        crate::volkeys::set_enabled(settings.island_enabled && settings.popups && settings.ev_volume && settings.volume_only_island);
+    }
+}
+
 /// Placement is a narrow edit to the current settings (not a stale copy of
 /// all settings sent by a taskbar window). No shell/autostart/hotkey changes.
 #[cfg(windows)]
@@ -667,6 +758,7 @@ pub fn save_tray_choice(app: &AppHandle, keys: Vec<String>, shown: bool) -> Resu
 /// Пока окно настроек ждёт новое сочетание, старые не должны срабатывать.
 #[tauri::command(async)]
 pub fn hotkeys_pause(paused: bool, app: AppHandle) -> Result<(), String> {
+    HOTKEYS_PAUSED.store(paused, Ordering::Release);
     if paused {
         return release_hotkeys(&app);
     }
@@ -774,5 +866,42 @@ mod tests {
         assert_eq!(fixed.hotkeys["toggle"], "ctrl+shift+x");
         assert_eq!(fixed.hotkeys["command"], "alt+space");
         assert!(!fixed.hotkeys.contains_key("gone"));
+    }
+}
+
+#[cfg(test)]
+mod island_switch_tests {
+    use super::*;
+    #[test]
+    fn legacy_defaults_and_disabled_setting_round_trip() {
+        let legacy: Settings = serde_json::from_str(r#"{"autostart":true,"language":"en","dock":{"enabled":true}}"#).unwrap();
+        assert!(legacy.island_enabled);
+        let mut changed = legacy.clone();
+        changed.island_enabled = false;
+        let saved = serde_json::to_string(&changed).unwrap();
+        let restored: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!restored.island_enabled);
+        assert!(restored.autostart);
+        assert!(restored.dock.enabled);
+        assert_eq!(restored.language, Locale::En);
+    }
+    #[test]
+    fn reapplying_preferences_does_not_override_fullscreen_or_capture_pause() {
+        assert!(hotkeys_allowed(false, false));
+        assert!(!hotkeys_allowed(true, false));
+        assert!(!hotkeys_allowed(false, true));
+        assert!(!hotkeys_allowed(true, true));
+    }
+    #[test]
+    fn disabled_island_releases_visual_hotkeys_only() {
+        let settings = Settings::default();
+        let active = available_hotkeys(&settings.hotkeys, false);
+        for action in ["command", "toggle", "history", "chat", "voice-command"] {
+            assert!(!active.contains_key(action));
+        }
+        for action in ["shot", "screen", "record", "voice", "paste-plain", "mic", "web-ai"] {
+            assert_eq!(active.get(action), settings.hotkeys.get(action));
+        }
+        assert_eq!(available_hotkeys(&settings.hotkeys, true), settings.hotkeys);
     }
 }

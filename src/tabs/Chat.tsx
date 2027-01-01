@@ -82,12 +82,20 @@ function useDictation(active: boolean, onText: (text: string) => void, onError: 
   const [phase, setPhase] = useState<Dictation>("off");
   const now = useRef(phase);
   now.current = phase;
+  const epoch = useRef(0);
+  const showing = useRef(active);
+  showing.current = active;
   const toggle = async () => {
+    const generation = epoch.current;
+    const stale = () => !showing.current || epoch.current !== generation;
     try {
       if (phase === "off" || phase === "ready") {
         setPhase("loading");
-        if (!(await prepareSpeech())) return setPhase("ready");
+        const ready = await prepareSpeech();
+        if (stale()) return;
+        if (!ready) return setPhase("ready");
         await call("voice_start");
+        if (stale()) { await call("voice_cancel"); return; }
         setPhase("listening");
       } else if (phase === "listening") {
         setPhase("recognizing");
@@ -95,6 +103,7 @@ function useDictation(active: boolean, onText: (text: string) => void, onError: 
         setPhase("off");
       }
     } catch (error) {
+      if (stale()) return;
       setPhase("off");
       onError(String(error));
     }
@@ -102,9 +111,9 @@ function useDictation(active: boolean, onText: (text: string) => void, onError: 
   // Остров закрыли: микрофон не должен остаться включённым.
   useEffect(() => {
     const cancel = () => {
-      if (now.current !== "listening") return;
-      void call("voice_cancel");
-      setPhase("off");
+      epoch.current++;
+      if (now.current === "listening") void call("voice_cancel");
+      if (now.current === "listening" || now.current === "loading") setPhase("off");
     };
     if (!active) cancel();
     return cancel;

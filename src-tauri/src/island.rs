@@ -105,9 +105,9 @@ pub struct Cursor {
 }
 
 #[tauri::command]
-pub fn set_hit_area(area: Rect, state: State<'_, HitArea>) {
+pub fn set_hit_area(area: Rect, state: State<'_, HitArea>, window: WebviewWindow) {
     if let Ok(mut current) = state.0.lock() {
-        *current = area;
+        *current = if crate::settings::island_enabled(window.app_handle()) { area } else { Rect::default() };
     }
 }
 
@@ -305,6 +305,22 @@ pub fn front_window(window: WebviewWindow) -> Front {
     current_front(&window).unwrap_or_default()
 }
 
+/// Clear input ownership and hide the island on the UI thread, not by changing raw HWND flags.
+/// Checking the latest preference inside the queued closure avoids hiding a newly enabled island.
+pub fn deactivate(window: &WebviewWindow) -> Result<(), String> {
+    if let Ok(mut area) = window.state::<HitArea>().0.lock() {
+        *area = Rect::default();
+    }
+    let target = window.clone();
+    window.run_on_main_thread(move || {
+        if crate::settings::island_enabled(target.app_handle()) { return; }
+        let _ = crate::input::release_island_typing(&target);
+        #[cfg(windows)]
+        let _ = target.set_ignore_cursor_events(true);
+        let _ = set_window_visible(false, target);
+    }).map_err(|e| e.to_string())
+}
+
 /// Прячет или показывает окно без передачи ему фокуса.
 #[cfg(windows)]
 #[tauri::command]
@@ -313,6 +329,8 @@ pub fn set_window_visible(on: bool, window: WebviewWindow) -> Result<(), String>
     // VISIBLE. При смене click-through под курсором Tao снова применит свои
     // флаги, и вручную показанное окно исчезнет. Вызываем тот же API Tauri,
     // через который меняется пропуск кликов. focusable=false остаётся в силе.
+    // This command is also used by taskbar windows. Only the island is gated.
+    let on = on && (window.label() != "island" || crate::settings::island_enabled(window.app_handle()));
     (if on { window.show() } else { window.hide() }).map_err(|e| e.to_string())
 }
 
@@ -338,7 +356,7 @@ pub fn open_programs() -> Vec<String> {
 #[tauri::command]
 pub fn set_above_fullscreen(on: bool, window: WebviewWindow) {
     #[cfg(target_os = "linux")]
-    os::set_above_fullscreen(&window, on);
+    os::set_above_fullscreen(&window, on && crate::settings::island_enabled(window.app_handle()));
     #[cfg(windows)]
     let _ = (on, window);
 }
@@ -377,6 +395,12 @@ pub fn watch_cursor(window: WebviewWindow) {
         let mut interactive = false;
         loop {
             thread::sleep(Duration::from_millis(16));
+            if !crate::settings::island_enabled(window.app_handle()) {
+                if interactive { let _ = window.set_ignore_cursor_events(true); interactive = false; }
+                last = None;
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
             // Прямо у Windows: через Tauri каждый вопрос будил бы поток окна.
             let (mut mouse, mut area) = (POINT::default(), RECT::default());
             let own = HWND(handle as *mut _);
@@ -407,6 +431,7 @@ pub fn watch_cursor(window: WebviewWindow) {
 
 #[cfg(windows)]
 fn hit(window: &WebviewWindow, cursor: Cursor) -> bool {
+    if !crate::settings::island_enabled(window.app_handle()) { return false; }
     window
         .state::<HitArea>()
         .0
@@ -427,6 +452,8 @@ mod visibility_tests {
         let (send, received) = mpsc::channel();
         let app = tauri::Builder::default()
             .any_thread()
+            .manage(crate::settings::Current(Mutex::new(crate::settings::Settings::default())))
+            .manage(HitArea::default())
             .setup(move |app| {
                 let island = app.get_webview_window("island").unwrap();
                 let handle = app.handle().clone();
@@ -454,6 +481,16 @@ mod visibility_tests {
                         island.set_ignore_cursor_events(false).unwrap();
                         visible(true);
                         assert_ne!(unsafe { GetForegroundWindow() }, own);
+                        // Stale frontend messages cannot reveal or enable hit-testing
+                        // after the persisted preference switches off.
+                        island.state::<crate::settings::Current>().0.lock().unwrap().island_enabled = false;
+                        set_hit_area(Rect { x: 0.0, y: 0.0, width: 100.0, height: 100.0 }, island.state(), island.clone());
+                        set_window_visible(true, island.clone()).unwrap();
+                        visible(false);
+                        assert!(!hit(&island, Cursor { x: 50.0, y: 50.0 }));
+                        island.state::<crate::settings::Current>().0.lock().unwrap().island_enabled = true;
+                        set_window_visible(true, island.clone()).unwrap();
+                        visible(true);
                     }));
                     let _ = send.send(result.is_ok());
                     handle.exit(0);

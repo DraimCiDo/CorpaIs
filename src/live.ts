@@ -96,7 +96,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     const check = () =>
       call("update_check").then(
         ({ available }) => {
-          if (!available || available.version === announced.current || !latest.current.popups) return;
+          if (!available || available.version === announced.current || !latest.current.islandEnabled || !latest.current.popups) return;
           announced.current = available.version;
           setNotice({
             id: Date.now(),
@@ -117,6 +117,8 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     };
   }, [autoUpdate]);
 
+  useEffect(() => { if (!settings.islandEnabled) { setNotice(null); setAsks([]); } }, [settings.islandEnabled]);
+
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), notice.time);
@@ -129,7 +131,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     // Снимок, цвет и текст с экрана тоже попадают в буфер: их карточка важнее «Скопировано».
     let important = 0;
     const show = (next: Omit<Notice, "id" | "time">, time = 6000) => {
-      if (!isWanted(next.kind, wants().popups)) return;
+      if (!wants().islandEnabled || !isWanted(next.kind, wants().popups)) return;
       if (!["copied", "volume", "lang"].includes(next.kind)) important = Date.now();
       setNotice({ ...next, id: Date.now(), time: time * SPEED[wants().cardTime] });
     };
@@ -138,7 +140,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       show({ kind: "volume", title: v.muted ? tr("Звук выключен", "Muted") : tr(`Громкость ${v.level}`, `Volume ${v.level}`), note: v.device, value: String(v.muted ? 0 : v.level) }, 1500);
     // Громкость могли изменить и не через остров: об этом тоже сообщается.
     const volumeWatch = setInterval(() => {
-      if (!wants().evVolume || !wants().popups) return void (volumeSeen = null);
+      if (!wants().islandEnabled || !wants().evVolume || !wants().popups) return void (volumeSeen = null);
       void call("volume").then((v) => {
         if (!v) return;
         const now = `${v.level}:${v.muted}`;
@@ -156,7 +158,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
         const title = next.vpn ? tr("VPN подключён", "VPN connected") : tr("VPN отключён", "VPN disconnected");
         const note = next.vpn || last.vpn;
         show({ kind: "layout", title, note }, 4000);
-        if (next.vpn && wants().vpnGeo) {
+        if (next.vpn && wants().vpnGeo && wants().islandEnabled) {
           void fetch("https://ipwho.is/")
             .then((r) => r.json())
             .then((d: { country?: string; ip?: string }) => show({ kind: "layout", title, note: [d.country, d.ip, note].filter(Boolean).join(" · ") }, 5000))
@@ -176,7 +178,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     };
     void call("indicators").then(apply);
     // Окно могло открыться, когда агент уже ждёт.
-    void call("agent_asks").then((list) => setAsks(wants().evAgents && wants().agentAsk ? list : []));
+    void call("agent_asks").then((list) => setAsks(wants().islandEnabled && wants().evAgents && wants().agentAsk ? list : []));
 
     void call("replay_state").then(setReplay);
 
@@ -238,7 +240,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
           );
         }
       }),
-      subscribe<Ask[]>("agent-asks", (list) => setAsks(wants().evAgents && wants().agentAsk ? list : [])),
+      subscribe<Ask[]>("agent-asks", (list) => setAsks(wants().islandEnabled && wants().evAgents && wants().agentAsk ? list : [])),
       subscribe<Copied>("copied", (copied) => {
         // Событие о снимке может прийти чуть позже самой записи в буфер.
         if (wants().evCopy) setTimeout(() => {
@@ -267,7 +269,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
 
   const show = useCallback(
     (next: Omit<Notice, "id">) => {
-      if (isWanted(next.kind, latest.current.popups)) setNotice({ ...next, id: Date.now() });
+      if (latest.current.islandEnabled && isWanted(next.kind, latest.current.popups)) setNotice({ ...next, id: Date.now() });
     },
     [],
   );

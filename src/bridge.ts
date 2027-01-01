@@ -274,6 +274,7 @@ type Commands = {
   settings_get: [undefined, Settings];
   settings_save: [{ settings: Settings }, string[]];
   settings_set_language: [{ language: Settings["language"] }, void];
+  settings_set_island_enabled: [{ enabled: boolean }, void];
   settings_open: [undefined, void];
   hotkeys_pause: [{ paused: boolean }, void];
   monitors: [undefined, string[]];
@@ -336,7 +337,7 @@ export function call<K extends keyof Commands>(
 ): Promise<Commands[K][1]> {
   const payload = args[0] as Record<string, unknown> | undefined;
   return (inTauri ? invoke(command, payload) : mock(command, payload).then((value) => {
-    if (command === "dock_tray_place" || command === "settings_set_language" || command === "settings_save") announce("settings", answers.settings_get);
+    if (command === "dock_tray_place" || command === "settings_set_language" || command === "settings_set_island_enabled" || command === "settings_save") announce("settings", answers.settings_get);
     return value;
   })) as Promise<Commands[K][1]>;
 }

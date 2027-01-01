@@ -53,6 +53,11 @@ fn restore(window: &WebviewWindow, typing: &Typing, give_back: bool) -> Result<(
     window.set_focusable(false).map_err(|e| e.to_string())
 }
 
+/// Disabling the island must immediately return keyboard focus to the prior app.
+pub fn release_island_typing(window: &WebviewWindow) -> Result<(), String> {
+    restore(window, &window.state::<Typing>(), true)
+}
+
 #[tauri::command(async)]
 pub fn set_typing(
     on: bool,
@@ -60,7 +65,7 @@ pub fn set_typing(
     window: WebviewWindow,
     typing: State<'_, Typing>,
 ) -> Result<(), String> {
-    if !on {
+    if !on || !crate::settings::island_enabled(window.app_handle()) {
         return restore(&window, &typing, give_back);
     }
     if island::layered() {
@@ -72,7 +77,9 @@ pub fn set_typing(
         *typing.0.lock().map_err(|e| e.to_string())? = current;
     }
     window.set_focusable(true).map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    window.set_focus().map_err(|e| e.to_string())?;
+    if !crate::settings::island_enabled(window.app_handle()) { restore(&window, &typing, true)?; }
+    Ok(())
 }
 
 // Коды клавиш evdev.

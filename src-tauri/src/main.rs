@@ -89,10 +89,19 @@ fn refresh_native_language(app: &tauri::AppHandle) {
 }
 
 /// Что делает горячая клавиша (какая именно, задаётся в настройках).
+fn refresh_island_menu(app: &tauri::AppHandle) {
+    if let Some(labels) = app.try_state::<TrayLabels>() {
+        if let Some((toggle, _, _)) = labels.0.first() {
+            let _ = toggle.set_enabled(settings::island_enabled(app));
+        }
+    }
+}
+
 pub(crate) fn run_hotkey(app: &tauri::AppHandle, action: String) {
     let app = app.clone();
     // Не в потоке событий: снимок и создание окна ждут его же.
     std::thread::spawn(move || {
+        if settings::island_only_action(&action) && !settings::island_enabled(&app) { return; }
         let result = match action.as_str() {
             "shot" | "color" | "qr" | "ocr" => capture::start(&app, &action),
             "screen" => capture::full_screen(&app),
@@ -150,7 +159,12 @@ fn main() {
             if explorer::instead::open(app, &args) {
                 return;
             }
-            run_hotkey(app, action_of(&args).unwrap_or("toggle").to_string());
+            if action_of(&args).is_none() && !settings::island_enabled(app) {
+                let app = app.clone();
+                std::thread::spawn(move || settings::open_window(&app));
+            } else {
+                run_hotkey(app, action_of(&args).unwrap_or("toggle").to_string());
+            }
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -258,6 +272,7 @@ fn main() {
             settings::settings_get,
             settings::settings_save,
             settings::settings_set_language,
+            settings::settings_set_island_enabled,
             settings::hotkeys_pause,
             settings::monitors,
             settings::settings_open,
@@ -525,10 +540,10 @@ fn main() {
             // В Windows первый кадр сам покажет окно через Tauri, когда
             // сохранённые правила видимости его разрешают. focusable=false.
             #[cfg(target_os = "linux")]
-            window.show()?;
+            if saved.island_enabled { window.show()?; }
             island::watch_front(window.clone());
             island::watch_cursor(window);
-            let toggle = MenuItem::with_id(app, "toggle", i18n::tr("Открыть или закрыть", "Open or close"), true, None::<&str>)?;
+            let toggle = MenuItem::with_id(app, "toggle", i18n::tr("Открыть или закрыть", "Open or close"), saved.island_enabled, None::<&str>)?;
             let manager = MenuItem::with_id(app, "taskmgr", i18n::tr("Диспетчер", "Task Manager"), true, None::<&str>)?;
             let preferences = MenuItem::with_id(app, "settings", i18n::tr("Настройки", "Settings"), true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", i18n::tr("Выход", "Exit"), true, None::<&str>)?;
@@ -548,7 +563,7 @@ fn main() {
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
-                        let _ = app.emit("toggle", ());
+                        if settings::island_enabled(app) { let _ = app.emit("toggle", ()); }
                     }
                     "settings" => {
                         let app = app.clone();

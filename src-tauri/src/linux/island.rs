@@ -182,6 +182,7 @@ pub fn global_pointer() -> bool {
 pub fn pointer_at(x: f64, y: f64, own: Option<(f64, f64)>) {
     let Some(window) = TARGET.get() else { return };
     GLOBAL.store(true, Ordering::Relaxed);
+    if !crate::settings::island_enabled(window.app_handle()) { return; }
     let spot = spot();
     let (left, top) = own.unwrap_or((spot.x.into(), spot.y.into()));
     let zoom = window.state::<Shell>().zoom();
@@ -189,7 +190,7 @@ pub fn pointer_at(x: f64, y: f64, own: Option<(f64, f64)>) {
 }
 
 fn moved_over(window: &WebviewWindow, (x, y): (f64, f64)) {
-    if !global_pointer() {
+    if !global_pointer() && crate::settings::island_enabled(window.app_handle()) {
         let zoom = window.state::<Shell>().zoom();
         let _ = window.emit("cursor", Cursor { x: x / zoom, y: y / zoom });
     }
@@ -214,7 +215,7 @@ pub fn watch_cursor(window: WebviewWindow) {
         });
         let target = moved.clone();
         view.connect_leave_notify_event(move |_, _| {
-            if !global_pointer() {
+            if !global_pointer() && crate::settings::island_enabled(target.app_handle()) {
                 let _ = target.emit("cursor", Cursor { x: -999.0, y: -999.0 });
             }
             gtk::glib::Propagation::Proceed
@@ -237,6 +238,9 @@ pub fn watch_cursor(window: WebviewWindow) {
             let target = window.clone();
             let _ = window.app_handle().run_on_main_thread(move || {
                 if let Ok(gtk) = target.gtk_window() {
+                    let area = if crate::settings::island_enabled(target.app_handle()) {
+                        target.state::<HitArea>().get().unwrap_or_default()
+                    } else { crate::island::Rect::default() };
                     gtk.input_shape_combine_region(Some(&region_of(area, zoom)));
                     // В Wayland новая область вступает в силу вместе с кадром.
                     gtk.queue_draw();
@@ -252,6 +256,10 @@ pub fn set_visible(window: &WebviewWindow, on: bool) -> Result<(), String> {
     let target = window.clone();
     super::on_main(window.app_handle(), move || {
         let gtk = target.gtk_window().map_err(|e| e.to_string())?;
+        let on = on && (target.label() != "island" || crate::settings::island_enabled(target.app_handle()));
+        if !on && target.label() == "island" && !crate::settings::island_enabled(target.app_handle()) {
+            gtk.input_shape_combine_region(Some(&Region::create()));
+        }
         if gtk.is_visible() != on {
             if on {
                 gtk.show();
@@ -272,7 +280,7 @@ pub fn set_above_fullscreen(window: &WebviewWindow, on: bool) {
     let target = window.clone();
     let _ = window.app_handle().run_on_main_thread(move || {
         if let Ok(gtk) = target.gtk_window() {
-            gtk.set_layer(if on { Layer::Overlay } else { Layer::Top });
+            gtk.set_layer(if on && crate::settings::island_enabled(target.app_handle()) { Layer::Overlay } else { Layer::Top });
         }
     });
 }
@@ -293,7 +301,7 @@ pub fn set_keyboard(window: &WebviewWindow, on: bool) -> Result<(), String> {
     super::on_main(window.app_handle(), move || {
         let gtk = target.gtk_window().map_err(|e| e.to_string())?;
         // Exclusive отдаёт клавиатуру сразу, без щелчка по острову.
-        gtk.set_keyboard_mode(if on { KeyboardMode::Exclusive } else { KeyboardMode::None });
+        gtk.set_keyboard_mode(if on && crate::settings::island_enabled(target.app_handle()) { KeyboardMode::Exclusive } else { KeyboardMode::None });
         gtk.queue_draw();
         Ok::<_, String>(())
     })??;
@@ -304,6 +312,7 @@ pub fn set_keyboard(window: &WebviewWindow, on: bool) -> Result<(), String> {
             thread::sleep(Duration::from_millis(200));
             let inner = target.clone();
             let _ = target.app_handle().run_on_main_thread(move || {
+                if !crate::settings::island_enabled(inner.app_handle()) { return; }
                 if let Ok(gtk) = inner.gtk_window() {
                     if gtk.keyboard_mode() == KeyboardMode::Exclusive {
                         gtk.set_keyboard_mode(KeyboardMode::OnDemand);

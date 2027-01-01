@@ -79,6 +79,7 @@ export type DockSettings = {
 
 export type Settings = {
   language: Language;
+  islandEnabled: boolean;
   autostart: boolean;
   hideFullscreen: boolean;
   autoHide: boolean;
@@ -274,6 +275,7 @@ export const DOCK: DockSettings = {
 
 export const DEFAULTS: Settings = {
   language: "ru",
+  islandEnabled: true,
   autostart: false,
   hideFullscreen: true,
   autoHide: false,

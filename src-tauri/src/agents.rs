@@ -289,6 +289,8 @@ fn beat(alive: &Path) {
     let _ = fs::write(alive, unique());
 }
 
+pub fn release_waiters(dir: &DataDir) { let _ = fs::remove_file(dir.0.join(FOLDER).join(ALIVE)); }
+
 fn island_alive(folder: &Path) -> bool {
     age(&folder.join(ALIVE)).is_some_and(|age| age < STALE)
 }
@@ -351,10 +353,11 @@ fn run_hook(agent: Agent, kind: &str, input: &Value) -> Option<()> {
     if !island_alive(&folder) {
         return None;
     }
+    let settings = crate::settings::load(&DataDir(dir));
+    if !settings.island_enabled { return None; }
     if let Some(event) = read_event(agent, kind, input) {
         return put(&folder.join(format!("{}.event", unique())), &event).ok();
     }
-    let settings = crate::settings::load(&DataDir(dir));
     if !settings.ev_agents || !settings.agent_ask {
         return None;
     }
@@ -411,10 +414,15 @@ pub fn watch(app: AppHandle, dir: PathBuf) {
         let alive = folder.join(ALIVE);
         let mut last: Vec<Ask> = Vec::new();
         let mut ticks = 0u32;
+        let mut was_enabled = false;
         loop {
-            if ticks % 5 == 0 {
+            let enabled = crate::settings::island_enabled(&app);
+            if enabled && (!was_enabled || ticks % 5 == 0) {
                 beat(&alive);
+            } else if !enabled && (was_enabled || ticks == 0) {
+                let _ = fs::remove_file(&alive);
             }
+            was_enabled = enabled;
             ticks = ticks.wrapping_add(1);
             for path in files(&folder, "event") {
                 let event = fs::read(&path)
@@ -442,7 +450,10 @@ pub fn agent_asks(dir: State<'_, DataDir>) -> Vec<Ask> {
 
 /// Ответ человека. Вызывается только кнопками карточки.
 #[tauri::command(async)]
-pub fn agent_reply(id: String, reply: Reply, dir: State<'_, DataDir>) -> Result<(), String> {
+pub fn agent_reply(id: String, reply: Reply, dir: State<'_, DataDir>, app: AppHandle) -> Result<(), String> {
+    if !crate::settings::island_enabled(&app) {
+        return Err(crate::i18n::tr("Остров отключён", "Dynamic Island is disabled").into());
+    }
     let folder = dir.0.join(FOLDER);
     // Имя приходит из интерфейса: только то, что мы сами и создали.
     let ask = pending(&folder)
@@ -773,4 +784,24 @@ mod tests {
         assert!(files(&folder, "ask").is_empty() && files(&folder, "reply").is_empty());
         fs::remove_dir_all(&folder).unwrap();
     }
+    #[test]
+    fn disabling_island_releases_pending_hook_without_synthesizing_an_answer() {
+        let dir = DataDir(std::env::temp_dir().join(format!("corpais-switch-test-{}", unique())));
+        let folder = dir.0.join(FOLDER);
+        fs::create_dir_all(&folder).unwrap();
+        let request = Ask { id: "off".into(), ..ask("Bash", json!({ "command": "ls" })).unwrap() };
+        beat(&folder.join(ALIVE));
+        let waiting = folder.clone();
+        let hook = thread::spawn(move || wait_reply(&waiting, &request));
+        for _ in 0..100 {
+            if !pending(&folder).is_empty() { break; }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!pending(&folder).is_empty());
+        release_waiters(&dir);
+        assert_eq!(hook.join().unwrap(), None);
+        assert!(files(&folder, "ask").is_empty() && files(&folder, "reply").is_empty());
+        fs::remove_dir_all(&dir.0).unwrap();
+    }
+
 }

@@ -128,10 +128,11 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const shelved = useStore(shelfStore).length;
 
   const { settings, save, ready: settingsReady } = useSettings(true, initialSettings);
+  const enabled = settingsReady && settings.islandEnabled;
   const live = useLive(setError, settings);
   const obs = useObs(settings.obs, settings.obsPort, settings.obsPassword);
-  const latestSettings = useRef({ settings, save });
-  latestSettings.current = { settings, save };
+  const latestSettings = useRef({ settings, save, enabled });
+  latestSettings.current = { settings, save, enabled };
   const [revealed, setRevealed] = useState(false);
   const [front, setFront] = useState<Front>(initialFront ?? NOTHING_IN_FRONT);
   const [frontReady, setFrontReady] = useState(Boolean(initialFront));
@@ -143,9 +144,11 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const [asleep, setAsleep] = useState(false);
   const alert = schedule.alerts[0];
   const recorders = useRecorders({
+    islandEnabled: enabled,
     onError: setError,
     // Сказанное голосом открывает командную строку с этим текстом.
     onCommandText: (text) => {
+      if (!latestSettings.current.enabled) return;
       setSpoken(text.replace(/[.!?]+$/, ""));
       setOpen(false);
       setCommand(true);
@@ -170,7 +173,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   // «Отдельно»: загрузка встаёт и на место плеера.
   const player = track !== null && (track.playing || sounding) && (lyricsOn || settings.pillMusic === "mini")
     && !(live.download && settings.downloadStyle === "separate");
-  const view: View = command ? "command" : trimming ? "replay" : open ? "open" : ask ? "ask" : error ? "error" : alert ? "card"
+  const view: View = !enabled ? "closed" : command ? "command" : trimming ? "replay" : open ? "open" : ask ? "ask" : error ? "error" : alert ? "card"
     : live.notice?.kind === "copied" ? "copied"
     : live.notice && !chip && !level ? "card"
     : level ? "level"
@@ -220,8 +223,8 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   // Прячется только свёрнутый остров: карточки, команды и запись выходят сами.
   const reason = resting ? hideReason(settings, front, Boolean(track?.playing)) : null;
   const revealable = canReveal(reason, settings);
-  const hidden = reason !== null && !(revealed && revealable);
-  const listening = waving && !hidden && !hidden0(settings, front) && (resting || view === "open");
+  const hidden = !enabled || (reason !== null && !(revealed && revealable));
+  const listening = enabled && waving && !hidden && !hidden0(settings, front) && (resting || view === "open");
   // Цвет обложки нужен и волне, и столбикам в пилюле.
   const waveArt = hidden ? null : track?.art;
   useEffect(() => {
@@ -235,7 +238,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   }, [waveArt]);
   const gap = settings.shape === "capsule" ? settings.gap : 0;
   const holiday = holidayNow(settings, new Date());
-  const festive = holiday && settings.holidayPlace !== "dock";
+  const festive = enabled && holiday && settings.holidayPlace !== "dock";
   useEffect(() => { if (policyReady) void call("snow_set", { on: holiday && settings.screenSnow && !front.fullscreen }); }, [policyReady, holiday, settings.screenSnow, front.fullscreen]);
 
   // Короткая радость после удачного действия.
@@ -250,15 +253,15 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const passing = resting && (settings.through || hidden);
   // В Linux курсор вне области ввода не виден вовсе: чтобы вызвать спрятанный
   // остров, у края остаётся тонкая полоска.
-  const strip = linux && hidden && revealable;
-  const area = passing
+  const strip = enabled && linux && hidden && revealable;
+  const area = !enabled ? { x: 0, y: 0, width: 0, height: 0 } : passing
     ? { x: CENTER - size.width / 2, y: 0, width: strip ? size.width : 0, height: strip ? 2 : 0 }
     : hitRect({ ...size, height: size.height + gap }, resting || view === "strip" ? 4 : 16);
 
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
-  const ripple = (liquid && view === "closed" && !hidden && !gap) || view === "ask";
+  const ripple = enabled && ((liquid && view === "closed" && !hidden && !gap) || view === "ask");
   const lampsRef = useRef<HTMLDivElement>(null);
   const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab });
   state.current = { view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab };
@@ -274,16 +277,19 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
     setCommand(false);
   }, []);
   const toggleCommand = useCallback(() => {
+    if (!latestSettings.current.enabled) return;
     setOpen(false);
     setCommand(true);
   }, []);
   const translate = useCallback((text: string) => {
+    if (!latestSettings.current.enabled) return;
     setService("island");
     void send("island", `Переведи на русский, а если уже на русском — на английский:\n\n${text}`);
     setTab("chat");
     setOpen(true);
   }, []);
   const openTab = useCallback((id: string) => {
+    if (!latestSettings.current.enabled) return;
     stopTyping();
     setCommand(false);
     if (id === "text") setTextVisited(true);
@@ -294,10 +300,11 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
 
   // Пружина для размеров. Цикл останавливается, когда всё пришло в покой.
   const animate = useCallback(() => {
-    if (frame.current) return;
+    if (frame.current || !latestSettings.current.enabled) return;
     let last = performance.now();
 
     const step = (now: number) => {
+      if (!latestSettings.current.enabled) { frame.current = 0; return; }
       const dt = Math.min((now - last) / 1000, 1 / 30);
       last = now;
       const m = motion.current;
@@ -364,9 +371,9 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
 
   useEffect(() => {
     void call("set_hit_area", { area: state.current.area });
-    if (view !== "open" && view !== "command") stopTyping();
+    if (!enabled || (view !== "open" && view !== "command")) stopTyping();
     animate();
-  }, [view, size.width, size.height, passing, strip, gap, ripple, settings.scale, animate]);
+  }, [enabled, view, size.width, size.height, passing, strip, gap, ripple, settings.scale, animate]);
 
   // Край-эквалайзер: Rust присылает спектр, только пока его просят.
   useEffect(() => {
@@ -394,13 +401,32 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   }, []);
 
   // Над полноэкранной программой окно убирается совсем, чтобы не мешать ей рисовать.
-  const gone = hidden && reason === "fullscreen" && !(linux && revealable);
+  const gone = !enabled || (hidden && reason === "fullscreen" && !(linux && revealable));
   useEffect(() => {
+    if (!enabled) return void call("set_window_visible", { on: false });
     if (!policyReady) return;
     if (!gone) return void call("set_window_visible", { on: true });
     const timer = setTimeout(() => void call("set_window_visible", { on: false }), 250);
     return () => clearTimeout(timer);
-  }, [gone, policyReady]);
+  }, [enabled, gone, policyReady]);
+
+  // Disable immediately, not after a hover timeout. Keep the mounted data layer
+  // and its recorders/timers intact; nothing visual resumes unless re-enabled.
+  useEffect(() => {
+    if (enabled) return;
+    setOpen(false);
+    setCommand(false);
+    setPinned(false);
+    setRevealed(false);
+    setCarrying(false);
+    setTrimming("");
+    setSpoken("");
+    setError("");
+    stopTyping();
+    cancelAnimationFrame(frame.current);
+    clearTimeout(rippleTimer.current);
+    frame.current = 0;
+  }, [enabled]);
 
   // В Wayland обычный слой лежит под программой на весь экран: пока остров там
   // нужен, он поднимается выше неё.
@@ -464,6 +490,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
     let timer = 0;
     let pending: boolean | null = null;
     const plan = (next: boolean | null) => {
+      if (!latestSettings.current.enabled) next = null;
       if (next === pending) return;
       clearTimeout(timer);
       pending = next;
@@ -473,7 +500,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         () => {
           pending = null;
           if (!next) setOpen(false);
-          else setOpen(true);
+          else if (latestSettings.current.enabled) setOpen(true);
         },
         next ? openDelay : closeDelay,
       );
@@ -487,6 +514,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
       plan(!inside && !pinned && !holding && (tab === "controls" || !isTyping()) ? false : null);
     };
     const afterDrag = (e: PointerEvent) => {
+      if (!latestSettings.current.enabled) return;
       if (state.current.view === "open" && state.current.tab === "controls" &&
           e.target instanceof Element && e.target.closest(".quick-level")) {
         planOpen(contains(state.current.area, { x: e.clientX, y: e.clientY }));
@@ -498,6 +526,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
     let hide = 0;
     const stops = [
       onCursor((c) => {
+        if (!latestSettings.current.enabled) return;
         const m = motion.current;
         const pull = state.current.liquid && !state.current.hidden;
         if (cursorPull(c, m, pull) || cursorPull(cursor.current, m, pull)) animate();
@@ -514,7 +543,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         if (revealable && resting) {
           const over = Math.abs(c.x - CENTER) < size.width / 2;
           if (hidden && over && c.y >= -1 && c.y <= 2) {
-            reveal ||= window.setTimeout(() => setRevealed(true), 300);
+            reveal ||= window.setTimeout(() => { if (latestSettings.current.enabled) setRevealed(true); }, 300);
           } else {
             clearTimeout(reveal);
             reveal = 0;
@@ -536,18 +565,21 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         else plan(null);
       }),
       onToggle(() => {
+        if (!latestSettings.current.enabled) return;
         plan(null);
         stopTyping();
         setCommand(false);
         setOpen((value) => !value);
       }),
       onCommand(() => {
+        if (!latestSettings.current.enabled) return;
         plan(null);
         if (state.current.view === "command") stopTyping();
         setOpen(false);
         setCommand((value) => !value);
       }),
       subscribe("history", () => {
+        if (!latestSettings.current.enabled) return;
         plan(null);
         setCommand(false);
         setTab("clipboard");
@@ -555,32 +587,38 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
       }),
       subscribe("paste-plain", () => void call("paste_plain").catch((e) => setError(String(e)))),
       subscribe("voice", () => void recorders.toggleDictation()),
-      subscribe("voice-command", () => void recorders.toggleVoiceCommand()),
+      subscribe("voice-command", () => { if (latestSettings.current.enabled) void recorders.toggleVoiceCommand(); }),
       subscribe("chat", () => {
+        if (!latestSettings.current.enabled) return;
         plan(null);
         setCommand(false);
         setTab("chat");
         setOpen(true);
       }),
       subscribe("pill-style", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         const styles = ["normal", "titled", "mini", "lyrics"] as const;
         void save({ pillMusic: styles[(styles.indexOf(settings.pillMusic) + 1) % styles.length] });
       }),
       subscribe("theme", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         void save({ theme: settings.theme === "light" ? "dark" : "light", islandColor: "" });
       }),
       subscribe("fullscreen-hide", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         void save({ hideFullscreen: !settings.hideFullscreen });
       }),
       subscribe("web-ai", () => void call("open_target", { target: "https://chatgpt.com/", admin: false })),
       subscribe("through", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         void save({ through: !settings.through });
       }),
       subscribe("auto-hide", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         void save({ autoHide: !settings.autoHide });
       }),
@@ -591,7 +629,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
       }),
       subscribe("record", () => void recorders.toggleRecording()),
       onFileDrag((event) => {
-        if (isDraggingOut()) return;
+        if (!latestSettings.current.enabled || isDraggingOut()) return;
         plan(null);
         setCarrying(event.type !== "drop");
         setCommand(false);
@@ -608,11 +646,13 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
 
     return () => {
       clearTimeout(timer);
+      clearTimeout(reveal);
+      clearTimeout(hide);
       window.removeEventListener("pointerup", afterDrag);
       window.removeEventListener("pointercancel", afterDrag);
       stops.forEach((stop) => stop());
     };
-  }, [animate, recorders.toggleDictation, recorders.toggleVoiceCommand, recorders.toggleRecording]);
+  }, [enabled, animate, recorders.toggleDictation, recorders.toggleVoiceCommand, recorders.toggleRecording]);
 
   // Запрос агента виден сразу: раскрытый остров уступает место, если в нём не печатают.
   useEffect(() => {
@@ -634,7 +674,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
       : settings.opacityClosed) / 100;
 
   return (
-    <>
+    <div data-island-enabled={enabled} hidden={!enabled} inert={!enabled} style={{ display: enabled ? "contents" : "none" }}>
       <svg
         className={`shape${hidden ? " is-hidden" : ""}${view === "ask" ? " is-asking" : ""}`}
         style={{ opacity: fade, ...away }}
@@ -848,6 +888,6 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         </div>}
         {error && view !== "error" && <div className="toast" role="alert">{error}</div>}
       </div>
-    </>
+    </div>
   );
 }

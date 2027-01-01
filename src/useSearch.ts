@@ -1,5 +1,6 @@
 // Общий поиск для строки острова и Пуска.
 import { language } from "./i18n";
+import { current } from "./settings";
 import { useEffect, useMemo, useState } from "react";
 import { Result, allCommands, askResult, currencyResult, fileSearchConfig, instantResults, searchDeep, searchSource, webResult } from "./commands";
 import { call, subscribe, type DeepSearchStatus } from "./bridge";
@@ -60,6 +61,9 @@ export function useSearch(query: string, openTab: (tab: string) => void, onError
   const strong = (r: Result) => r.rank !== undefined && r.rank < 8;
   const own = (r: Result) => r.hint === "CorpaIs";
   const results = [...batch.first, ...instant.filter((r) => !own(r)), ...rest.filter(strong), ...instant.filter(own), ...rest.filter((r) => !strong(r))].slice(0, limit);
-  if (text && !text.startsWith(">")) results.push(askResult(text, { openTab }), webResult(text));
+  if (text && !text.startsWith(">")) {
+    if (current().islandEnabled) results.push(askResult(text, { openTab }));
+    results.push(webResult(text));
+  }
   return results;
 }

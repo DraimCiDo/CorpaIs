@@ -38,7 +38,8 @@ function Miniature({ kind, track, settings }: { kind: Settings["pillMusic"]; tra
   );
 }
 
-export function PillPage({ settings, save, track, go }: PageProps) {
+export function PillPage({ settings, save, track, go, onError }: PageProps) {
+  const [switchingIsland, setSwitchingIsland] = useState(false);
   const { forecast } = useForecast();
   const [battery, setBattery] = useState<Battery | null>(null);
   useEffect(() => void call("battery").then(setBattery), []);
@@ -48,6 +49,13 @@ export function PillPage({ settings, save, track, go }: PageProps) {
 
   return (
     <>
+      <Card>
+        <Switch title={tr("Динамический остров", "Dynamic Island")} note={tr("Выключает верхнюю пилюлю и её карточки. Панель задач и отдельные инструменты продолжают работать.", "Turn off the upper island and its cards. The taskbar and standalone tools still work.")}
+          on={settings.islandEnabled} disabled={switchingIsland} change={(enabled) => {
+            setSwitchingIsland(true);
+            void call("settings_set_island_enabled", { enabled }).catch((e) => onError(String(e))).finally(() => setSwitchingIsland(false));
+          }} />
+      </Card>
       <Picks title={tr("Пилюля во время музыки", "Pill while music plays")} value={settings.pillMusic} change={(pillMusic) => save({ pillMusic })}
         note={tr("Щелчок по плееру открывает весь остров. Слова песен берутся из открытой базы lrclib.net", "Click the player to expand the island. Song lyrics come from the public lrclib.net database")}
         options={[["normal", tr("Обычная", "Regular"), picture("normal")], ["titled", tr("С названием", "With title"), picture("titled")], ["mini", tr("Мини-плеер", "Mini player"), picture("mini")], ["lyrics", tr("С текстом", "With lyrics"), picture("lyrics")]]} />

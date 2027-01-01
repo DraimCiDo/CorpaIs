@@ -24,7 +24,7 @@ export const answers: Record<string, unknown> = {
   qbit_port: null,
   qbit_download: null,
   settings_get: {
-    language: "ru",
+    language: "ru", islandEnabled: true,
     autostart: false, hideFullscreen: true, autoHide: false, through: false, showInCapture: false,
     monitor: 0, offset: 0, scale: 100, theme: "dark", accent: "#8ea2ff", opacityClosed: 100,
     opacityOpen: 100, seconds: false, character: "cat", holiday: "off", hiddenTabs: [], pillTemperature: true, rainWarning: true, autoUpdate: true,
@@ -132,9 +132,14 @@ export function mock(command: string, payload?: unknown): Promise<unknown> {
       answers.settings_get = { ...(answers.settings_get as object), language };
       return Promise.resolve();
     }
+    case "settings_set_island_enabled": {
+      const enabled = (payload as { enabled: boolean }).enabled;
+      answers.settings_get = { ...(answers.settings_get as object), islandEnabled: enabled };
+      return Promise.resolve();
+    }
     case "settings_save": {
-      const current = answers.settings_get as { language?: string };
-      answers.settings_get = { ...(payload as { settings: object }).settings, language: current.language ?? "ru" };
+      const current = answers.settings_get as { language?: string; islandEnabled?: boolean };
+      answers.settings_get = { ...(payload as { settings: object }).settings, language: current.language ?? "ru", islandEnabled: current.islandEnabled ?? true };
       return Promise.resolve([]);
     }
     // All changes here affect the in-memory browser preview only.

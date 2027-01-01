@@ -68,7 +68,7 @@ function ownCommands({ openTab }: Actions): [keywords: string, Result][] {
   const make = (id: string, keywords: string, titles: readonly [string, string], icon: LucideIcon, run: Result["run"], extra?: Partial<Result>) =>
     [`${titles.join(" ")} ${keywords}`.toLowerCase(), { id, title: tr(...titles), icon, run, hint: "CorpaIs", ...extra }] as [string, Result];
   const tab = (id: string, titles: readonly [string, string], keywords: string) =>
-    make(`tab-${id}`, keywords, titles, AppWindow, () => openTab(id));
+    make(`tab-${id}`, keywords, titles, AppWindow, () => { if (current().islandEnabled) openTab(id); });
 
   return [
     tab("clipboard", ["История буфера", "Clipboard history"], "clipboard"),
@@ -115,7 +115,7 @@ export function powerRequest(query: string): { action: "shutdown" | "restart"; s
 }
 
 /** Все команды острова: для выбора в своём Поиске. */
-export const allCommands = (actions: Actions): Result[] => ownCommands(actions).map(([, result]) => result);
+export const allCommands = (actions: Actions): Result[] => ownCommands(actions).map(([, result]) => result).filter((result) => current().islandEnabled || !result.id.startsWith("tab-"));
 
 /** То, что считается сразу, без обращения к системе. */
 export function instantResults(query: string, actions: Actions): Result[] {
@@ -188,7 +188,7 @@ export function instantResults(query: string, actions: Actions): Result[] {
   }
 
   const needle = text.toLowerCase();
-  results.push(...ownCommands(actions).filter(([keys]) => needle.length > 1 && ` ${keys}`.includes(` ${needle}`)).map(([, r]) => r));
+  results.push(...ownCommands(actions).filter(([keys, r]) => (current().islandEnabled || !r.id.startsWith("tab-")) && needle.length > 1 && ` ${keys}`.includes(` ${needle}`)).map(([, r]) => r));
   return results;
 }
 
@@ -253,6 +253,7 @@ export const askResult = (query: string, { openTab }: Actions): Result => ({
   title: tr(`Спросить ИИ: «${query}»`, `Ask AI: "${query}"`),
   hint: tr("Чат", "Chat"),
   run: () => {
+    if (!current().islandEnabled) return;
     setService("island");
     void send("island", query);
     openTab("chat");
