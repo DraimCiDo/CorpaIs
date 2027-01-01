@@ -1,7 +1,7 @@
 import { tr, language } from "./i18n";
 import { ReactNode, useContext, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
-import { Bot, Globe, ClipboardList, CloudSun, Eye, Keyboard, LayoutGrid, LucideIcon, Mic, Music, PanelBottom, Power, RectangleHorizontal, RefreshCw, Search as SearchIcon, Shapes, Smile, Snowflake, Sparkles, X, Zap } from "lucide-react";
+import { Activity, AppWindow, FolderOpen, Layers, LayoutTemplate, Bot, Globe, ClipboardList, CloudSun, Eye, Keyboard, LayoutGrid, LucideIcon, Mic, Music, PanelBottom, Power, RectangleHorizontal, RefreshCw, Search as SearchIcon, Shapes, Smile, Snowflake, Sparkles, X, Zap } from "lucide-react";
 import { AGENT_NAMES } from "./agents";
 import { AgentId, AgentStatus, AiConfig, Devices, Player, SpeechStatus, Track, UpdateStatus, call } from "./bridge";
 import { CHARACTERS, Character, GROUPS, MOODS, Mood, hasBody } from "./Character";
@@ -22,7 +22,7 @@ import { Card, Choice, Colors, Folder, Lines, Picks, Programs, Query, Row, Slide
 import { onSettingsPage } from "./settingsPage";
 import { SettingsTitlebar } from "./window/SettingsTitlebar";
 import { QbitSettings } from "./window/QbitSettings";
-import { DockPage } from "./window/DockPage";
+import { DockPage, DockStartPage, DockStartLayoutPage, DockSearchPage, DockSwitcherPage } from "./window/DockPage";
 import { DeepSearchSettings } from "./window/DeepSearchSettings";
 import { PillPage } from "./window/PillPage";
 import { DockScene, DockView, viewOf } from "./window/DockScene";
@@ -40,6 +40,7 @@ export type PageProps = {
   /** Что играет сейчас, а в тишине — пример. */
   track: Track;
   go: (page: string) => void;
+  instead: InsteadState;
 };
 
 const open = (target: string) => void call("open_target", { target, admin: false });
@@ -118,22 +119,64 @@ function Look({ settings, save, peek }: PageProps) {
   );
 }
 
-/** Проводник и Диспетчер Windows: что включено, помнит сама Windows. */
-function Instead({ onError }: Pick<PageProps, "onError">) {
-  const [now, setNow] = useState<{ folders: boolean; tasks: boolean } | null>(null);
+type InsteadKind = "folders" | "tasks";
+type InsteadStatus = Record<InsteadKind, boolean>;
+type InsteadState = { now: InsteadStatus | null; busy: boolean; set: (what: InsteadKind, on: boolean) => Promise<void> };
+
+/** Состояние хранит сама Windows. Обе страницы делят один запрос и блокировку,
+ * чтобы переход между ними во время системного диалога не запускал вторую замену. */
+function useInstead(active: boolean, onError: (message: string) => void): InsteadState {
+  const [now, setNow] = useState<InsteadStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const read = () => call("instead_now").then(setNow, (e) => onError(String(e)));
-  useEffect(() => void read(), []);
-  const set = async (what: "folders" | "tasks", on: boolean) => {
-    setBusy(true);
-    await call("instead_set", { what, on }).catch((e) => onError(String(e)));
-    await read();
-    setBusy(false);
+  const pending = useRef(false);
+  const reading = useRef(false);
+  const revision = useRef(0);
+  const read = async () => {
+    const at = ++revision.current;
+    reading.current = true;
+    setNow(null);
+    try {
+      const current = await call("instead_now");
+      if (at === revision.current) setNow(current);
+    } catch (e) {
+      if (at === revision.current) { setNow(null); onError(String(e)); }
+    } finally {
+      if (at === revision.current) reading.current = false;
+    }
   };
+  useEffect(() => {
+    if (active && !pending.current) void read();
+  }, [active]);
+  const set = async (what: InsteadKind, on: boolean) => {
+    if (pending.current || reading.current) return;
+    pending.current = true;
+    ++revision.current;
+    setBusy(true);
+    try {
+      await call("instead_set", { what, on });
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      await read();
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+  return { now, busy, set };
+}
+
+function FilesReplacement({ instead }: PageProps) {
   return (
     <Card title={tr("Вместо программ Windows", "Replace Windows apps")}>
-      <Switch title={tr("Открывать папки в «Файлах»", "Open folders in Files")} note={tr("Папки, диски, Win+E и значок Проводника на панели задач. Корзина, Сеть и Панель управления остаются в Проводнике", "Folders, drives, Win+E, and the Explorer taskbar icon. Recycle Bin, Network, and Control Panel remain in Explorer")} disabled={!now || busy} on={now?.folders ?? false} change={(on) => void set("folders", on)} />
-      <Switch title={tr("Диспетчер CorpaIs вместо диспетчера Windows", "Use CorpaIS Task Manager instead of Windows Task Manager")} note={tr("Ctrl+Shift+Esc и меню панели задач, для всех на этом компьютере. Windows спросит разрешения. Её диспетчер остаётся на кнопке в нашем", "Ctrl+Shift+Esc and the taskbar menu, for everyone on this computer. Windows will ask for permission. You can still open its task manager from ours")} disabled={!now || busy} on={now?.tasks ?? false} change={(on) => void set("tasks", on)} />
+      <Switch title={tr("Открывать папки в «Файлах»", "Open folders in Files")} note={tr("Папки, диски, Win+E и значок Проводника на панели задач. Корзина, Сеть и Панель управления остаются в Проводнике", "Folders, drives, Win+E, and the Explorer taskbar icon. Recycle Bin, Network, and Control Panel remain in Explorer")} disabled={!instead.now || instead.busy} on={instead.now?.folders ?? false} change={(on) => void instead.set("folders", on)} />
+    </Card>
+  );
+}
+
+function TasksReplacement({ instead }: PageProps) {
+  return (
+    <Card title={tr("Вместо программ Windows", "Replace Windows apps")}>
+      <Switch title={tr("Диспетчер CorpaIs вместо диспетчера Windows", "Use CorpaIS Task Manager instead of Windows Task Manager")} note={tr("Ctrl+Shift+Esc и меню панели задач, для всех на этом компьютере. Windows спросит разрешения. Её диспетчер остаётся на кнопке в нашем", "Ctrl+Shift+Esc and the taskbar menu, for everyone on this computer. Windows will ask for permission. You can still open its task manager from ours")} disabled={!instead.now || instead.busy} on={instead.now?.tasks ?? false} change={(on) => void instead.set("tasks", on)} />
     </Card>
   );
 }
@@ -154,7 +197,7 @@ function LanguagePage({ onError }: PageProps) {
   </Card>;
 }
 
-function Behavior({ settings, save, onError }: PageProps) {
+function Behavior({ settings, save }: PageProps) {
   return (
     <>
       <Card title={tr("Запуск и поведение", "Startup and behavior")}>
@@ -162,7 +205,6 @@ function Behavior({ settings, save, onError }: PageProps) {
         <Switch title={tr("Показывать на скриншотах и в записи", "Show in screenshots and recordings")} note={linux ? tr("Недоступно в Linux: другие программы видят остров всегда, а из своих снимков CorpaIs его убирает", "Unavailable on Linux: other apps always see the island, while CorpaIS excludes it from its own captures") : tr("Обычно остров на них не попадает", "Usually the island is excluded from them")} disabled={linux} on={settings.showInCapture} change={(showInCapture) => save({ showInCapture })} />
         <Switch title={tr("Ускорение видеокартой", "Hardware acceleration")} note={tr("Выключите, если остров мигает или тормозит рядом с тяжёлыми программами. Действует после перезапуска", "Turn off if the island flickers or slows down near demanding apps. Takes effect after restarting")} on={settings.gpu} change={(gpu) => save({ gpu })} />
       </Card>
-      {!linux && <Instead onError={onError} />}
       <Card title={tr("Открытие", "Opening")}>
         <Row title={tr("Раскрывать остров", "Expand island")} note={tr("Щелчком — не раскроется, если курсор просто прошёл мимо. Закрывается сам, когда курсор уйдёт", "On click — moving the pointer across the island won't expand it. It collapses automatically when the pointer leaves")}>
           <Choice value={settings.openOn} options={[["hover", tr("Наведением", "On hover")], ["click", tr("Щелчком", "On click")]]} change={(openOn) => save({ openOn })} />
@@ -804,6 +846,7 @@ type Page = {
   body: (props: PageProps) => ReactNode;
   /** Каким показать остров на сцене. Нет — раздел обходится без неё. */
   stage?: StageState;
+  dockPreview?: DockView;
   group: string;
 };
 
@@ -814,7 +857,15 @@ const PAGES = (): Page[] => [
   { id: "holidays", name: tr("Праздники", "Holidays"), icon: Snowflake, body: Holidays, stage: "idle", group: tr("Остров", "Island") },
   { id: "modules", name: tr("Вкладки и блоки", "Tabs and blocks"), icon: LayoutGrid, body: Modules, stage: "open", group: tr("Остров", "Island") },
   // Панель задач Linux принадлежит рабочей среде.
-  ...(linux ? [] : [{ id: "dock", name: tr("Панель задач", "Taskbar"), icon: PanelBottom, body: DockPage, group: "Windows" } satisfies Page]),
+  ...(linux ? [] : ([
+    { id: "dock", name: tr("Панель задач", "Taskbar"), icon: PanelBottom, body: DockPage, dockPreview: "dock", group: "Windows" },
+    { id: "dock-start", name: tr("Пуск", "Start"), icon: AppWindow, body: DockStartPage, dockPreview: "dock", group: "Windows" },
+    { id: "dock-start-layout", name: tr("Вид Пуска", "Start layout"), icon: LayoutTemplate, body: DockStartLayoutPage, dockPreview: "start", group: "Windows" },
+    { id: "dock-search", name: tr("Поиск", "Search"), icon: SearchIcon, body: DockSearchPage, dockPreview: "search", group: "Windows" },
+    { id: "dock-switcher", name: "Alt+Tab", icon: Layers, body: DockSwitcherPage, dockPreview: "switcher", group: "Windows" },
+    { id: "win-files", name: tr("Файлы", "Files"), icon: FolderOpen, body: FilesReplacement, group: "Windows" },
+    { id: "win-taskmgr", name: tr("Диспетчер", "Task Manager"), icon: Activity, body: TasksReplacement, group: "Windows" },
+  ] satisfies Page[])),
   { id: "music", name: tr("Музыка и звук", "Music and sound"), icon: Music, body: MusicPage, stage: "open", group: tr("События", "Events") },
   { id: "events", name: tr("Живые события", "Live events"), icon: Zap, body: Events, group: tr("События", "Events") },
   { id: "weather", name: tr("Погода", "Weather"), icon: CloudSun, body: WeatherPage, stage: "idle", group: tr("События", "Events") },
@@ -859,6 +910,7 @@ export function SettingsWindow() {
   const pages = PAGES();
   const page = pages.find((p) => p.id === id)!;
   const wanted = query.trim();
+  const instead = useInstead(!linux && (Boolean(wanted) || id === "win-files" || id === "win-taskmgr"), setError);
   useCoverAccent(track, settings.accent);
 
   useEffect(() => void call("update_check").then((s) => setVersion(s.current), () => {}), []);
@@ -878,7 +930,9 @@ export function SettingsWindow() {
     setError("");
     setDraft({});
     setMood("idle");
-    setStage(pages.find((p) => p.id === next)!.stage ?? "idle");
+    const selected = pages.find((p) => p.id === next);
+    setStage(selected?.stage ?? "idle");
+    if (selected?.dockPreview) setDockView(selected.dockPreview);
   };
   useEffect(() => onSettingsPage((page) => pages.some((p) => p.id === page) && go(page)), []);
 
@@ -896,7 +950,7 @@ export function SettingsWindow() {
   };
 
   const props: PageProps = {
-    settings, mood, setMood, go,
+    settings, mood, setMood, go, instead,
     save: change,
     peek: (next) => {
       watchDock(next);
@@ -948,7 +1002,7 @@ export function SettingsWindow() {
         {!wanted && page.stage && (
           <Stage settings={{ ...settings, ...draft }} mood={mood} state={stage} setState={setStage} track={props.track} />
         )}
-        {!wanted && id === "dock" && <DockScene settings={{ ...settings, ...draft }} view={dockView} setView={setDockView} />}
+        {!wanted && page.dockPreview && <DockScene settings={{ ...settings, ...draft }} view={dockView} setView={setDockView} />}
         <div className="settings-page" key={wanted ? "search" : id}>
           <div className={wanted ? "page-width is-search" : "page-width"}>
             {error && <p className="error" role="alert">{error}</p>}
