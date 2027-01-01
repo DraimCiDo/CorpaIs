@@ -1,10 +1,11 @@
 // Свои Пуск и Поиск: одно окно, два вида.
-import { CSSProperties, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, ArrowLeft, ChevronLeft, ChevronRight, Clock3, Download, FileText, Files, Folder, Image, LayoutGrid, Lock, LogOut, Moon, Music, Music2, Pause, Pin as PinIcon, PinOff, Play, Power, RotateCcw, Search, Settings, Settings2, ShieldAlert, SkipBack, SkipForward, UserRound, Video, X, Zap } from "lucide-react";
 import QRCode from "qrcode";
 import { Account, Found, Recent, announce, call, subscribe } from "../bridge";
 import type { Result } from "../commands";
 import { DockSettings, useSettings } from "../settings";
+import { radiusOf, sendGlass, useGlass } from "../glass";
 import { openSettings } from "../settingsPage";
 import { formatClock, isLight } from "../behavior";
 import { Kind, useSearch } from "../useSearch";
@@ -44,6 +45,9 @@ const CLEARED = "start-recent-since";
 export function StartMenu() {
   const { settings, save } = useSettings();
   const dock = settings.dock;
+  const blurred = useGlass(settings);
+  const [putGlass] = useState(sendGlass);
+  const root = useRef<HTMLDivElement>(null);
   const change = (next: Partial<DockSettings>) => void save({ dock: { ...dock, ...next } });
   const latest = useRef(dock);
   latest.current = dock;
@@ -51,6 +55,20 @@ export function StartMenu() {
   const [view, setView] = useState<View>("start");
   const [shown, setShown] = useState(false);
   const [query, setQuery] = useState("");
+  // Плитки сперва выезжают, размытие встаёт под ними потом.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!shown) return setSettled(false);
+    const timer = setTimeout(() => setSettled(true), 190);
+    return () => clearTimeout(timer);
+  }, [shown]);
+  useLayoutEffect(() => {
+    const isles = blurred && settled && shown ? root.current?.querySelectorAll<HTMLElement>(".start-isle") ?? [] : [];
+    putGlass(Array.from(isles, (el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x, y, width, height, radius: radiusOf(el) };
+    }), window.devicePixelRatio);
+  });
   const [armed, setArmed] = useState("");
   const [qr, setQr] = useState("");
   const [all, setAll] = useState(false);
@@ -342,10 +360,11 @@ export function StartMenu() {
   const color = view === "search" ? dock.searchColor : dock.startColor;
   return (
     <div
+      ref={root}
       className={`start-window is-${view} is-${dock.edge}${shown ? " is-shown" : ""}${dock.startPlain ? " is-plain" : ""}`}
       data-theme={color ? (isLight(color) ? "light" : "dark") : undefined}
       style={{
-        "--glass": `${Math.max(dock.opacity, 80)}%`, "--cols": dock.startColumns, "--zoom": zoom,
+        "--glass": `${blurred ? dock.opacity : Math.max(dock.opacity, 80)}%`, "--cols": dock.startColumns, "--zoom": zoom,
         ...(color && { "--solid": color, "--bg": color }),
       } as CSSProperties}
       onKeyDown={onKeyDown}

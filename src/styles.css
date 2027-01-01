@@ -5088,3 +5088,12 @@ button.pill-key:hover {
 button.pill-key.is-replay:hover {
   background: #e0403a;
 }
+
+/* Размытый фон: под ним бывает что угодно, поэтому серый текст заметнее. */
+[data-blur] {
+  --dim: #b4b4bc;
+}
+
+[data-blur][data-theme="light"] {
+  --dim: #4b4b54;
+}

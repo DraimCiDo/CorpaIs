@@ -15,6 +15,8 @@ mod events;
 #[cfg(windows)]
 mod explorer;
 mod files;
+#[cfg(windows)]
+mod glass;
 mod history;
 mod image;
 #[cfg_attr(target_os = "linux", path = "linux/input.rs")]
@@ -141,6 +143,10 @@ fn main() {
         .manage(speech::Loading::default())
         .invoke_handler(tauri::generate_handler![
             island::set_hit_area,
+            #[cfg(windows)]
+            glass::glass_ready,
+            #[cfg(windows)]
+            glass::glass_set,
             power::battery,
             input::set_typing,
             clipboard::clips,
@@ -463,6 +469,7 @@ fn main() {
             #[cfg(windows)]
             {
                 explorer::instead::start();
+                glass::watch(app.handle());
                 // Первый запуск — уже с папкой или вместо диспетчера Windows.
                 let args: Vec<String> = std::env::args().collect();
                 if !explorer::instead::open(app.handle(), &args) && action_of(&args) == Some("taskmgr") {

@@ -16,6 +16,7 @@ import { Action, DockState, Group, TaskTarget, taskTargets, trayClickKind, click
 import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
 import { dockRegion, dockRects } from "./region";
+import { GlassShape, radiusOf, sendGlass, useGlass } from "../glass";
 import "./dock.css";
 
 const SCREEN = inTauri ? Number(getCurrentWindow().label.slice(5)) || 0 : 0;
@@ -155,6 +156,15 @@ export function Dock() {
   // Область, где окно принимает мышь: панель, открытый список и подсказка.
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const blurred = useGlass(settings);
+  const [putGlass] = useState(sendGlass);
+  // Выезжающая панель получает размытие, когда встанет на место.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (hidden || gone) return setSettled(false);
+    const timer = setTimeout(() => setSettled(true), SLIDE);
+    return () => clearTimeout(timer);
+  }, [hidden, gone]);
   const [region] = useState(() => dockRegion((rects, viewport) => call("dock_region", { rects, viewport }), console.error));
   const measure = useCallback((force = false) => {
     if (!root.current || !bar.current) return;
@@ -168,8 +178,10 @@ export function Dock() {
     const rects = dockRects(layout(bar.current),
       Array.from(root.current.querySelectorAll<HTMLElement>("[data-hit]"), layout),
       window.innerHeight, dock.edge === "top", away, side, hovered && dock.zoom ? 22 : side);
+    const shape = (el: HTMLElement): GlassShape => ({ ...layout(el), radius: radiusOf(el) });
+    putGlass(blurred && settled ? [shape(bar.current), ...Array.from(root.current.querySelectorAll<HTMLElement>("[data-hit]"), shape)] : [], window.devicePixelRatio);
     region.update(rects, { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio }, force);
-  }, [region, away, hovered, festive, dock.zoom, dock.edge]);
+  }, [region, putGlass, blurred, settled, away, hovered, festive, dock.zoom, dock.edge]);
   const measureLatest = useRef(measure);
   measureLatest.current = measure;
   useLayoutEffect(() => measure());

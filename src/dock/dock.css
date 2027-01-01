@@ -291,6 +291,11 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* Под размытым фоном карточка прозрачна так же, как панель. */
+[data-blur] .dock-popup {
+  background: color-mix(in srgb, var(--bg) var(--glass), transparent);
+}
+
 .is-top .dock-tip,
 .is-top .dock-popup {
   top: calc(var(--dock) + var(--gap) + 10px);

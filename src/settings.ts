@@ -161,6 +161,8 @@ export type Settings = {
   shape: "notch" | "capsule";
   islandColor: string;
   throughOpacity: number;
+  /** Размытый фон окон. */
+  blur: boolean;
   openDelay: number;
   closeDelay: number;
   showClock: boolean;
@@ -348,6 +350,7 @@ export const DEFAULTS: Settings = {
   shape: "notch",
   islandColor: "",
   throughOpacity: 45,
+  blur: false,
   openDelay: 150,
   closeDelay: 350,
   showClock: true,

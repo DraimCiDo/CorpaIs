@@ -12,6 +12,15 @@
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
+/* Размытие под окном делает Windows: странице остаётся полупрозрачный тон. */
+[data-blur] .tm {
+  background: color-mix(in srgb, color-mix(in srgb, var(--bg), var(--text) 5%) var(--veil, 68%), transparent);
+}
+
+/* Над тёмными обоями светлое окно иначе сереет. */
+[data-blur][data-theme="light"] .tm {
+  --veil: 82%;
+}
 [data-theme="light"] .tm {
   --warning: #b45309;
 }
@@ -197,6 +206,11 @@
   color: var(--dim);
   background: color-mix(in srgb, var(--bg), var(--text) 5%);
   box-shadow: 0 1px var(--card);
+}
+/* Строки не должны просвечивать сквозь шапку. */
+[data-blur] .tm-row.is-head {
+  background: color-mix(in srgb, var(--bg) 22%, transparent);
+  backdrop-filter: blur(14px);
 }
 .tm-row.is-head button {
   display: inline-flex;

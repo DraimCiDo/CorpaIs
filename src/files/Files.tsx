@@ -6,6 +6,7 @@ import { isDraggingOut } from "../drag";
 import { bytes } from "../format";
 import { PhonePanel } from "../PhonePanel";
 import { useSettings } from "../settings";
+import { useGlassWindow } from "../glass";
 import { addToShelf } from "../stores";
 import { Couple } from "./Couple";
 import { Choice, Dialog, Menu, NamesDialog, PackDialog, Password } from "./dialogs";
@@ -45,7 +46,7 @@ const look = (): Look => {
 const ARCHIVE = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|cab|iso)$/i;
 
 export function Files() {
-  useSettings();
+  useGlassWindow(useSettings().settings);
   const [places, setPlaces] = useState<Places | null>(null);
   const [tabs, setTabs] = useState<Tabs | null>(null);
   const [view, setView] = useState(look);

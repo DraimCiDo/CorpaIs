@@ -6,6 +6,7 @@ import { AgentId, AgentStatus, AiConfig, Devices, Player, SpeechStatus, Track, U
 import { CHARACTERS, Character, GROUPS, MOODS, Mood, hasBody } from "./Character";
 import { Art } from "./MusicPill";
 import { Settings, hotkeyFrom, useSettings } from "./settings";
+import { useGlassReady, withBlur } from "./glass";
 import { useStore } from "./store";
 import { SERVICES, ServiceId } from "./services";
 import { cancelSpeechDownload, downloadSpeech, useSpeechDownload } from "./speech";
@@ -60,6 +61,7 @@ function Players({ hidden, change }: { hidden: string[]; change: (hidden: string
 
 function Look({ settings, save, peek }: PageProps) {
   const [monitors, setMonitors] = useState<string[]>([]);
+  const glassReady = useGlassReady();
   useEffect(() => void call("monitors").then(setMonitors), []);
 
   /** Ползунок прозрачности: в настройках хранится непрозрачность. */
@@ -96,6 +98,10 @@ function Look({ settings, save, peek }: PageProps) {
         </Row>
         {transparency("Прозрачность свёрнутого", "opacityClosed", "Пилюля и её карточки")}
         {transparency("Прозрачность раскрытого", "opacityOpen")}
+        {!linux && (
+          <Switch title="Размытие фона" disabled={glassReady === false} on={settings.blur && glassReady !== false} change={(on) => save(withBlur(settings, on))}
+            note={glassReady === false ? "Нужна Windows 11 с включёнными «Эффектами прозрачности»: Параметры → Персонализация → Цвета" : "Остров, панель задач, Пуск, «Диспетчер» и «Файлы» становятся матовым стеклом. Насколько прозрачным — ползунки выше, у панели свой"} />
+        )}
       </Card>
 
       <Card title="Где стоит остров">

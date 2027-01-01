@@ -13,6 +13,7 @@ import { Character, Mood, characterSize, hasBody } from "./Character";
 import { tickAmbient } from "./ambient";
 import { Holiday } from "./Holiday";
 import { type Settings, holidayNow, useSettings } from "./settings";
+import { sendGlass, useGlass } from "./glass";
 import { useLive } from "./live";
 import { Front, NOTHING_IN_FRONT, canReveal, hideReason } from "./behavior";
 import { useTrack } from "./useTrack";
@@ -255,8 +256,12 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
   const ripple = (liquid && view === "closed" && !hidden && !gap) || view === "ask";
   const lampsRef = useRef<HTMLDivElement>(null);
-  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab });
-  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab };
+  const blurred = useGlass(settings);
+  const [putGlass] = useState(sendGlass);
+  /** Видно ли размытие: у спрятанного острова его нет, у выезжающего оно ждёт конца пути. */
+  const [frosted, setFrosted] = useState(false);
+  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab, frosted });
+  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab, frosted };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -338,6 +343,10 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         if (style.height !== height) style.height = height;
       }
 
+      const { gap: under, frosted } = state.current;
+      const round = Math.min(m.radius, m.height / 2);
+      putGlass(frosted ? [{ x: CENTER - m.width / 2, y: under, width: m.width, height: m.height, radius: under ? [round, round, round, round] : [0, 0, round, round] }] : [], window.devicePixelRatio);
+
       const settled =
         Math.abs(goal.width - m.width) < 0.2 &&
         Math.abs(goal.height - m.height) < 0.2 &&
@@ -362,6 +371,18 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
     if (view !== "open" && view !== "command") stopTyping();
     animate();
   }, [view, size.width, size.height, passing, strip, gap, ripple, settings.scale, animate]);
+
+  useEffect(() => {
+    if (!blurred || hidden) return setFrosted(false);
+    const timer = setTimeout(() => setFrosted(true), 220);
+    return () => clearTimeout(timer);
+  }, [blurred, hidden]);
+  useEffect(() => {
+    animate();
+    // Масштаб страницы меняется вместе с размером окна.
+    window.addEventListener("resize", animate);
+    return () => window.removeEventListener("resize", animate);
+  }, [frosted, animate]);
 
   // Край-эквалайзер: Rust присылает спектр, только пока его просят.
   useEffect(() => {

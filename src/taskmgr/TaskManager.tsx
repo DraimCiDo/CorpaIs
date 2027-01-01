@@ -4,6 +4,7 @@ import { Cable, CalendarClock, Cog, Gauge, HardDrive, History, LayoutList, LockK
 import { call } from "../bridge";
 import { linux } from "../platform";
 import { useSettings } from "../settings";
+import { useGlassWindow } from "../glass";
 import { usePoll } from "../usePoll";
 import { POINTS } from "./Graph";
 import { About, Totals, View, fromTasks } from "./model";
@@ -45,6 +46,7 @@ function useVisible(): boolean {
 
 export function TaskManager() {
   const { settings, save } = useSettings();
+  useGlassWindow(settings);
   const [page, setPage] = useState<PageId>("processes");
   const [view, setView] = useState<View | null>(null);
   const [about, setAbout] = useState<About | null>(null);
