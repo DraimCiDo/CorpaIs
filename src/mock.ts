@@ -89,6 +89,7 @@ export const answers: Record<string, unknown> = {
   all_apps: ["Блокнот", "Браузер", "Калькулятор", "Почта", "Steam", "Telegram"].map((name) => ({ name, target: `shell:AppsFolder\\${name}` })),
   replay_state: null,
   system_24h: true,
+  glass_ready: true,
   audio_devices: { outputs: [{ id: "1", name: "Динамики", default: true }], inputs: [{ id: "2", name: "Микрофон", default: true }] },
   app_volumes: [],
   media_players: [],

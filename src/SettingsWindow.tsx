@@ -7,6 +7,7 @@ import { AgentId, AgentStatus, AiConfig, Devices, Player, SpeechStatus, Track, U
 import { CHARACTERS, Character, GROUPS, MOODS, Mood, hasBody } from "./Character";
 import { Art } from "./MusicPill";
 import { Settings, hotkeyFrom, useSettings } from "./settings";
+import { useGlassReady, withBlur } from "./glass";
 import { useStore } from "./store";
 import { SERVICES, ServiceId } from "./services";
 import { cancelSpeechDownload, downloadSpeech, useSpeechDownload } from "./speech";
@@ -62,6 +63,7 @@ function Players({ hidden, change }: { hidden: string[]; change: (hidden: string
 
 function Look({ settings, save, peek }: PageProps) {
   const [monitors, setMonitors] = useState<string[]>([]);
+  const glassReady = useGlassReady();
   useEffect(() => void call("monitors").then(setMonitors), []);
 
   /** Ползунок прозрачности: в настройках хранится непрозрачность. */
@@ -98,6 +100,10 @@ function Look({ settings, save, peek }: PageProps) {
         </Row>
         {transparency(tr("Прозрачность свёрнутого", "Collapsed opacity"), "opacityClosed", tr("Пилюля и её карточки", "Pill and its cards"))}
         {transparency(tr("Прозрачность раскрытого", "Expanded opacity"), "opacityOpen")}
+        {!linux && (
+          <Switch title={tr("Размытие фона", "Background blur")} disabled={!settings.blur && glassReady !== true} on={settings.blur} change={(on) => save(withBlur(settings, on))}
+            note={glassReady === false ? tr("Нужна Windows 11 с включёнными «Эффектами прозрачности»: Параметры → Персонализация → Цвета", "Requires Windows 11 with Transparency effects enabled in Settings → Personalization → Colors") : tr("Остров, панель задач, Пуск, «Диспетчер» и «Файлы» становятся матовым стеклом. При включении плотность фона ограничивается 72%, но сохранённые значения прозрачности не меняются", "The island, taskbar, Start, Task Manager and Files get a frosted background. While enabled, background opacity is capped at 72% without changing saved opacity settings")} />
+        )}
       </Card>
 
       <Card title={tr("Где стоит остров", "Island position")}>

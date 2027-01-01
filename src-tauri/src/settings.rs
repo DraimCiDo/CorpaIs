@@ -151,6 +151,8 @@ pub struct Settings {
     /// Свой цвет острова «#rrggbb»; пусто — цвет темы.
     pub island_color: String,
     pub through_opacity: u32,
+    /// Размытый фон острова, панели задач и больших окон.
+    pub blur: bool,
     pub open_delay: u32,
     pub close_delay: u32,
     pub show_clock: bool,
@@ -280,6 +282,7 @@ impl Default for Settings {
             shape: "notch".into(),
             island_color: String::new(),
             through_opacity: 45,
+            blur: false,
             open_delay: 150,
             close_delay: 350,
             show_clock: true,

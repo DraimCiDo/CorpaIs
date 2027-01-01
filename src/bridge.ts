@@ -16,6 +16,7 @@ import type * as Past from "./taskmgr/history";
 import type * as Explorer from "./files/model";
 import type { Same } from "./files/groups";
 import type * as Pairs from "./files/pairs";
+import type * as Glass from "./glass";
 import type * as Transfers from "./files/transfer";
 import type { SpaceMap } from "./files/treemap";
 
@@ -224,6 +225,8 @@ type Commands = {
   switcher_mouse: [{ action: "pick" | "close" | "next" | "back" | "cancel"; id: number }, void];
   all_apps: [undefined, Found[]];
   set_hit_area: [{ area: Rect }, void];
+  glass_ready: [undefined, boolean];
+  glass_set: [{ shapes: Glass.GlassShape[]; fill: boolean }, void];
   set_typing: [{ on: boolean; giveBack: boolean }, void];
   load: [{ name: string }, string | null];
   save: [{ name: string; data: string }, void];

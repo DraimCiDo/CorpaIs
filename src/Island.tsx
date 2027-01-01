@@ -15,6 +15,7 @@ import { Character, Mood, characterSize, hasBody } from "./Character";
 import { tickAmbient } from "./ambient";
 import { Holiday } from "./Holiday";
 import { type Settings, holidayNow, useSettings } from "./settings";
+import { effectiveGlassOpacity, useGlass } from "./glass";
 import { useLive } from "./live";
 import { Front, NOTHING_IN_FRONT, canReveal, hideReason } from "./behavior";
 import { useTrack } from "./useTrack";
@@ -263,8 +264,11 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
   const ripple = enabled && ((liquid && view === "closed" && !hidden && !gap) || view === "ask");
   const lampsRef = useRef<HTMLDivElement>(null);
-  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab });
-  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab };
+  const { requested, painted, putGlass } = useGlass(settings);
+  /** Видно ли размытие: у спрятанного острова его нет, у выезжающего оно ждёт конца пути. */
+  const [frosted, setFrosted] = useState(false);
+  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab, frosted });
+  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab, frosted };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -350,6 +354,13 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         if (style.height !== height) style.height = height;
       }
 
+      const { gap: under, frosted, hidden, ripple: movingEdge } = state.current;
+      // A rectangular backdrop stays inside the pill's SVG; its animated river
+      // edge can dip a couple of pixels above the nominal bottom.
+      const height = movingEdge && !under ? Math.max(1, m.height - 2) : m.height;
+      const round = Math.min(m.radius, under ? height / 2 : height - 14, m.width / 2);
+      if (frosted && !hidden) putGlass([{ x: CENTER - m.width / 2, y: under, width: m.width, height, radius: under ? [round, round, round, round] : [0, 0, round, round] }], window.devicePixelRatio);
+
       const settled =
         Math.abs(goal.width - m.width) < 0.2 &&
         Math.abs(goal.height - m.height) < 0.2 &&
@@ -374,6 +385,22 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
     if (!enabled || (view !== "open" && view !== "command")) stopTyping();
     animate();
   }, [enabled, view, size.width, size.height, passing, strip, gap, ripple, settings.scale, animate]);
+
+  useEffect(() => {
+    if (!requested || hidden || !enabled) {
+      putGlass([], 1);
+      setFrosted(false);
+      return;
+    }
+    const timer = setTimeout(() => setFrosted(true), 220);
+    return () => clearTimeout(timer);
+  }, [requested, hidden, enabled, putGlass]);
+  useEffect(() => {
+    animate();
+    // Масштаб страницы меняется вместе с размером окна.
+    window.addEventListener("resize", animate);
+    return () => window.removeEventListener("resize", animate);
+  }, [frosted, animate]);
 
   // Край-эквалайзер: Rust присылает спектр, только пока его просят.
   useEffect(() => {
@@ -668,10 +695,10 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const [panelVisited, setPanelVisited] = useState(false);
   useEffect(() => { if (isOpen) setPanelVisited(true); }, [isOpen]);
   const tabs = TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id));
-  const fade =
-    (resting ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
+  const fade = effectiveGlassOpacity(
+    resting ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
       : view === "open" || view === "command" ? settings.opacityOpen
-      : settings.opacityClosed) / 100;
+      : settings.opacityClosed, painted && !hidden && enabled) / 100;
 
   return (
     <div data-island-enabled={enabled} hidden={!enabled} inert={!enabled} style={{ display: enabled ? "contents" : "none" }}>

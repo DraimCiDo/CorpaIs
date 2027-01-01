@@ -6,6 +6,7 @@ import QRCode from "qrcode";
 import { Account, Found, Recent, announce, call, subscribe } from "../bridge";
 import type { Result } from "../commands";
 import { useSettings } from "../settings";
+import { effectiveGlassOpacity, useGlass, visibleGlassShape } from "../glass";
 import { openSettings } from "../settingsPage";
 import { formatClock, isLight } from "../behavior";
 import { Kind, useSearch } from "../useSearch";
@@ -47,12 +48,44 @@ const CLEARED = "start-recent-since";
 export function StartMenu() {
   const { settings } = useSettings();
   const dock = settings.dock;
+  const { requested, painted, putGlass } = useGlass(settings);
+  const root = useRef<HTMLDivElement>(null);
   const latest = useRef(dock);
   latest.current = dock;
   const input = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>("start");
   const [shown, setShown] = useState(false);
   const [query, setQuery] = useState("");
+  // Плитки сперва выезжают, размытие встаёт под ними потом.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!shown) return setSettled(false);
+    const timer = setTimeout(() => setSettled(true), 190);
+    return () => clearTimeout(timer);
+  }, [shown]);
+  const measureGlass = () => {
+    const isles = requested && settled && shown ? root.current?.querySelectorAll<HTMLElement>(".start-isle") ?? [] : [];
+    putGlass(Array.from(isles, visibleGlassShape).filter((shape) => shape !== null), window.devicePixelRatio);
+  };
+  const glassMeasure = useRef(measureGlass);
+  glassMeasure.current = measureGlass;
+  useLayoutEffect(() => glassMeasure.current());
+  useEffect(() => {
+    const update = () => glassMeasure.current();
+    const observer = new ResizeObserver(update);
+    if (root.current) observer.observe(root.current);
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    let resolution: MediaQueryList;
+    const watchScale = () => {
+      resolution?.removeEventListener("change", watchScale);
+      resolution = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      resolution.addEventListener("change", watchScale);
+      update();
+    };
+    watchScale();
+    return () => { observer.disconnect(); window.removeEventListener("resize", update); window.removeEventListener("scroll", update, true); resolution.removeEventListener("change", watchScale); };
+  }, []);
   const [armed, setArmed] = useState("");
   const [qr, setQr] = useState("");
   const [all, setAll] = useState(false);
@@ -365,10 +398,11 @@ export function StartMenu() {
   const color = view === "search" ? dock.searchColor : dock.startColor;
   return (
     <div
+      ref={root}
       className={`start-window is-${view} is-${dock.edge}${shown ? " is-shown" : ""}${dock.startPlain ? " is-plain" : ""}`}
       data-theme={color ? (isLight(color) ? "light" : "dark") : undefined}
       style={{
-        "--glass": `${Math.max(dock.opacity, 80)}%`, "--cols": dock.startColumns, "--zoom": zoom,
+        "--glass": `${painted ? effectiveGlassOpacity(dock.opacity, true) : Math.max(dock.opacity, 80)}%`, "--cols": dock.startColumns, "--zoom": zoom,
         ...(color && { "--solid": color, "--bg": color }),
       } as CSSProperties}
       onKeyDown={onKeyDown}

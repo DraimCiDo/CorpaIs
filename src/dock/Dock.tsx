@@ -19,6 +19,7 @@ import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
 import { dockRegion, dockRects } from "./region";
 import { barCenter } from "./startAnchor";
+import { GlassShape, effectiveGlassOpacity, radiusOf, useGlass } from "../glass";
 import "./dock.css";
 
 const SCREEN = inTauri ? Number(getCurrentWindow().label.slice(5)) || 0 : 0;
@@ -170,6 +171,14 @@ export function Dock() {
   const startQueue = useRef<Promise<unknown>>(Promise.resolve());
   const anchorKey = useRef("");
   const anchorRevision = useRef(0);
+  const { requested, painted, putGlass } = useGlass(settings);
+  // Выезжающая панель получает размытие, когда встанет на место.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (hidden || gone) return setSettled(false);
+    const timer = setTimeout(() => setSettled(true), SLIDE);
+    return () => clearTimeout(timer);
+  }, [hidden, gone]);
   const [region] = useState(() => dockRegion((rects, viewport) => call("dock_region", { rects, viewport }), console.error));
   const measure = useCallback((force = false) => {
     if (!root.current || !bar.current) return;
@@ -183,6 +192,8 @@ export function Dock() {
     const rects = dockRects(layout(bar.current),
       Array.from(root.current.querySelectorAll<HTMLElement>("[data-hit]"), layout),
       window.innerHeight, dock.edge === "top", away, side, hovered && dock.zoom ? 22 : side);
+    const shape = (el: HTMLElement): GlassShape => ({ ...layout(el), radius: radiusOf(el) });
+    putGlass(requested && settled && !hidden && !gone ? [shape(bar.current), ...Array.from(root.current.querySelectorAll<HTMLElement>("[data-hit]"), shape)] : [], window.devicePixelRatio);
     region.update(rects, { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio }, force);
     if (!started) {
       if (anchorKey.current) { anchorKey.current = ""; anchorRevision.current++; }
@@ -204,7 +215,7 @@ export function Dock() {
         }
       });
     }
-  }, [region, away, hovered, festive, dock.zoom, dock.edge, dock.startSize, started, startAnchor]);
+  }, [region, putGlass, requested, settled, hidden, gone, away, hovered, festive, dock.zoom, dock.edge, dock.startSize, started, startAnchor]);
   const measureLatest = useRef(measure);
   measureLatest.current = measure;
   useLayoutEffect(() => measure());
@@ -460,7 +471,7 @@ export function Dock() {
     "--zoom": dock.icon / 100,
     "--icon": `${Math.round(dock.size * 0.56 * (dock.icon / 100))}px`,
     "--gap": `${dock.shape === "island" ? dock.gap : 0}px`,
-    "--glass": `${dock.opacity}%`,
+    "--glass": `${effectiveGlassOpacity(dock.opacity, painted)}%`,
     "--along": 0.5 + dock.offset / 100,
   } as CSSProperties;
   const opened = popup && "key" in popup ? groups.find((g) => g.key === popup.key) : undefined;
