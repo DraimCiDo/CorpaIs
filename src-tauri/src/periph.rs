@@ -283,7 +283,7 @@ pub fn device_report() -> Result<String, String> {
         .collect();
     lines.sort();
     lines.dedup();
-    let mut report = format!("CorpaIs {} · HID\n{}\n\nЗаряд, который видит CorpaIs:\n", env!("CARGO_PKG_VERSION"), lines.join("\n"));
+    let mut report = crate::trf!("CorpaIs {} · HID\n{}\n\nЗаряд, который видит CorpaIs:\n", "CorpaIs {} · HID\n{}\n\nBattery levels detected by CorpaIs:\n", env!("CARGO_PKG_VERSION"), lines.join("\n"));
     for p in read_all() {
         report.push_str(&format!("{} {}% ({})\n", p.name, p.level, p.kind));
     }

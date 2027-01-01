@@ -36,13 +36,13 @@ fn quoted(path: &str) -> String {
 
 fn entry(exe: &str, extra: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=CorpaIs\nComment=Динамический остров\nExec={}\nIcon=corpais\nTerminal=false\n{extra}",
+        "[Desktop Entry]\nType=Application\nName=CorpaIs\nComment=Dynamic island\nComment[ru]=Динамический остров\nExec={}\nIcon=corpais\nTerminal=false\n{extra}",
         quoted(exe)
     )
 }
 
 pub fn set_autostart(on: bool) -> Result<(), String> {
-    let folder = dirs::config_dir().ok_or("Не найдена папка настроек")?.join("autostart");
+    let folder = dirs::config_dir().ok_or(crate::i18n::tr("Не найдена папка настроек", "Settings directory not found"))?.join("autostart");
     let file = folder.join(format!("{APP_ID}.desktop"));
     if !on {
         return match fs::remove_file(file) {

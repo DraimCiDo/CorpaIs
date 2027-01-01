@@ -95,7 +95,7 @@ pub fn instead_set(what: String, on: bool) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn tm_windows() -> Result<(), String> {
     if instead::tasks_ours() {
-        return standin::windows_own().map(drop).map_err(|e| format!("Диспетчер Windows не открылся: {e}"));
+        return standin::windows_own().map(drop).map_err(|e| crate::trf!("Диспетчер Windows не открылся: {e}", "Windows Task Manager did not open: {e}"));
     }
     crate::launcher::open("taskmgr.exe")
 }
