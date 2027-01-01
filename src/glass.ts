@@ -154,9 +154,15 @@ export function visibleGlassShape(el: HTMLElement): GlassShape | null {
   const { x, y, width, height } = el.getBoundingClientRect();
   let shape = clipGlassShape({ x, y, width, height, radius: radiusOf(el) }, { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
   for (let ancestor = el.parentElement; shape && ancestor; ancestor = ancestor.parentElement) {
+    // The viewport has already been intersected above. A fixed-position app
+    // can legitimately live inside a zero-height html/body.
+    if (ancestor === document.body || ancestor === document.documentElement) break;
     const css = getComputedStyle(ancestor);
     const clipX = css.overflowX !== "visible", clipY = css.overflowY !== "visible";
-    if (!clipX && !clipY) continue;
+    if (!clipX && !clipY) {
+      if (css.position === "fixed") break;
+      continue;
+    }
     const rect = ancestor.getBoundingClientRect();
     const sx = ancestor.offsetWidth ? rect.width / ancestor.offsetWidth : 1;
     const sy = ancestor.offsetHeight ? rect.height / ancestor.offsetHeight : 1;
@@ -166,6 +172,7 @@ export function visibleGlassShape(el: HTMLElement): GlassShape | null {
       width: clipX ? ancestor.clientWidth * sx : shape.width,
       height: clipY ? ancestor.clientHeight * sy : shape.height,
     });
+    if (css.position === "fixed") break;
   }
   return shape;
 }

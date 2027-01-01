@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { clipGlassShape, corner, effectiveGlassOpacity, GlassShape, glassSender, withBlur } from "./glass";
+import { clipGlassShape, corner, effectiveGlassOpacity, GlassShape, glassSender, visibleGlassShape, withBlur } from "./glass";
 import { DEFAULTS } from "./settings";
 
 vi.mock("./bridge", () => ({ call: async () => undefined, subscribe: () => () => {}, inTauri: false }));
@@ -98,4 +98,26 @@ test("backdrop shapes cannot paint outside their scroll viewport", () => {
   expect(clipGlassShape(pane, { x: 0, y: 7, width: 100, height: 82 })).toEqual({ x: 0, y: 12, width: 100, height: 77, radius: [20, 20, 20, 20] });
   expect(clipGlassShape(pane, { x: 0, y: 90, width: 100, height: 4 })?.radius).toEqual([2, 2, 2, 2]);
   expect(clipGlassShape(pane, { x: 0, y: 120, width: 100, height: 82 })).toBe(null);
+});
+
+test("fixed Start still has visible glass inside a zero-height body and clips its scrolling panes", () => {
+  const box = (x: number, y: number, width: number, height: number, parentElement: HTMLElement | null, position = "static", overflow = "visible") => ({
+    parentElement, getBoundingClientRect: () => ({ x, y, width, height }),
+    offsetWidth: width, offsetHeight: height, clientWidth: width, clientHeight: height,
+    clientLeft: 0, clientTop: 0,
+    css: { position, overflowX: overflow, overflowY: overflow, borderTopLeftRadius: "0px", borderTopRightRadius: "0px", borderBottomRightRadius: "0px", borderBottomLeftRadius: "0px" },
+  }) as unknown as HTMLElement;
+  const html = box(0, 0, 100, 0, null, "static", "hidden");
+  const body = box(0, 0, 100, 0, html, "static", "hidden");
+  const root = box(0, 0, 100, 100, body, "fixed");
+  const scroll = box(8, 8, 84, 64, root, "static", "auto");
+  const content = box(8, 48, 84, 70, scroll);
+  const footer = box(8, 80, 84, 12, root);
+  vi.stubGlobal("document", { documentElement: html, body });
+  vi.stubGlobal("window", { innerWidth: 100, innerHeight: 100 });
+  vi.stubGlobal("getComputedStyle", (el: HTMLElement) => (el as HTMLElement & { css: CSSStyleDeclaration }).css);
+  try {
+    expect(visibleGlassShape(content)).toEqual({ x: 8, y: 48, width: 84, height: 24, radius: [0, 0, 0, 0] });
+    expect(visibleGlassShape(footer)).toEqual({ x: 8, y: 80, width: 84, height: 12, radius: [0, 0, 0, 0] });
+  } finally { vi.unstubAllGlobals(); }
 });
