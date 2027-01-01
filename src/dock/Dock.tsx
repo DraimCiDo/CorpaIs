@@ -12,7 +12,7 @@ import { AppIcon } from "./AppIcon";
 import { ClockPanel } from "./ClockPanel";
 import { DockHoliday } from "./DockHoliday";
 import { WindowCards } from "./WindowCards";
-import { Action, DockState, Group, TaskTarget, taskTargets, trayClickKind, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
+import { Action, DockState, Group, TaskTarget, taskTargets, trayClickKind, appContextAction, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
 import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
 import { dockRegion, dockRects } from "./region";
@@ -503,8 +503,10 @@ export function Dock() {
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
+                    const x = middleOf(e.currentTarget);
+                    if (appContextAction(e) === "launch") return act(group, { do: "launch" }, x);
                     setTip(null);
-                    setPopup({ kind: "app", key: group.key, x: middleOf(e.currentTarget) });
+                    setPopup({ kind: "app", key: group.key, x });
                   }}
                 >
                   <AppIcon app={group.app || (group.pin && !group.exe ? group.pin.target : "")} exe={group.exe} window={group.windows[0]?.id} size={Math.round(dock.size * 0.56 * (dock.icon / 100))} />

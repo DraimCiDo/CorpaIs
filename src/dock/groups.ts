@@ -88,6 +88,11 @@ export function clickAction({ windows }: Pick<Group, "windows">): Action {
   return { do: only.active && !only.minimized ? "minimize" : "activate", id: only.id };
 }
 
+/** Только Shift + правая кнопка на программе. Shift+F10 и клавиша меню остаются меню. */
+export function appContextAction(e: Pick<MouseEvent, "button" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey">): "launch" | "menu" {
+  return e.button === 2 && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey ? "launch" : "menu";
+}
+
 /** Win+цифра: следующее окно программы по кругу. */
 export function numberAction({ windows }: Pick<Group, "windows">): Action {
   const front = windows.findIndex((w) => w.active && !w.minimized);
