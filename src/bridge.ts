@@ -210,7 +210,8 @@ type Commands = {
   dock_pins_update: [{ scope: PinScope; operation: PinOperation }, void];
   dock_system: [{ what: "start" | "search" | "desktop" | "network" | "sound" | "clock" | "taskmgr" }, void];
   dock_watch_outside: [{ on: boolean; dragging?: boolean; revision?: number }, void];
-  start_toggle: [{ view: "start" | "search"; x: number; inset: number }, void];
+  start_toggle: [{ view: "start" | "search"; x: number; inset: number; viewport: DockViewport }, void];
+  start_reposition: [{ x: number; inset: number; viewport: DockViewport }, void];
   start_view: [undefined, "start" | "search"];
   start_hidden: [undefined, void];
   recent_files: [undefined, Recent[]];

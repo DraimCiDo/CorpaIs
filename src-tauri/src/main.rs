@@ -326,6 +326,8 @@ fn main() {
             #[cfg(windows)]
             taskbar::start_toggle,
             #[cfg(windows)]
+            taskbar::start_reposition,
+            #[cfg(windows)]
             taskbar::start_hidden,
             #[cfg(windows)]
             taskbar::start_view,

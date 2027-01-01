@@ -18,6 +18,7 @@ import { pinLaunch, pinIndex, updatePins } from "./pins";
 import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
 import { dockRegion, dockRects } from "./region";
+import { barCenter } from "./startAnchor";
 import "./dock.css";
 
 const SCREEN = inTauri ? Number(getCurrentWindow().label.slice(5)) || 0 : 0;
@@ -161,6 +162,14 @@ export function Dock() {
   // Область, где окно принимает мышь: панель, открытый список и подсказка.
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const inset = dock.size + dock.gap * (dock.shape === "island" ? 1 : 0) + 8;
+  const startAnchor = useCallback(() => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio };
+    return { x: barCenter(bar.current?.getBoundingClientRect() ?? null, viewport.width), inset, viewport };
+  }, [inset]);
+  const startQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const anchorKey = useRef("");
+  const anchorRevision = useRef(0);
   const [region] = useState(() => dockRegion((rects, viewport) => call("dock_region", { rects, viewport }), console.error));
   const measure = useCallback((force = false) => {
     if (!root.current || !bar.current) return;
@@ -175,11 +184,31 @@ export function Dock() {
       Array.from(root.current.querySelectorAll<HTMLElement>("[data-hit]"), layout),
       window.innerHeight, dock.edge === "top", away, side, hovered && dock.zoom ? 22 : side);
     region.update(rects, { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio }, force);
-  }, [region, away, hovered, festive, dock.zoom, dock.edge]);
+    if (!started) {
+      if (anchorKey.current) { anchorKey.current = ""; anchorRevision.current++; }
+      return;
+    }
+    const anchor = startAnchor();
+    const key = JSON.stringify([anchor, dock.startSize, dock.edge]);
+    if (key !== anchorKey.current || force) {
+      anchorKey.current = key;
+      const revision = ++anchorRevision.current;
+      // Coalesce resize and DPI events while a previous IPC move is outstanding.
+      // Rust ignores this command for Search and for docks other than the opener.
+      startQueue.current = startQueue.current.catch(() => {}).then(async () => {
+        if (revision !== anchorRevision.current) return;
+        try { await call("start_reposition", anchor); }
+        catch (error) {
+          if (revision === anchorRevision.current) anchorKey.current = "";
+          console.error(error);
+        }
+      });
+    }
+  }, [region, away, hovered, festive, dock.zoom, dock.edge, dock.startSize, started, startAnchor]);
   const measureLatest = useRef(measure);
   measureLatest.current = measure;
   useLayoutEffect(() => measure());
-  useEffect(() => () => region.dispose(), [region]);
+  useEffect(() => () => { anchorRevision.current++; region.dispose(); }, [region]);
   useEffect(() => {
     const remeasure = () => measureLatest.current();
     const watcher = new ResizeObserver(remeasure);
@@ -261,14 +290,12 @@ export function Dock() {
     }
   };
 
-  const inset = dock.size + dock.gap * (dock.shape === "island" ? 1 : 0) + 8;
   const openStart = (view: "start" | "search") => {
     setPopup(null);
     setTip(null);
     const own = view === "start" ? dock.startOpens : dock.searchOpens;
     if (own === "windows") return void call("dock_system", { what: view }).catch(fail);
-    const button = root.current?.querySelector(`[data-open=${view}]`) ?? bar.current!;
-    call("start_toggle", { view, x: middleOf(button), inset }).catch(fail);
+    call("start_toggle", { view, ...startAnchor() }).catch(fail);
   };
   const latest = useRef({ groups, openStart, act });
   latest.current = { groups, openStart, act };
