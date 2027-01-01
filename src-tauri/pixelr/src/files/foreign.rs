@@ -99,7 +99,7 @@ pub fn windows_tar() -> Option<PathBuf> {
 /// Unpacks an archive into `root` with it, which is new and ours, and counts the
 /// files as they come.
 pub fn tar_out(archive: &Path, root: &Path, progress: &Progress) -> Result<(), Fail> {
-    let tar = windows_tar().ok_or_else(|| Fail::Other("В Windows нет программы tar".into()))?;
+    let tar = windows_tar().ok_or_else(|| Fail::Other(crate::i18n::tr("В Windows нет программы tar", "Windows has no tar program").into()))?;
     // It names each file on its error output, so one can count along.
     let mut child = Command::new(tar).arg("-xvkf").arg(archive).arg("-C").arg(root).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
     let _with_us = Leash::on(&child);
@@ -116,7 +116,7 @@ pub fn tar_out(archive: &Path, root: &Path, progress: &Progress) -> Result<(), F
         }
         line.clear();
     }
-    if child.wait()?.success() { Ok(()) } else { Err(Fail::Other("tar из Windows распаковал не всё".into())) }
+    if child.wait()?.success() { Ok(()) } else { Err(Fail::Other(crate::i18n::tr("tar из Windows распаковал не всё", "Windows tar did not extract everything").into())) }
 }
 
 fn helper(archive: &Path) -> Result<Helper, Fail> {
@@ -129,7 +129,7 @@ fn helper(archive: &Path) -> Result<Helper, Fail> {
     {
         return Ok(Helper::Tar(tar));
     }
-    Err(Fail::Other(format!("Файлы .{end} открываются с помощью 7-Zip, а он не установлен")))
+    Err(Fail::Other(crate::trf!("Файлы .{end} открываются с помощью 7-Zip, а он не установлен", ".{end} files require 7-Zip, which is not installed")))
 }
 
 /// What is in it.
@@ -279,9 +279,9 @@ fn why(said: &str, had_password: bool) -> Fail {
         return if had_password { Fail::WrongPassword } else { Fail::NeedsPassword };
     }
     if said.contains("Cannot open the file as archive") || said.contains("Can't open as archive") {
-        return Fail::Other("Это не архив, или он повреждён".into());
+        return Fail::Other(crate::i18n::tr("Это не архив, или он повреждён", "This is not an archive, or it is damaged").into());
     }
-    let first = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Не открывается");
+    let first = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(crate::i18n::tr("Не открывается", "Cannot open"));
     Fail::Other(first.trim_start_matches("ERROR: ").to_string())
 }
 

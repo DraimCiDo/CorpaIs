@@ -1,8 +1,12 @@
 //! Ярлыки на «Главной» и запуск программ.
 
+use crate::patience::aside;
+#[cfg(windows)]
+use crate::patience::Slots;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -50,22 +54,26 @@ pub struct ShortcutView {
 pub struct Launcher {
     file: PathBuf,
     items: Mutex<Vec<Shortcut>>,
+    defaults_only: AtomicBool,
 }
 
 impl Launcher {
     pub fn load(file: PathBuf) -> Self {
         let items = fs::read(&file)
             .ok()
-            .and_then(|data| serde_json::from_slice(&data).ok())
-            .unwrap_or_else(defaults);
+            .and_then(|data| serde_json::from_slice(&data).ok());
         Self {
             file,
-            items: Mutex::new(items),
+            defaults_only: AtomicBool::new(items.is_none()),
+            items: Mutex::new(items.unwrap_or_else(defaults)),
         }
     }
 
     fn change(&self, edit: impl FnOnce(&mut Vec<Shortcut>)) -> Result<(), String> {
         let mut items = self.items.lock().map_err(|e| e.to_string())?;
+        if self.defaults_only.swap(false, Ordering::Relaxed) {
+            for item in &mut *items { item.name = default_label(&item.name); }
+        }
         edit(&mut items);
         let data = serde_json::to_vec_pretty(&*items).map_err(|e| e.to_string())?;
         fs::write(&self.file, data).map_err(|e| e.to_string())
@@ -76,10 +84,10 @@ impl Launcher {
 fn defaults() -> Vec<Shortcut> {
     let windows = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
     [
-        ("Проводник", r"explorer.exe"),
-        ("Блокнот", r"System32\notepad.exe"),
+        (crate::i18n::tr("Проводник", "File Explorer"), r"explorer.exe"),
+        (crate::i18n::tr("Блокнот", "Notepad"), r"System32\notepad.exe"),
         ("PowerShell", r"System32\WindowsPowerShell\v1.0\powershell.exe"),
-        ("Диспетчер задач", r"System32\Taskmgr.exe"),
+        (crate::i18n::tr("Диспетчер задач", "Task Manager"), r"System32\Taskmgr.exe"),
     ]
     .into_iter()
     .map(|(name, path)| Shortcut {
@@ -87,6 +95,17 @@ fn defaults() -> Vec<Shortcut> {
         target: format!(r"{windows}\{path}"),
     })
     .collect()
+}
+
+fn default_label(name: &str) -> String {
+    for (ru, en) in [
+        ("Проводник", "File Explorer"), ("Блокнот", "Notepad"), ("Диспетчер задач", "Task Manager"),
+        ("Файлы", "Files"), ("Редактор", "Editor"), ("Терминал", "Terminal"),
+        ("Системный монитор", "System Monitor"),
+    ] {
+        if name == ru || name == en { return crate::i18n::tr(ru, en).into(); }
+    }
+    name.into()
 }
 
 fn is_link(target: &str) -> bool {
@@ -126,9 +145,20 @@ pub fn file_image(path: &str, size: i32, content: bool) -> Option<String> {
 
 #[cfg(windows)]
 fn shell_image(path: &str, size: i32, flags: SIIGBF) -> Option<String> {
-    // Свой поток: в общем другая команда могла включить режим COM, в котором
-    // оболочка вместо значка игры отдаёт пустой лист.
-    std::thread::scope(|scope| scope.spawn(|| read_image(path, size, flags)).join().ok().flatten())
+    // A slow Shell extension must not create unlimited workers. Reserve a
+    // slot before starting, then release it only when the worker actually exits.
+    static IMAGE_WORKERS: Slots = Slots::new(8);
+    let permit = IMAGE_WORKERS.try_take()?;
+    // The dedicated thread also keeps its own COM apartment.
+    let (answer, wait) = std::sync::mpsc::channel();
+    let path = path.to_string();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let _permit = permit;
+            let _ = answer.send(read_image(&path, size, flags));
+        })
+        .ok()?;
+    wait.recv_timeout(std::time::Duration::from_secs(8)).ok().flatten()
 }
 
 #[cfg(windows)]
@@ -219,54 +249,67 @@ pub fn open_as(target: &str, admin: bool) -> Result<(), String> {
     };
     // Значения до 32 включительно — коды ошибок.
     if result.0 as isize <= 32 {
-        return Err("Не удалось открыть".into());
+        return Err(crate::i18n::tr("Не удалось открыть", "Could not open").into());
     }
     Ok(())
 }
 
 #[tauri::command(async)]
 pub fn shortcuts(launcher: State<'_, Launcher>) -> Result<Vec<ShortcutView>, String> {
-    let items = launcher.items.lock().map_err(|e| e.to_string())?.clone();
-    Ok(items
-        .into_iter()
-        .map(|item| ShortcutView {
-            icon: if is_link(&item.target) {
-                None
-            } else {
-                icon(&item.target)
-            },
-            name: item.name,
-            target: item.target,
-        })
-        .collect())
+    aside(|| {
+        let items = {
+            let items = launcher.items.lock().map_err(|e| e.to_string())?;
+            let mut items = items.clone();
+            if launcher.defaults_only.load(Ordering::Relaxed) {
+                for item in &mut items { item.name = default_label(&item.name); }
+            }
+            items
+        };
+        Ok(items
+            .into_iter()
+            .map(|item| ShortcutView {
+                icon: if is_link(&item.target) {
+                    None
+                } else {
+                    icon(&item.target)
+                },
+                name: item.name,
+                target: item.target,
+            })
+            .collect())
+    })
 }
 
 /// Запускает только то, что уже есть в лаунчере.
 #[tauri::command(async)]
 pub fn shortcut_open(index: usize, launcher: State<'_, Launcher>) -> Result<(), String> {
-    let target = launcher
-        .items
-        .lock()
-        .map_err(|e| e.to_string())?
-        .get(index)
-        .map(|item| item.target.clone())
-        .ok_or("Нет такого ярлыка")?;
-    open(&target)
+    aside(|| {
+        let target = launcher
+            .items
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(index)
+            .map(|item| item.target.clone())
+            .ok_or(crate::i18n::tr("Нет такого ярлыка", "Shortcut not found"))?;
+        open(&target)
+    })
 }
 
 #[tauri::command(async)]
 pub fn shortcut_pick(app: AppHandle, launcher: State<'_, Launcher>) -> Result<(), String> {
-    let Some(file) = app.dialog().file().set_title("Добавить в лаунчер").blocking_pick_file()
-    else {
-        return Ok(());
-    };
-    let path = file.into_path().map_err(|e| e.to_string())?;
-    let name = path
-        .file_stem()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let target = path.to_string_lossy().into_owned();
-    launcher.change(|items| items.push(Shortcut { name, target }))
+    aside(|| {
+        let Some(file) = app.dialog().file().set_title(crate::i18n::tr("Добавить в лаунчер", "Add to launcher")).blocking_pick_file()
+        else {
+            return Ok(());
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        let name = path
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let target = path.to_string_lossy().into_owned();
+        launcher.change(|items| items.push(Shortcut { name, target }))
+    })
 }
 
 #[tauri::command(async)]

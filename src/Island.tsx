@@ -1,9 +1,11 @@
+import { tr } from "./islandI18n";
 import { CSSProperties, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePoll } from "./usePoll";
 import { observe } from "./startup";
 import { coverColor, normalize, wavePath } from "./wave";
 import { AudioLines, Pin, Settings2, TriangleAlert } from "lucide-react";
 import { TABS } from "./tabs/list";
+import { quickPanelSize } from "./tabs/quickControls";
 import { Battery, Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
 import { ASK_WIDTH, AskCard } from "./AskCard";
 import { Card } from "./Card";
@@ -13,6 +15,7 @@ import { Character, Mood, characterSize, hasBody } from "./Character";
 import { tickAmbient } from "./ambient";
 import { Holiday } from "./Holiday";
 import { type Settings, holidayNow, useSettings } from "./settings";
+import { effectiveGlassOpacity, useGlass } from "./glass";
 import { useLive } from "./live";
 import { Front, NOTHING_IN_FRONT, canReveal, hideReason } from "./behavior";
 import { useTrack } from "./useTrack";
@@ -126,10 +129,11 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const shelved = useStore(shelfStore).length;
 
   const { settings, save, ready: settingsReady } = useSettings(true, initialSettings);
+  const enabled = settingsReady && settings.islandEnabled;
   const live = useLive(setError, settings);
   const obs = useObs(settings.obs, settings.obsPort, settings.obsPassword);
-  const latestSettings = useRef({ settings, save });
-  latestSettings.current = { settings, save };
+  const latestSettings = useRef({ settings, save, enabled });
+  latestSettings.current = { settings, save, enabled };
   const [revealed, setRevealed] = useState(false);
   const [front, setFront] = useState<Front>(initialFront ?? NOTHING_IN_FRONT);
   const [frontReady, setFrontReady] = useState(Boolean(initialFront));
@@ -141,16 +145,18 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const [asleep, setAsleep] = useState(false);
   const alert = schedule.alerts[0];
   const recorders = useRecorders({
+    islandEnabled: enabled,
     onError: setError,
     // Сказанное голосом открывает командную строку с этим текстом.
     onCommandText: (text) => {
+      if (!latestSettings.current.enabled) return;
       setSpoken(text.replace(/[.!?]+$/, ""));
       setOpen(false);
       setCommand(true);
     },
-    onText: (text) => live.show({ kind: "voice", title: text, note: "Надиктовано · в буфере", value: text, time: 10_000 }),
-    onVideo: (path) => live.show({ kind: "video", title: "Запись готова", note: fileName(path), value: path, time: 10_000 }),
-    onSpeechReady: () => live.show({ kind: "voice", title: "Голос готов", note: "Нажмите сочетание ещё раз и говорите", time: 10_000 }),
+    onText: (text) => live.show({ kind: "voice", title: text, note: tr("Надиктовано · в буфере", "Dictated · copied"), value: text, time: 10_000 }),
+    onVideo: (path) => live.show({ kind: "video", title: tr("Запись готова", "Recording ready"), note: fileName(path), value: path, time: 10_000 }),
+    onSpeechReady: () => live.show({ kind: "voice", title: tr("Голос готов", "Voice ready"), note: tr("Нажмите сочетание ещё раз и говорите", "Press the shortcut again and speak"), time: 10_000 }),
   });
   const { forecast } = useForecast();
   const recording = recorders.voice !== null || recorders.recording !== null;
@@ -168,7 +174,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   // «Отдельно»: загрузка встаёт и на место плеера.
   const player = track !== null && (track.playing || sounding) && (lyricsOn || settings.pillMusic === "mini")
     && !(live.download && settings.downloadStyle === "separate");
-  const view: View = command ? "command" : trimming ? "replay" : open ? "open" : ask ? "ask" : error ? "error" : alert ? "card"
+  const view: View = !enabled ? "closed" : command ? "command" : trimming ? "replay" : open ? "open" : ask ? "ask" : error ? "error" : alert ? "card"
     : live.notice?.kind === "copied" ? "copied"
     : live.notice && !chip && !level ? "card"
     : level ? "level"
@@ -183,7 +189,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const { show } = live;
   useEffect(() => {
     if (soon && settings.rainWarning) {
-      show({ kind: "rain", title: `${soon} в течение часа`, note: `Сейчас ${temperature(forecast.now.temperature)}`, time: 12_000 });
+      show({ kind: "rain", title: tr(`${soon} в течение часа`, `${soon === "Дождь" ? "Rain" : "Snow"} within an hour`), note: tr(`Сейчас ${temperature(forecast.now.temperature)}`, `Now: ${temperature(forecast.now.temperature)}`), time: 12_000 });
     }
   }, [soon, show]);
   const thinking = useBusy() !== null;
@@ -205,18 +211,21 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const [waveColor, setWaveColor] = useState("");
   const waving = Boolean(track?.playing) && (settings.edgeSpectrum || settings.character === "liquid" || settings.liquidUnder);
 
-  const openHeight = tab === "home" && settings.homePlayer === "compact" && !settings.hiddenBlocks.includes("player") ? COMPACT_HOME : SIZES.open.height;
+  const quick = tab === "controls";
+  const quickSize = quickPanelSize(window.screen.availWidth || window.screen.width, window.screen.availHeight || window.screen.height, settings.scale);
+  const openWidth = quick ? quickSize.width : SIZES.open.width;
+  const openHeight = quick ? quickSize.height : tab === "home" && settings.homePlayer === "compact" && !settings.hiddenBlocks.includes("player") ? COMPACT_HOME : SIZES.open.height;
   const playerWidth = lines.length ? PLAYER_WIDE : PLAYER.width;
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth, height: closedHeight }
     : view === "ask" ? { ...SIZES.ask, height: askHeight }
     : view === "player" ? { ...PLAYER, width: playerWidth, height: PLAYER.height + (pillHeight && pillHeight + 8) }
-    : view === "open" ? { ...SIZES.open, height: openHeight }
+    : view === "open" ? { ...SIZES.open, width: openWidth, height: openHeight }
     : SIZES[view];
   // Прячется только свёрнутый остров: карточки, команды и запись выходят сами.
   const reason = resting ? hideReason(settings, front, Boolean(track?.playing)) : null;
   const revealable = canReveal(reason, settings);
-  const hidden = reason !== null && !(revealed && revealable);
-  const listening = waving && !hidden && !hidden0(settings, front) && (resting || view === "open");
+  const hidden = !enabled || (reason !== null && !(revealed && revealable));
+  const listening = enabled && waving && !hidden && !hidden0(settings, front) && (resting || view === "open");
   // Цвет обложки нужен и волне, и столбикам в пилюле.
   const waveArt = hidden ? null : track?.art;
   useEffect(() => {
@@ -230,7 +239,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   }, [waveArt]);
   const gap = settings.shape === "capsule" ? settings.gap : 0;
   const holiday = holidayNow(settings, new Date());
-  const festive = holiday && settings.holidayPlace !== "dock";
+  const festive = enabled && holiday && settings.holidayPlace !== "dock";
   useEffect(() => { if (policyReady) void call("snow_set", { on: holiday && settings.screenSnow && !front.fullscreen }); }, [policyReady, holiday, settings.screenSnow, front.fullscreen]);
 
   // Короткая радость после удачного действия.
@@ -245,18 +254,21 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const passing = resting && (settings.through || hidden);
   // В Linux курсор вне области ввода не виден вовсе: чтобы вызвать спрятанный
   // остров, у края остаётся тонкая полоска.
-  const strip = linux && hidden && revealable;
-  const area = passing
+  const strip = enabled && linux && hidden && revealable;
+  const area = !enabled ? { x: 0, y: 0, width: 0, height: 0 } : passing
     ? { x: CENTER - size.width / 2, y: 0, width: strip ? size.width : 0, height: strip ? 2 : 0 }
     : hitRect({ ...size, height: size.height + gap }, resting || view === "strip" ? 4 : 16);
 
   const pathRef = useRef<SVGPathElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<Cursor>({ x: -999, y: -999 });
-  const ripple = (liquid && view === "closed" && !hidden && !gap) || view === "ask";
+  const ripple = enabled && ((liquid && view === "closed" && !hidden && !gap) || view === "ask");
   const lampsRef = useRef<HTMLDivElement>(null);
-  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab });
-  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab };
+  const { requested, painted, putGlass } = useGlass(settings);
+  /** Видно ли размытие: у спрятанного острова его нет, у выезжающего оно ждёт конца пути. */
+  const [frosted, setFrosted] = useState(false);
+  const state = useRef({ view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab, frosted });
+  state.current = { view, resting, pinned, size, area, passing, hidden, revealable, gap, liquid, ripple, tab, frosted };
 
   const motion = useRef({ ...SIZES.closed, vw: 0, vh: 0, pull: 0 });
   const frame = useRef(0);
@@ -269,16 +281,19 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
     setCommand(false);
   }, []);
   const toggleCommand = useCallback(() => {
+    if (!latestSettings.current.enabled) return;
     setOpen(false);
     setCommand(true);
   }, []);
   const translate = useCallback((text: string) => {
+    if (!latestSettings.current.enabled) return;
     setService("island");
     void send("island", `Переведи на русский, а если уже на русском — на английский:\n\n${text}`);
     setTab("chat");
     setOpen(true);
   }, []);
   const openTab = useCallback((id: string) => {
+    if (!latestSettings.current.enabled) return;
     stopTyping();
     setCommand(false);
     if (id === "text") setTextVisited(true);
@@ -289,10 +304,11 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
 
   // Пружина для размеров. Цикл останавливается, когда всё пришло в покой.
   const animate = useCallback(() => {
-    if (frame.current) return;
+    if (frame.current || !latestSettings.current.enabled) return;
     let last = performance.now();
 
     const step = (now: number) => {
+      if (!latestSettings.current.enabled) { frame.current = 0; return; }
       const dt = Math.min((now - last) / 1000, 1 / 30);
       last = now;
       const m = motion.current;
@@ -338,6 +354,13 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         if (style.height !== height) style.height = height;
       }
 
+      const { gap: under, frosted, hidden, ripple: movingEdge } = state.current;
+      // A rectangular backdrop stays inside the pill's SVG; its animated river
+      // edge can dip a couple of pixels above the nominal bottom.
+      const height = movingEdge && !under ? Math.max(1, m.height - 2) : m.height;
+      const round = Math.min(m.radius, under ? height / 2 : height - 14, m.width / 2);
+      if (frosted && !hidden) putGlass([{ x: CENTER - m.width / 2, y: under, width: m.width, height, radius: under ? [round, round, round, round] : [0, 0, round, round] }], window.devicePixelRatio);
+
       const settled =
         Math.abs(goal.width - m.width) < 0.2 &&
         Math.abs(goal.height - m.height) < 0.2 &&
@@ -359,9 +382,25 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
 
   useEffect(() => {
     void call("set_hit_area", { area: state.current.area });
-    if (view !== "open" && view !== "command") stopTyping();
+    if (!enabled || (view !== "open" && view !== "command")) stopTyping();
     animate();
-  }, [view, size.width, size.height, passing, strip, gap, ripple, settings.scale, animate]);
+  }, [enabled, view, size.width, size.height, passing, strip, gap, ripple, settings.scale, animate]);
+
+  useEffect(() => {
+    if (!requested || hidden || !enabled) {
+      putGlass([], 1);
+      setFrosted(false);
+      return;
+    }
+    const timer = setTimeout(() => setFrosted(true), 220);
+    return () => clearTimeout(timer);
+  }, [requested, hidden, enabled, putGlass]);
+  useEffect(() => {
+    animate();
+    // Масштаб страницы меняется вместе с размером окна.
+    window.addEventListener("resize", animate);
+    return () => window.removeEventListener("resize", animate);
+  }, [frosted, animate]);
 
   // Край-эквалайзер: Rust присылает спектр, только пока его просят.
   useEffect(() => {
@@ -389,13 +428,32 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   }, []);
 
   // Над полноэкранной программой окно убирается совсем, чтобы не мешать ей рисовать.
-  const gone = hidden && reason === "fullscreen" && !(linux && revealable);
+  const gone = !enabled || (hidden && reason === "fullscreen" && !(linux && revealable));
   useEffect(() => {
+    if (!enabled) return void call("set_window_visible", { on: false });
     if (!policyReady) return;
     if (!gone) return void call("set_window_visible", { on: true });
     const timer = setTimeout(() => void call("set_window_visible", { on: false }), 250);
     return () => clearTimeout(timer);
-  }, [gone, policyReady]);
+  }, [enabled, gone, policyReady]);
+
+  // Disable immediately, not after a hover timeout. Keep the mounted data layer
+  // and its recorders/timers intact; nothing visual resumes unless re-enabled.
+  useEffect(() => {
+    if (enabled) return;
+    setOpen(false);
+    setCommand(false);
+    setPinned(false);
+    setRevealed(false);
+    setCarrying(false);
+    setTrimming("");
+    setSpoken("");
+    setError("");
+    stopTyping();
+    cancelAnimationFrame(frame.current);
+    clearTimeout(rippleTimer.current);
+    frame.current = 0;
+  }, [enabled]);
 
   // В Wayland обычный слой лежит под программой на весь экран: пока остров там
   // нужен, он поднимается выше неё.
@@ -459,6 +517,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
     let timer = 0;
     let pending: boolean | null = null;
     const plan = (next: boolean | null) => {
+      if (!latestSettings.current.enabled) next = null;
       if (next === pending) return;
       clearTimeout(timer);
       pending = next;
@@ -468,21 +527,38 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         () => {
           pending = null;
           if (!next) setOpen(false);
-          else setOpen(true);
+          else if (latestSettings.current.enabled) setOpen(true);
         },
         next ? openDelay : closeDelay,
       );
     };
 
+    // A clicked range can take keyboard focus for arrow keys. This isn't a text
+    // editor and must not pin the island after the pointer leaves.
+    const planOpen = (inside: boolean) => {
+      const { tab, pinned } = state.current;
+      const holding = tab === "controls" && !!document.querySelector(".quick-controls [data-dragging]");
+      plan(!inside && !pinned && !holding && (tab === "controls" || !isTyping()) ? false : null);
+    };
+    const afterDrag = (e: PointerEvent) => {
+      if (!latestSettings.current.enabled) return;
+      if (state.current.view === "open" && state.current.tab === "controls" &&
+          e.target instanceof Element && e.target.closest(".quick-level")) {
+        planOpen(contains(state.current.area, { x: e.clientX, y: e.clientY }));
+      }
+    };
+    window.addEventListener("pointerup", afterDrag);
+    window.addEventListener("pointercancel", afterDrag);
     let reveal = 0;
     let hide = 0;
     const stops = [
       onCursor((c) => {
+        if (!latestSettings.current.enabled) return;
         const m = motion.current;
         const pull = state.current.liquid && !state.current.hidden;
         if (cursorPull(c, m, pull) || cursorPull(cursor.current, m, pull)) animate();
         cursor.current = c;
-        const { view, resting, pinned, area, passing, hidden, revealable, size } = state.current;
+        const { view, resting, area, passing, hidden, revealable, size } = state.current;
         const inside = contains(area, c);
         setLook((old) => {
           const next = {
@@ -494,7 +570,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         if (revealable && resting) {
           const over = Math.abs(c.x - CENTER) < size.width / 2;
           if (hidden && over && c.y >= -1 && c.y <= 2) {
-            reveal ||= window.setTimeout(() => setRevealed(true), 300);
+            reveal ||= window.setTimeout(() => { if (latestSettings.current.enabled) setRevealed(true); }, 300);
           } else {
             clearTimeout(reveal);
             reveal = 0;
@@ -512,22 +588,25 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         if (view === "closed") plan(byHover && inside && !passing && !holding ? true : null);
         // Плеер под курсором не раскрывается: в нём нажимают кнопки.
         // Пока человек печатает, уход курсора остров не закрывает.
-        else if (view === "open") plan(!inside && !pinned && !isTyping() ? false : null);
+        else if (view === "open") planOpen(inside);
         else plan(null);
       }),
       onToggle(() => {
+        if (!latestSettings.current.enabled) return;
         plan(null);
         stopTyping();
         setCommand(false);
         setOpen((value) => !value);
       }),
       onCommand(() => {
+        if (!latestSettings.current.enabled) return;
         plan(null);
         if (state.current.view === "command") stopTyping();
         setOpen(false);
         setCommand((value) => !value);
       }),
       subscribe("history", () => {
+        if (!latestSettings.current.enabled) return;
         plan(null);
         setCommand(false);
         setTab("clipboard");
@@ -535,32 +614,38 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
       }),
       subscribe("paste-plain", () => void call("paste_plain").catch((e) => setError(String(e)))),
       subscribe("voice", () => void recorders.toggleDictation()),
-      subscribe("voice-command", () => void recorders.toggleVoiceCommand()),
+      subscribe("voice-command", () => { if (latestSettings.current.enabled) void recorders.toggleVoiceCommand(); }),
       subscribe("chat", () => {
+        if (!latestSettings.current.enabled) return;
         plan(null);
         setCommand(false);
         setTab("chat");
         setOpen(true);
       }),
       subscribe("pill-style", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         const styles = ["normal", "titled", "mini", "lyrics"] as const;
         void save({ pillMusic: styles[(styles.indexOf(settings.pillMusic) + 1) % styles.length] });
       }),
       subscribe("theme", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         void save({ theme: settings.theme === "light" ? "dark" : "light", islandColor: "" });
       }),
       subscribe("fullscreen-hide", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         void save({ hideFullscreen: !settings.hideFullscreen });
       }),
       subscribe("web-ai", () => void call("open_target", { target: "https://chatgpt.com/", admin: false })),
       subscribe("through", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         void save({ through: !settings.through });
       }),
       subscribe("auto-hide", () => {
+        if (!latestSettings.current.enabled) return;
         const { settings, save } = latestSettings.current;
         void save({ autoHide: !settings.autoHide });
       }),
@@ -571,7 +656,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
       }),
       subscribe("record", () => void recorders.toggleRecording()),
       onFileDrag((event) => {
-        if (isDraggingOut()) return;
+        if (!latestSettings.current.enabled || isDraggingOut()) return;
         plan(null);
         setCarrying(event.type !== "drop");
         setCommand(false);
@@ -588,9 +673,13 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
 
     return () => {
       clearTimeout(timer);
+      clearTimeout(reveal);
+      clearTimeout(hide);
+      window.removeEventListener("pointerup", afterDrag);
+      window.removeEventListener("pointercancel", afterDrag);
       stops.forEach((stop) => stop());
     };
-  }, [animate, recorders.toggleDictation, recorders.toggleVoiceCommand, recorders.toggleRecording]);
+  }, [enabled, animate, recorders.toggleDictation, recorders.toggleVoiceCommand, recorders.toggleRecording]);
 
   // Запрос агента виден сразу: раскрытый остров уступает место, если в нём не печатают.
   useEffect(() => {
@@ -606,13 +695,13 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const [panelVisited, setPanelVisited] = useState(false);
   useEffect(() => { if (isOpen) setPanelVisited(true); }, [isOpen]);
   const tabs = TABS.filter((t) => !settings.hiddenTabs.includes(t.id) && !settings.hiddenBlocks.includes(t.id));
-  const fade =
-    (resting ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
+  const fade = effectiveGlassOpacity(
+    resting ? (settings.through ? settings.throughOpacity : settings.opacityClosed)
       : view === "open" || view === "command" ? settings.opacityOpen
-      : settings.opacityClosed) / 100;
+      : settings.opacityClosed, painted && !hidden && enabled) / 100;
 
   return (
-    <>
+    <div data-island-enabled={enabled} hidden={!enabled} inert={!enabled} style={{ display: enabled ? "contents" : "none" }}>
       <svg
         className={`shape${hidden ? " is-hidden" : ""}${view === "ask" ? " is-asking" : ""}`}
         style={{ opacity: fade, ...away }}
@@ -620,12 +709,16 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         height={460}
       >
         <defs>
+          <linearGradient id="quick-tint" x1="0" x2="0.35" y1="0" y2="1">
+            <stop offset="0" stopColor="color-mix(in srgb, var(--bg) 78%, var(--accent))" />
+            <stop offset="1" stopColor="color-mix(in srgb, var(--bg) 74%, color-mix(in srgb, var(--accent), #b87897))" />
+          </linearGradient>
           <linearGradient id="player-tint" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={size.height * 0.45} y2={size.height}>
             <stop offset="0" stopColor="var(--bg)" />
             <stop offset="1" stopColor={`color-mix(in srgb, var(--bg), ${waveColor || "var(--accent)"} 24%)`} />
           </linearGradient>
         </defs>
-        <path ref={pathRef} style={view === "player" ? { fill: "url(#player-tint)" } : undefined} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, gap })} />
+        <path ref={pathRef} style={view === "player" ? { fill: "url(#player-tint)" } : isOpen && quick ? { fill: "url(#quick-tint)" } : undefined} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, gap })} />
       </svg>
       <svg className="shape" width={WINDOW_WIDTH} height={460}>
         <path ref={waveRef} className={view !== "ask" && (hidden || !waving) ? "wave-line is-hidden" : "wave-line"} style={{ stroke: view === "ask" ? ASK_COLOR : waveColor || "var(--accent)" }} />
@@ -655,7 +748,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
             const level = Math.max(0, Math.min(100, v.level + step));
             await call("set_volume", { level, muted: false });
             // Если слежение за громкостью включено, карточку покажет оно.
-            if (!settings.evVolume) live.show({ kind: "volume", title: `Громкость ${level}`, note: v.device, value: String(level), time: 1500 });
+            if (!settings.evVolume) live.show({ kind: "volume", title: tr(`Громкость ${level}`, `Volume ${level}`), note: v.device, value: String(level), time: 1500 });
           });
         }}
       >
@@ -718,7 +811,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
             close={() => setTrimming("")}
             onDone={(path) => {
               setTrimming("");
-              live.show({ kind: "replay", title: "Фрагмент готов", note: fileName(path), value: path, time: 20_000 });
+              live.show({ kind: "replay", title: tr("Фрагмент готов", "Clip ready"), note: fileName(path), value: path, time: 20_000 });
             }}
             onError={setError}
           />
@@ -726,7 +819,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         {view === "strip" && <RecordStrip recorders={recorders} />}
         {view === "command" && <CommandBar initial={spoken} close={closeCommand} openTab={openTab} onError={setError} />}
 
-        {(isOpen || panelVisited) && <div className="panel" style={{ height: openHeight }} inert={!isOpen}>
+        {(isOpen || panelVisited) && <div className={quick ? "panel quick-panel" : "panel"} style={{ width: openWidth, height: openHeight }} inert={!isOpen}>
           <header className={tabs.length > 8 ? "bar is-crowded" : "bar"}>
             <nav className="tabs">
               {tabs.map(({ id, label, icon: Icon }) => (
@@ -753,7 +846,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
             <div className="tools">
               <button
                 className="tool"
-                title="Голос в текст (Ctrl+Alt+D)"
+                title={tr("Голос в текст (Ctrl+Alt+D)", "Voice to text (Ctrl+Alt+D)")}
                 onClick={() => {
                   setOpen(false);
                   void recorders.toggleDictation();
@@ -763,13 +856,13 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
               </button>
               <button
                 className={pinned ? "tool is-on" : "tool"}
-                title="Не закрывать остров"
+                title={tr("Не закрывать остров", "Keep island open")}
                 aria-pressed={pinned}
                 onClick={() => setPinned((value) => !value)}
               >
                 <Pin size={18} />
               </button>
-              <button className="tool" title="Настройки" onClick={() => void call("settings_open")}>
+              <button className="tool" title={tr("Настройки", "Settings")} onClick={() => void call("settings_open")}>
                 <Settings2 size={18} />
               </button>
             </div>
@@ -822,6 +915,6 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         </div>}
         {error && view !== "error" && <div className="toast" role="alert">{error}</div>}
       </div>
-    </>
+    </div>
   );
 }

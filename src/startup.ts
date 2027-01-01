@@ -15,7 +15,7 @@ export async function snapshot<T>(read: () => Promise<T>): Promise<T | undefined
 
 /** Начальный запрос после установки подписки не теряет изменения во время запуска.
  * Если во время запроса пришло событие, его значение новее снимка. */
-export function observe<T>(event: string, read: () => Promise<T>, apply: (value: T) => void): () => void {
+export function observe<T>(event: string, read: () => Promise<T>, apply: (value: T) => void, settled?: () => void): () => void {
   let active = true;
   let revision = 0;
   let delay = 250;
@@ -30,6 +30,7 @@ export function observe<T>(event: string, read: () => Promise<T>, apply: (value:
       timer = setTimeout(() => void refresh(), delay);
       delay = Math.min(delay * 2, 4000);
     }
+    settled?.();
   };
   const stop = subscribe<T>(event, (value) => {
     revision++;

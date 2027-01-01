@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setLanguage } from "../i18n";
 import { DockWindow, Pin, clickAction, groupWindows, isShown, middleAction, monthDays, move, nameOf, numberAction, sameProgram, taskTargets, trayClickKind } from "./groups";
 
 const pin = (name: string, app = "", exe = ""): Pin => ({ name, target: name, app, exe });
@@ -57,6 +58,18 @@ describe("кнопки панели", () => {
     expect(taskTargets({ windows: [win(1)] })).toEqual([]);
     expect(taskTargets({ windows: [win(1, { end_task: target }), win(2)] })).toEqual([]);
     expect(taskTargets({ windows: [win(1, { end_task: target }), win(2, { end_task: other })] })).toEqual([target, other]);
+  });
+
+  it("localizes only the fallback label; native app names and paths are left alone", () => {
+    const empty = { pin: null, app: "", exe: "", windows: [] };
+    try {
+      setLanguage("ru");
+      expect(nameOf(empty, new Map())).toBe("Программа");
+      setLanguage("en");
+      expect(nameOf(empty, new Map())).toBe("App");
+      expect(nameOf({ ...empty, app: "Some.App" }, new Map([["some.app", "Калькулятор"]]))).toBe("Калькулятор");
+      expect(nameOf({ ...empty, pin: pin("Мои файлы") }, new Map())).toBe("Мои файлы");
+    } finally { setLanguage("ru"); }
   });
 
   it("перестановка и имена", () => {

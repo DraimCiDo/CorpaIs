@@ -1,9 +1,11 @@
+import { tr, locale } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { call, subscribe, type DeepSearchStatus } from "../bridge";
 import { Card, Row } from "./controls";
 const initial: DeepSearchStatus = { supported: true, ready: false, phase: "loading", roots: [], rows: 0, examined: 0, skipped: 0, partial: false, revision: -1, error: null };
-const number = new Intl.NumberFormat("ru-RU");
+
 export function DeepSearchSettings() {
+  const number = new Intl.NumberFormat(locale());
   const [status, setStatus] = useState(initial);
   const [roots, setRoots] = useState("");
   const initialized = useRef(false);
@@ -34,17 +36,17 @@ export function DeepSearchSettings() {
     } catch (e) { setError(String(e)); }
     finally { setPending(false); }
   };
-  const description = status.phase === "building" ? "В фоне проверено: " + number.format(status.examined) + ", добавлено: " + number.format(status.rows) + ". Обычный поиск работает."
-    : status.phase === "cancelling" ? "Остановка и удаление незавершённого индекса…"
-    : status.ready ? "Готово: " + number.format(status.rows) + " записей" + (status.partial ? " · достигнут предел, индекс неполный" : "") + ". Пропущено: " + number.format(status.skipped) + "."
-    : status.phase === "loading" ? "Проверяем сохранённый индекс…" : "Выключен. Диски без вашего выбора не сканируются.";
-  return <Card title="Быстрый поиск по диску">
-    <Row title="Локальный индекс имён файлов" note="Первый обход может занять несколько минут; затем поиск идёт по индексу. Содержимое не читается. Пропускаются недоступные, скрытые, системные и сетевые папки, ссылки, офлайн-файлы, имена с точки/$, node_modules и target. Индекс хранится на этом устройстве." />
-    <Row title="Диски и папки" note="По одному полному пути на строку (не более 16). Нажмите «Построить индекс» для подтверждения."
-      below={<div className="form-box programs"><textarea aria-label="Корни быстрого поиска" placeholder={"C:\\ или D:\\Games"} value={roots} spellCheck={false} disabled={busy} onChange={(e) => setRoots(e.target.value)} /></div>} />
-    <Row title={description} note={error || status.error || "До 1,5 млн записей, 3 млн проверенных путей, 150 МиБ на готовый индекс. Для обновления нужно 512 МиБ свободного места. Новые файлы появляются после обновления."}>
-      <button className="plain" disabled={busy || !paths.length || paths.length > 16} onClick={() => void run(true)}>{status.ready ? "Обновить индекс" : "Построить индекс"}</button>
-      <button className="plain" disabled={pending || status.phase === "loading" || status.phase === "cancelling"} onClick={() => void run(false)}>{status.phase === "building" ? "Отменить и очистить" : "Выключить и очистить индекс"}</button>
+  const description = status.phase === "building" ? tr("В фоне проверено: ", "Scanned in background: ") + number.format(status.examined) + tr(", добавлено: ", ", indexed: ") + number.format(status.rows) + tr(". Обычный поиск работает.", ". Standard search remains available.")
+    : status.phase === "cancelling" ? tr("Остановка и удаление незавершённого индекса…", "Stopping and removing unfinished index…")
+    : status.ready ? tr("Готово: ", "Ready: ") + number.format(status.rows) + tr(" записей", " entries") + (status.partial ? tr(" · достигнут предел, индекс неполный", " · limit reached, partial index") : "") + tr(". Пропущено: ", ". Skipped: ") + number.format(status.skipped) + "."
+    : status.phase === "loading" ? tr("Проверяем сохранённый индекс…", "Checking saved index…") : tr("Выключен. Диски без вашего выбора не сканируются.", "Off. Drives are not scanned without your selection.");
+  return <Card title={tr("Быстрый поиск по диску", "Fast disk search")}>
+    <Row title={tr("Локальный индекс имён файлов", "Local filename index")} note={tr("Первый обход может занять несколько минут; затем поиск идёт по индексу. Содержимое не читается. Пропускаются недоступные, скрытые, системные и сетевые папки, ссылки, офлайн-файлы, имена с точки/$, node_modules и target. Индекс хранится на этом устройстве.", "The first scan may take a few minutes; subsequent searches use the index. File contents are not read. Inaccessible, hidden, system, network and offline files, links, dot/$ names, node_modules and target folders are excluded. The index stays on this device.")} />
+    <Row title={tr("Диски и папки", "Drives and folders")} note={tr("По одному полному пути на строку (не более 16). Нажмите «Построить индекс» для подтверждения.", "One complete path per line (up to 16). Select Build index to confirm.")}
+      below={<div className="form-box programs"><textarea aria-label={tr("Корни быстрого поиска", "Fast search roots")} placeholder={tr("C:\\ или D:\\Games", "C:\\ or D:\\Games")} value={roots} spellCheck={false} disabled={busy} onChange={(e) => setRoots(e.target.value)} /></div>} />
+    <Row title={description} note={error || status.error || tr("До 1,5 млн записей, 3 млн проверенных путей, 150 МиБ на готовый индекс. Для обновления нужно 512 МиБ свободного места. Новые файлы появляются после обновления.", "Up to 1.5 million entries, 3 million scanned paths, and 150 MiB for the finished index. Updating requires 512 MiB of free space. New files appear after updating.")}>
+      <button className="plain" disabled={busy || !paths.length || paths.length > 16} onClick={() => void run(true)}>{status.ready ? tr("Обновить индекс", "Update index") : tr("Построить индекс", "Build index")}</button>
+      <button className="plain" disabled={pending || status.phase === "loading" || status.phase === "cancelling"} onClick={() => void run(false)}>{status.phase === "building" ? tr("Отменить и очистить", "Cancel and clear") : tr("Выключить и очистить индекс", "Disable and clear index")}</button>
     </Row>
   </Card>;
 }

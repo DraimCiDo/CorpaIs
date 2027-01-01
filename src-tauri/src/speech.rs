@@ -76,7 +76,7 @@ pub async fn speech_download(
     {
         let mut now = loading.now.lock().map_err(|e| e.to_string())?;
         if now.is_some() {
-            return Err("Модель уже скачивается".into());
+            return Err(crate::i18n::tr("Модель уже скачивается", "The model is already downloading").into());
         }
         *now = Some(mine);
     }
@@ -108,7 +108,7 @@ async fn fetch(app: &AppHandle, dir: &DataDir, wanted: impl Fn() -> bool) -> Res
     let path = model(dir);
     // Имя своё у каждой попытки: отменённая не допишет в файл следующей.
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    fs::create_dir_all(path.parent().ok_or("Нет папки данных")?).map_err(|e| e.to_string())?;
+    fs::create_dir_all(path.parent().ok_or(crate::i18n::tr("Нет папки данных", "Data directory unavailable"))?).map_err(|e| e.to_string())?;
     let run = async {
         let response = ai::client(&ai::read_config(dir, ai::ISLAND)?)?
             .get(ADDRESS)
@@ -122,7 +122,7 @@ async fn fetch(app: &AppHandle, dir: &DataDir, wanted: impl Fn() -> bool) -> Res
             let next = tokio_timeout(stream.next()).await?;
             let Some(chunk) = next else { break };
             if !wanted() {
-                return Err("Загрузка отменена".to_string());
+                return Err(crate::i18n::tr("Загрузка отменена", "Download cancelled").to_string());
             }
             let chunk = chunk.map_err(ai::network)?;
             file.write_all(&chunk).map_err(|e| e.to_string())?;
@@ -136,7 +136,7 @@ async fn fetch(app: &AppHandle, dir: &DataDir, wanted: impl Fn() -> bool) -> Res
         }
         let sum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if sum != SHA256 {
-            return Err("Модель скачалась с ошибкой. Попробуйте ещё раз".into());
+            return Err(crate::i18n::tr("Модель скачалась с ошибкой. Попробуйте ещё раз", "The model download failed. Try again").into());
         }
         file.sync_all().map_err(|e| e.to_string())?;
         drop(file);
@@ -153,7 +153,7 @@ async fn fetch(app: &AppHandle, dir: &DataDir, wanted: impl Fn() -> bool) -> Res
 async fn tokio_timeout<T>(next: impl std::future::Future<Output = T>) -> Result<T, String> {
     tokio::time::timeout(Duration::from_secs(30), next)
         .await
-        .map_err(|_| "Загрузка остановилась. Проверьте интернет и попробуйте ещё раз".into())
+        .map_err(|_| crate::i18n::tr("Загрузка остановилась. Проверьте интернет и попробуйте ещё раз", "Download stopped. Check your internet connection and try again").into())
 }
 
 /// Сборка рассчитана на AVX2: без него программа упала бы.
@@ -186,17 +186,17 @@ fn invented(text: &str) -> bool {
 /// Долгая работа процессора: вызывается в своём потоке.
 pub fn transcribe(dir: &DataDir, samples: &[i16], language: &str) -> Result<String, String> {
     if !supported() {
-        return Err("Процессор слишком старый для распознавания. Выберите сервис в настройках «Голос в текст»".into());
+        return Err(crate::i18n::tr("Процессор слишком старый для распознавания. Выберите сервис в настройках «Голос в текст»", "Your processor is too old for speech recognition. Choose a service in Speech to Text settings").into());
     }
     if !downloaded(dir) {
-        return Err("Модель распознавания ещё не скачана".into());
+        return Err(crate::i18n::tr("Модель распознавания ещё не скачана", "The recognition model has not been downloaded yet").into());
     }
     let samples: Vec<f32> = samples.iter().map(|&s| f32::from(s) / 32768.0).collect();
     if samples.iter().fold(0f32, |max, s| max.max(s.abs())) < SILENCE {
-        return Err("Микрофон молчит. Проверьте, что он включён и выбран в Windows".into());
+        return Err(crate::i18n::tr("Микрофон молчит. Проверьте, что он включён и выбран в Windows", "No microphone input. Check that the microphone is enabled and selected in Windows").into());
     }
     whisper_rs::install_logging_hooks();
-    let failed = |e: whisper_rs::WhisperError| format!("Распознавание не запустилось: {e}");
+    let failed = |e: whisper_rs::WhisperError| crate::trf!("Распознавание не запустилось: {e}", "Speech recognition could not start: {e}");
     let context = WhisperContext::new_with_params(model(dir), WhisperContextParameters::default()).map_err(failed)?;
     let mut state = context.create_state().map_err(failed)?;
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });

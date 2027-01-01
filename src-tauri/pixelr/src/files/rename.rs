@@ -14,7 +14,7 @@ use super::ops::bad_name;
 /// in the folder. An error says in words what is wrong.
 pub fn renamed(names: &[String], pattern: &str, taken: &HashSet<String>) -> Result<Vec<String>, String> {
     if pattern.trim().is_empty() {
-        return Err("Введите имя: # — номер, * — старое имя".into());
+        return Err(crate::i18n::tr("Введите имя: # — номер, * — старое имя", "Enter a name: # is the number, * is the original name").into());
     }
     let swap = pattern.split_once(" > ").or_else(|| pattern.strip_suffix(" >").map(|old| (old, "")));
     let digits = pattern.chars().skip_while(|c| *c != '#').take_while(|c| *c == '#').count();
@@ -23,7 +23,7 @@ pub fn renamed(names: &[String], pattern: &str, taken: &HashSet<String>) -> Resu
         let (stem, end) = name.rfind('.').filter(|at| *at > 0).map_or((name.as_str(), ""), |at| name.split_at(at));
         let stem = match swap {
             Some((old, new)) if !old.is_empty() => stem.replace(old, new),
-            Some(_) => return Err("Перед стрелкой напишите, что заменить".to_string()),
+            Some(_) => return Err(crate::i18n::tr("Перед стрелкой напишите, что заменить", "Enter the text to replace before the arrow").to_string()),
             None => {
                 let counted = if digits > 0 { pattern.replacen(&signs, &format!("{:0digits$}", i + 1), 1) } else { pattern.to_string() };
                 counted.replace('*', stem)
@@ -38,7 +38,7 @@ pub fn renamed(names: &[String], pattern: &str, taken: &HashSet<String>) -> Resu
     let all: Vec<String> = names.iter().enumerate().map(|(i, n)| new(i, n)).collect::<Result<_, _>>()?;
     let mut seen: HashSet<String> = taken.iter().map(|t| t.to_lowercase()).collect();
     match all.iter().find(|n| !seen.insert(n.to_lowercase())) {
-        Some(twice) => Err(format!("Имя «{twice}» получилось бы не у одного файла. Добавьте #, чтобы их пронумеровать")),
+        Some(twice) => Err(crate::trf!("Имя «{twice}» получилось бы не у одного файла. Добавьте #, чтобы их пронумеровать", "Multiple files would get the name “{twice}”. Add # to number them")),
         None => Ok(all),
     }
 }

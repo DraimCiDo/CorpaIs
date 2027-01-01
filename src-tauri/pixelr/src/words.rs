@@ -12,36 +12,53 @@ const TIB: f64 = GIB * 1024.0;
 /// «84 МБ», «1,2 ГБ».
 pub fn size(bytes: u64) -> String {
     let b = bytes as f64;
-    match (b / MIB).round() {
-        _ if bytes == 0 => "0 МБ".into(),
-        m if m < 1.0 => format!("{:.1} МБ", (b / MIB).max(0.1)),
-        m if m < 1024.0 => format!("{m:.0} МБ"),
-        _ if b / GIB < 1000.0 => format!("{:.1} ГБ", b / GIB),
-        _ => format!("{:.1} ТБ", b / TIB),
-    }
-    .replace('.', ",")
+    decimal(match (b / MIB).round() {
+        _ if bytes == 0 => crate::i18n::tr("0 МБ", "0 MB").into(),
+        m if m < 1.0 => crate::trf!("{:.1} МБ", "{:.1} MB", (b / MIB).max(0.1)),
+        m if m < 1024.0 => crate::trf!("{m:.0} МБ", "{m:.0} MB"),
+        _ if b / GIB < 1000.0 => crate::trf!("{:.1} ГБ", "{:.1} GB", b / GIB),
+        _ => crate::trf!("{:.1} ТБ", "{:.1} TB", b / TIB),
+    })
 }
 
-pub const MONTHS: [&str; 12] = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const MONTHS_RU: [&str; 12] = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
+const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+pub fn month(index: usize) -> Option<&'static str> {
+    (if crate::i18n::english() { &MONTHS_EN } else { &MONTHS_RU }).get(index).copied()
+}
+
+fn decimal(text: String) -> String {
+    if crate::i18n::english() { text } else { text.replace('.', ",") }
+}
+
+pub fn count_local(n: u64, one: &str, few: &str, many: &str, en_one: &str, en_many: &str) -> String {
+    if crate::i18n::english() {
+        format!("{n} {}", if n == 1 { en_one } else { en_many })
+    } else {
+        count(n, one, few, many)
+    }
+}
 
 /// A processor's speed: «3,42 ГГц».
 pub fn ghz(mhz: f32) -> String {
-    format!("{:.2} ГГц", mhz / 1000.0).replace('.', ",")
+    decimal(crate::trf!("{:.2} ГГц", "{:.2} GHz", mhz / 1000.0))
 }
 
 /// A small, exact amount: «672 КБ», «7 МБ», «12,5 МБ».
 pub fn cache(bytes: u64) -> String {
     let kb = bytes as f64 / KIB;
-    if kb < 1024.0 { format!("{kb:.0} КБ") } else { format!("{:.1} МБ", kb / 1024.0).replace(".0 ", " ").replace('.', ",") }
+    if kb < 1024.0 { crate::trf!("{kb:.0} КБ", "{kb:.0} KB") } else { decimal(crate::trf!("{:.1} МБ", "{:.1} MB", kb / 1024.0).replace(".0 ", " ")) }
 }
 
 /// A network's speed, as it is sold: «390 Мбит/с», «2,5 Гбит/с».
 pub fn bits(a_second: u64) -> String {
     match a_second {
-        u64::MAX | 0 => "Неизвестно".into(),
-        0..1_000_000 => format!("{} Кбит/с", a_second / 1000),
-        1_000_000..1_000_000_000 => format!("{} Мбит/с", a_second / 1_000_000),
-        _ => format!("{:.1} Гбит/с", a_second as f64 / 1e9).replace(".0 ", " ").replace('.', ","),
+        u64::MAX | 0 => crate::i18n::tr("Неизвестно", "Unknown").into(),
+        0..1_000_000 => crate::trf!("{} Кбит/с", "{} Kbps", a_second / 1000),
+        1_000_000..1_000_000_000 => crate::trf!("{} Мбит/с", "{} Mbps", a_second / 1_000_000),
+        _ => decimal(crate::trf!("{:.1} Гбит/с", "{:.1} Gbps", a_second as f64 / 1e9).replace(".0 ", " ")),
     }
 }
 

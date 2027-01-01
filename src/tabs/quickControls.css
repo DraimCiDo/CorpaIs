@@ -1,0 +1,84 @@
+/* Quick Settings is the island view itself, not another native window. */
+.panel.quick-panel { gap: 12px; padding: 14px 22px 18px; container: quickpanel / inline-size; }
+.quick-panel .tabs { overflow-x: auto; min-width: 0; scrollbar-width: none; }
+.quick-panel .tab, .quick-panel .tools { flex: none; }
+.quick-panel .tabs::-webkit-scrollbar { display: none; }
+.quick-controls {
+  --signal: color-mix(in srgb, #26ddde 80%, var(--accent));
+  --quick-surface: color-mix(in srgb, var(--text) calc(10% * var(--fade)), transparent);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; min-width: 0;
+}
+.quick-grid { display: grid; grid-template-columns: minmax(0, .83fr) minmax(0, 1.17fr); min-height: 100%; gap: 16px; }
+.quick-left { display: flex; flex-direction: column; justify-content: center; gap: 10px; min-width: 0; }
+.quick-card { position: relative; border-radius: 20px; background: var(--quick-surface); padding: 13px 15px 11px; }
+.quick-card header, .quick-left footer, .quick-output, .quick-detail header, .quick-detail-body p, .quick-link, .quick-power {
+  display: flex; align-items: center; gap: 9px;
+}
+.quick-card header { padding-right: 40px; }
+.quick-card header strong { font-size: 15px; }
+.quick-badge, .quick-icon { flex: none; display: inline-grid; place-items: center; width: 31px; height: 31px; padding: 0; border-radius: 50%; }
+.quick-badge, button.quick-badge { background: var(--card); color: var(--text); }
+.quick-badge svg, .quick-detail svg { flex: none; }
+.quick-icon:hover, .quick-detail header button:hover, .quick-left footer button:hover { background: var(--card); }
+.quick-level { display: flex; align-items: center; min-height: 32px; }
+.quick-level output { position: absolute; top: 21px; right: 15px; color: var(--text); opacity: .76; font-weight: 600; font-variant-numeric: tabular-nums; }
+.quick-level input { appearance: none; width: 100%; margin: 0; height: 24px; padding: 0; background: transparent; accent-color: var(--signal); cursor: pointer; }
+.quick-level input::-webkit-slider-runnable-track { height: 5px; border-radius: 5px; background: linear-gradient(to right, var(--signal) 0 var(--level), var(--line) var(--level) 100%); }
+.quick-level input::-webkit-slider-thumb { appearance: none; width: 17px; height: 17px; margin-top: -6px; border-radius: 50%; background: var(--text); }
+.quick-level input:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; border-radius: 8px; }
+.quick-level input:disabled { opacity: .5; cursor: default; }
+.quick-level input:disabled[aria-valuetext]::-webkit-slider-thumb { visibility: hidden; }
+.quick-output { background: var(--card); border-radius: 16px; min-height: 29px; gap: 5px; padding-left: 9px; }
+.quick-output > svg { flex: none; color: var(--dim); }
+.quick-output > span, .quick-output .select { min-width: 0; flex: 1; }
+.quick-output .select { color: var(--text); padding: 2px 3px; justify-content: space-between; background: transparent; border: 0; }
+.quick-output .quick-icon { width: 30px; height: 27px; color: var(--text); }
+.quick-screen, .quick-card small { display: block; color: var(--dim); font-size: 11px; }
+.quick-monitors { max-width: 100%; font-size: 11px; }
+.quick-left footer { justify-content: space-between; margin: 0 4px; }
+.quick-left footer button { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 6px; border-radius: 9px; color: var(--text); font-weight: 600; }
+.quick-right { min-width: 0; display: grid; align-content: center; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+.quick-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px 9px; }
+.quick-tile { display: grid; align-content: start; gap: 6px; min-width: 0; text-align: center; }
+.quick-face { display: flex; min-height: 60px; overflow: hidden; border-radius: 14px; background: var(--quick-surface); color: var(--text); }
+.quick-face.lit { background: var(--signal); color: #11242b; }
+.quick-face button { position: relative; padding: 0; display: grid; place-items: center; color: inherit; outline-offset: -3px; }
+.quick-face button:focus-visible { outline: 2px solid currentColor; }
+.quick-face button:hover:not(:disabled) { color: inherit; background: color-mix(in srgb, currentColor 11%, transparent); }
+.quick-tile-action { flex: 1; min-width: 0; }
+.quick-external { position: absolute; right: 7px; top: 7px; opacity: .65; }
+.quick-more { width: 35%; }
+.quick-more::before { content: ""; height: 62%; width: 1px; background: currentColor; opacity: .25; position: absolute; left: 0; }
+.quick-tile > span { overflow-wrap: anywhere; font-size: 12px; font-weight: 500; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.quick-pages { align-self: center; display: flex; flex-direction: column; }
+.quick-pages button { width: 18px; height: 22px; display: grid; place-items: center; padding: 0; border-radius: 9px; }
+.quick-pages i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .6; }
+.quick-pages [aria-current] i { opacity: 1; background: var(--text); transform: scale(1.2); }
+.quick-detail { min-width: 0; min-height: 0; max-height: 275px; align-self: center; display: flex; flex-direction: column; border-radius: 18px; background: var(--quick-surface); padding: 10px; }
+.quick-detail header button { padding: 5px; border-radius: 8px; display: grid; }
+.quick-detail-body { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.quick-detail-body p, .quick-link, .quick-power { padding: 8px; font-size: 12px; }
+.quick-detail-body p span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.quick-detail-body p small { color: var(--dim); }
+.quick-detail-body p span small { display: block; }
+.quick-link { text-align: left; color: var(--text); }
+.quick-power { width: 100%; border-radius: 10px; color: var(--text); margin-top: 3px; background: var(--card); }
+.quick-power.armed { color: #ffaba7; background: #522a2a; }
+.quick-app { display: grid; align-items: center; grid-template-columns: auto minmax(0,1fr); gap: 3px 8px; padding: 6px; }
+.quick-app .quick-level { grid-column: span 2; gap: 6px; }
+.quick-app .quick-level output { position: static; min-width: 3ch; }
+@container quickpanel (max-width: 580px) {
+  .quick-grid { grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); gap: 8px; }
+  .quick-card { padding-inline: 9px; }
+  .quick-tiles { gap: 10px 5px; }
+  .quick-tile > span { font-size: 11px; }
+  .quick-face { min-height: 48px; }
+  .quick-card header { gap: 5px; }
+}
+@container quickpanel (max-width: 460px) {
+  .quick-grid { grid-template-columns: minmax(0,1fr); }
+  .quick-left { gap: 6px; }
+  .quick-left footer { margin: 0; }
+  .quick-controls { padding-right: 3px; }
+  .quick-right, .quick-detail { padding-bottom: 5px; }
+}

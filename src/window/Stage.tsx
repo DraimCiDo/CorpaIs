@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Сцена вверху настроек: настоящая пилюля, плеер и «Главная» с текущими настройками.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Battery, Indicators, Track, call } from "../bridge";
@@ -16,14 +17,14 @@ import { Choice } from "./controls";
 
 export type StageState = "idle" | "music" | "download" | "open";
 
-export const SAMPLE: Track = {
-  key: "", source: "", title: "Название песни", artist: "Исполнитель", playing: true, position: 60, duration: 200,
+export const SAMPLE = (): Track => ({
+  key: "", source: "", title: tr("Название песни", "Song title"), artist: tr("Исполнитель", "Artist"), playing: true, position: 60, duration: 200,
   art: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><linearGradient id="g" x2=".4" y2="1"><stop stop-color="#ff7a4d"/><stop offset="1" stop-color="#7a2a8c"/></linearGradient><path fill="url(#g)" d="M0 0h2v2H0z"/></svg>')}`,
-};
-export const LINES = [{ at: 0, text: "Прошлая строка" }, { at: 0.1, text: "Звучащая строка песни" }, { at: 9999, text: "Следующая строка" }];
-const DOWNLOAD: Downloading = { name: "Новая игра", size: 48_000_000_000, speed: 31_000_000, percent: 37 };
+});
+export const LINES = () => [{ at: 0, text: tr("Прошлая строка", "Previous line") }, { at: 0.1, text: tr("Звучащая строка песни", "Current lyrics") }, { at: 9999, text: tr("Следующая строка", "Next line") }];
+const DOWNLOAD = (): Downloading => ({ name: tr("Новая игра", "New game"), size: 48_000_000_000, speed: 31_000_000, percent: 37 });
 const OFF = { recording: false, streaming: false };
-const STATES: [StageState, string][] = [["idle", "Обычный"], ["music", "Музыка"], ["download", "Загрузка"], ["open", "Раскрытый"]];
+const STATES = (): [StageState, string][] => [["idle", tr("Обычный", "Regular")], ["music", tr("Музыка", "Music")], ["download", tr("Загрузка", "Download")], ["open", tr("Раскрытый", "Expanded")]];
 export const nothing = async () => {};
 const ignore = () => {};
 
@@ -111,12 +112,12 @@ export function Stage({ settings, mood, state, setState, track }: {
         </svg>
         <div className="stage-content" style={{ width: size.width, height: size.height, top }}>
           {player && (
-            <MiniPlayer track={song} refresh={nothing} lines={lyrics ? LINES : []} lyricsOn={lyrics} onLyrics={ignore} onExpand={ignore} settings={settings} weather={weather} />
+            <MiniPlayer track={song} refresh={nothing} lines={lyrics ? LINES() : []} lyricsOn={lyrics} onLyrics={ignore} onExpand={ignore} settings={settings} weather={weather} />
           )}
           {!open && (
             <Pill
               active settings={settings} track={playing ? song : null} player={player} indicators={indicators}
-              download={state === "download" && settings.evDownloads ? DOWNLOAD : null} weather={weather} agent={null}
+              download={state === "download" && settings.evDownloads ? DOWNLOAD() : null} weather={weather} agent={null}
               devices={devices} battery={battery} obs={OFF} replay={null} onError={ignore} maxWidth={player ? wide - 40 : 960} onSize={measure}
               character={<Character kind={kind} size={characterSize(settings.characterLarge)} mood={playing && mood === "idle" ? "music" : mood} />}
             />
@@ -143,8 +144,8 @@ export function Stage({ settings, mood, state, setState, track }: {
         )}
       </div>
       <figcaption>
-        <Choice value={state} options={STATES} change={setState} />
-        {festive && settings.holiday === "dates" && !holidayNow(settings, new Date()) && <small>Сегодня праздника нет, он виден только здесь</small>}
+        <Choice value={state} options={STATES()} change={setState} />
+        {festive && settings.holiday === "dates" && !holidayNow(settings, new Date()) && <small>{tr("Сегодня праздника нет, он виден только здесь", "No holiday today; shown only in this preview")}</small>}
       </figcaption>
     </figure>
   );

@@ -53,6 +53,11 @@ fn restore(window: &WebviewWindow, typing: &Typing, give_back: bool) -> Result<(
     window.set_focusable(false).map_err(|e| e.to_string())
 }
 
+/// Disabling the island must immediately return keyboard focus to the prior app.
+pub fn release_island_typing(window: &WebviewWindow) -> Result<(), String> {
+    restore(window, &window.state::<Typing>(), true)
+}
+
 #[tauri::command(async)]
 pub fn set_typing(
     on: bool,
@@ -60,7 +65,7 @@ pub fn set_typing(
     window: WebviewWindow,
     typing: State<'_, Typing>,
 ) -> Result<(), String> {
-    if !on {
+    if !on || !crate::settings::island_enabled(window.app_handle()) {
         return restore(&window, &typing, give_back);
     }
     if island::layered() {
@@ -72,7 +77,9 @@ pub fn set_typing(
         *typing.0.lock().map_err(|e| e.to_string())? = current;
     }
     window.set_focusable(true).map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    window.set_focus().map_err(|e| e.to_string())?;
+    if !crate::settings::island_enabled(window.app_handle()) { restore(&window, &typing, true)?; }
+    Ok(())
 }
 
 // Коды клавиш evdev.
@@ -80,7 +87,7 @@ const LEFT_CTRL: i32 = 29;
 const V: i32 = 47;
 
 fn paste_x11() -> Result<(), String> {
-    let x = X11::open().ok_or("Нет связи с X11")?;
+    let x = X11::open().ok_or(crate::i18n::tr("Нет связи с X11", "Cannot connect to X11"))?;
     // Коды X11 больше кодов evdev на 8.
     let send = |kind: u8, code: i32| {
         x.connection
@@ -166,7 +173,7 @@ fn paste_tool() -> Result<(), String> {
     if linux::has("ydotool") {
         return linux::run("ydotool", &["key", "29:1", "47:1", "47:0", "29:0"]);
     }
-    Err("Текст в буфере. Вставить сам остров не смог: нажмите Ctrl+V".into())
+    Err(crate::i18n::tr("Текст в буфере. Вставить сам остров не смог: нажмите Ctrl+V", "Text is in the clipboard. The island could not paste it: press Ctrl+V").into())
 }
 
 /// Нажимает Ctrl+V в окне пользователя.
@@ -181,7 +188,7 @@ pub fn paste(window: &WebviewWindow, typing: &Typing) -> Result<(), String> {
     // Отдельный поток: вызвать могут и изнутри асинхронной команды.
     let portal = thread::spawn(move || tauri::async_runtime::block_on(paste_portal(token)))
         .join()
-        .map_err(|_| "Не удалось вставить".to_string())?;
+        .map_err(|_| crate::i18n::tr("Не удалось вставить", "Could not paste").to_string())?;
     portal.or_else(|error| {
         eprintln!("портал клавиатуры: {error}");
         paste_tool()

@@ -15,8 +15,11 @@ mod events;
 #[cfg(windows)]
 mod explorer;
 mod files;
+#[cfg(windows)]
+mod glass;
 mod history;
 mod image;
+mod i18n;
 #[cfg_attr(target_os = "linux", path = "linux/input.rs")]
 mod input;
 mod island;
@@ -27,6 +30,7 @@ mod linux;
 mod media;
 #[cfg_attr(target_os = "linux", path = "linux/ocr.rs")]
 mod ocr;
+mod patience;
 mod periph;
 mod phone;
 mod phonelink;
@@ -58,11 +62,49 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager};
 
+/// Храним элементы меню, чтобы смена языка не требовала перезапуска.
+struct TrayLabels(Vec<(MenuItem<tauri::Wry>, &'static str, &'static str)>);
+
+fn refresh_native_language(app: &tauri::AppHandle) {
+    if let Some(labels) = app.try_state::<TrayLabels>() {
+        for (item, ru, en) in &labels.0 {
+            let _ = item.set_text(i18n::tr(ru, en));
+        }
+    }
+    for (label, window) in app.webview_windows() {
+        if label.starts_with("dock-") {
+            let _ = window.set_title(i18n::tr("CorpaIs — панель задач", "CorpaIs — Taskbar"));
+        }
+    }
+    for (label, ru, en) in [
+        ("settings", "CorpaIs — настройки", "CorpaIs — Settings"),
+        ("taskmgr", "Диспетчер CorpaIs", "CorpaIs Task Manager"),
+        ("files", "Файлы CorpaIs", "CorpaIs Files"),
+        ("capture", "CorpaIs — снимок", "CorpaIs — Capture"),
+        ("snow", "CorpaIs — снег", "CorpaIs — Snow"),
+        ("start", "CorpaIs — пуск", "CorpaIs — Start"),
+        ("switcher", "CorpaIs — окна", "CorpaIs — Windows"),
+    ] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.set_title(i18n::tr(ru, en));
+        }
+    }
+}
+
 /// Что делает горячая клавиша (какая именно, задаётся в настройках).
+fn refresh_island_menu(app: &tauri::AppHandle) {
+    if let Some(labels) = app.try_state::<TrayLabels>() {
+        if let Some((toggle, _, _)) = labels.0.first() {
+            let _ = toggle.set_enabled(settings::island_enabled(app));
+        }
+    }
+}
+
 pub(crate) fn run_hotkey(app: &tauri::AppHandle, action: String) {
     let app = app.clone();
     // Не в потоке событий: снимок и создание окна ждут его же.
     std::thread::spawn(move || {
+        if settings::island_only_action(&action) && !settings::island_enabled(&app) { return; }
         let result = match action.as_str() {
             "shot" | "color" | "qr" | "ocr" => capture::start(&app, &action),
             "screen" => capture::full_screen(&app),
@@ -120,7 +162,12 @@ fn main() {
             if explorer::instead::open(app, &args) {
                 return;
             }
-            run_hotkey(app, action_of(&args).unwrap_or("toggle").to_string());
+            if action_of(&args).is_none() && !settings::island_enabled(app) {
+                let app = app.clone();
+                std::thread::spawn(move || settings::open_window(&app));
+            } else {
+                run_hotkey(app, action_of(&args).unwrap_or("toggle").to_string());
+            }
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -141,6 +188,10 @@ fn main() {
         .manage(speech::Loading::default())
         .invoke_handler(tauri::generate_handler![
             island::set_hit_area,
+            #[cfg(windows)]
+            glass::glass_ready,
+            #[cfg(windows)]
+            glass::glass_set,
             power::battery,
             input::set_typing,
             clipboard::clips,
@@ -227,6 +278,8 @@ fn main() {
             qbittorrent::qbit_download,
             settings::settings_get,
             settings::settings_save,
+            settings::settings_set_language,
+            settings::settings_set_island_enabled,
             settings::hotkeys_pause,
             settings::monitors,
             settings::settings_open,
@@ -270,6 +323,8 @@ fn main() {
             #[cfg(windows)]
             taskbar::dock_pin,
             #[cfg(windows)]
+            taskbar::dock_pins_update,
+            #[cfg(windows)]
             taskbar::dock_windows_pins,
             #[cfg(windows)]
             taskbar::dock_system,
@@ -277,6 +332,8 @@ fn main() {
             taskbar::dock_watch_outside,
             #[cfg(windows)]
             taskbar::start_toggle,
+            #[cfg(windows)]
+            taskbar::start_reposition,
             #[cfg(windows)]
             taskbar::start_hidden,
             #[cfg(windows)]
@@ -426,6 +483,9 @@ fn main() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(&data)?;
+            let saved = settings::load(&data::DataDir(data.clone()));
+            i18n::set(saved.language);
+            app.manage(settings::Current(Mutex::new(saved.clone())));
             app.manage(history::Store::new(data.join("corpais.db")));
             app.manage(launcher::Launcher::load(data.join("launcher.json")));
             app.manage(data::DataDir(data.clone()));
@@ -439,9 +499,7 @@ fn main() {
 
             let window = app
                 .get_webview_window("island")
-                .ok_or("окно острова не создано")?;
-            let saved = settings::load(&app.state::<data::DataDir>());
-            app.manage(settings::Current(Mutex::new(saved.clone())));
+                .ok_or(i18n::tr("окно острова не создано", "The island window has not been created"))?;
             replay::watch(app.handle().clone());
             replaylite::watch(app.handle().clone());
             phonelink::watch(app.handle().clone());
@@ -463,6 +521,7 @@ fn main() {
             #[cfg(windows)]
             {
                 explorer::instead::start();
+                glass::watch(app.handle());
                 // Первый запуск — уже с папкой или вместо диспетчера Windows.
                 let args: Vec<String> = std::env::args().collect();
                 if !explorer::instead::open(app.handle(), &args) && action_of(&args) == Some("taskmgr") {
@@ -493,22 +552,30 @@ fn main() {
             // В Windows первый кадр сам покажет окно через Tauri, когда
             // сохранённые правила видимости его разрешают. focusable=false.
             #[cfg(target_os = "linux")]
-            window.show()?;
+            if saved.island_enabled { window.show()?; }
             island::watch_front(window.clone());
             island::watch_cursor(window);
-            let toggle = MenuItem::with_id(app, "toggle", "Открыть или закрыть", true, None::<&str>)?;
-            let manager = MenuItem::with_id(app, "taskmgr", "Диспетчер", true, None::<&str>)?;
-            let preferences = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+            let toggle = MenuItem::with_id(app, "toggle", i18n::tr("Открыть или закрыть", "Open or close"), saved.island_enabled, None::<&str>)?;
+            let manager = MenuItem::with_id(app, "taskmgr", i18n::tr("Диспетчер", "Task Manager"), true, None::<&str>)?;
+            let preferences = MenuItem::with_id(app, "settings", i18n::tr("Настройки", "Settings"), true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", i18n::tr("Выход", "Exit"), true, None::<&str>)?;
             #[cfg(windows)]
-            let files = MenuItem::with_id(app, "files", "Файлы", true, None::<&str>)?;
+            let files = MenuItem::with_id(app, "files", i18n::tr("Файлы", "Files"), true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&toggle, #[cfg(windows)] &files, &manager, &preferences, &quit])?;
+            app.manage(TrayLabels(vec![
+                (toggle, "Открыть или закрыть", "Open or close"),
+                (manager, "Диспетчер", "Task Manager"),
+                (preferences, "Настройки", "Settings"),
+                (quit, "Выход", "Exit"),
+                #[cfg(windows)]
+                (files, "Файлы", "Files"),
+            ]));
             let mut tray = TrayIconBuilder::new()
                 .tooltip("CorpaIs")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
-                        let _ = app.emit("toggle", ());
+                        if settings::island_enabled(app) { let _ = app.emit("toggle", ()); }
                     }
                     "settings" => {
                         let app = app.clone();

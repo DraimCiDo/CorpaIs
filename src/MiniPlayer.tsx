@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // Мини-плеер: стоит вместо пилюли, пока играет музыка.
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Maximize2, MessageSquareQuote, Pause, Play, SkipBack, SkipForward } from "lucide-react";
@@ -30,7 +31,7 @@ function Lyrics({ lines, position }: { lines: Line[]; position: number }) {
     if (row) setOffset(row.offsetTop + row.offsetHeight / 2);
   }, [index, lines]);
   return (
-    <aside className="mini-lyrics" aria-label="Слова песни">
+    <aside className="mini-lyrics" aria-label={tr("Слова песни", "Lyrics")}>
       <ol ref={list} style={{ transform: `translateY(${52 - offset}px)` }}>
         {lines.map((line, i) => (
           <li key={i} className={i === index ? "is-now" : i < index ? "is-past" : undefined} style={{ minHeight: ROW }}>
@@ -74,7 +75,7 @@ export function MiniPlayer({ track, refresh, lines, lyricsOn, onLyrics, onExpand
   const share = track.duration ? Math.min(100, (position / track.duration) * 100) : 0;
 
   return (
-    <section className={lines.length ? "mini-player has-lyrics" : "mini-player"} aria-label="Мини-плеер">
+    <section className={lines.length ? "mini-player has-lyrics" : "mini-player"} aria-label={tr("Мини-плеер", "Mini player")}>
       <div className="mini-main">
         <header>
           <Art track={track} className="mini-art" />
@@ -104,21 +105,21 @@ export function MiniPlayer({ track, refresh, lines, lyricsOn, onLyrics, onExpand
         <footer>
           <button
             className={lyricsOn ? "is-on" : undefined}
-            title={lyricsOn ? (lines.length ? "Убрать слова песни" : "Слов этой песни в LRCLIB нет") : "Слова песни (LRCLIB)"}
-            aria-label="Слова песни"
+            title={lyricsOn ? (lines.length ? tr("Убрать слова песни", "Hide lyrics") : tr("Слов этой песни в LRCLIB нет", "Lyrics unavailable in LRCLIB")) : tr("Слова песни (LRCLIB)", "Lyrics (LRCLIB)")}
+            aria-label={tr("Слова песни", "Lyrics")}
             aria-pressed={lyricsOn}
             onClick={onLyrics}
           >
             <MessageSquareQuote size={17} />
           </button>
           <span className="mini-keys">
-            <button aria-label="Предыдущий" onClick={() => control("previous")}><SkipBack size={18} fill="currentColor" /></button>
-            <button className="mini-play" aria-label={playing ? "Пауза" : "Играть"} onClick={() => control("toggle")}>
+            <button aria-label={tr("Предыдущий", "Previous")} onClick={() => control("previous")}><SkipBack size={18} fill="currentColor" /></button>
+            <button className="mini-play" aria-label={playing ? tr("Пауза", "Pause") : tr("Играть", "Play")} onClick={() => control("toggle")}>
               {playing ? <Pause size={17} fill="currentColor" strokeWidth={1} /> : <Play size={17} fill="currentColor" />}
             </button>
-            <button aria-label="Следующий" onClick={() => control("next")}><SkipForward size={18} fill="currentColor" /></button>
+            <button aria-label={tr("Следующий", "Next")} onClick={() => control("next")}><SkipForward size={18} fill="currentColor" /></button>
           </span>
-          <button title="Развернуть остров" aria-label="Развернуть остров" onClick={onExpand}><Maximize2 size={16} /></button>
+          <button title={tr("Развернуть остров", "Expand island")} aria-label={tr("Развернуть остров", "Expand island")} onClick={onExpand}><Maximize2 size={16} /></button>
         </footer>
       </div>
       {lines.length > 0 && <Lyrics lines={lines} position={position} />}

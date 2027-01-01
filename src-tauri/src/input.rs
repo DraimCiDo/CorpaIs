@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
@@ -43,6 +43,11 @@ fn restore(window: &WebviewWindow, typing: &Typing, give_back: bool) -> Result<(
     window.set_focusable(false).map_err(|e| e.to_string())
 }
 
+/// Disabling the island must immediately return keyboard focus to the prior app.
+pub fn release_island_typing(window: &WebviewWindow) -> Result<(), String> {
+    restore(window, &window.state::<Typing>(), true)
+}
+
 #[tauri::command(async)]
 pub fn set_typing(
     on: bool,
@@ -51,7 +56,7 @@ pub fn set_typing(
     window: WebviewWindow,
     typing: State<'_, Typing>,
 ) -> Result<(), String> {
-    if !on {
+    if !on || !crate::settings::island_enabled(window.app_handle()) {
         return restore(&window, &typing, give_back);
     }
     let current = foreground();
@@ -59,7 +64,9 @@ pub fn set_typing(
         *typing.0.lock().map_err(|e| e.to_string())? = Some(current);
     }
     window.set_focusable(true).map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    window.set_focus().map_err(|e| e.to_string())?;
+    if !crate::settings::island_enabled(window.app_handle()) { restore(&window, &typing, true)?; }
+    Ok(())
 }
 
 /// Нажимает Ctrl+V в окне пользователя.
@@ -68,7 +75,7 @@ pub fn paste(window: &WebviewWindow, typing: &Typing) -> Result<(), String> {
         restore(window, typing, true)?;
         thread::sleep(Duration::from_millis(80));
         if foreground() == own_handle(window)? {
-            return Err("Некуда вставить: нет окна для вставки".into());
+            return Err(crate::i18n::tr("Некуда вставить: нет окна для вставки", "Cannot paste: no target window").into());
         }
     }
     let key = |code: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
@@ -89,7 +96,7 @@ pub fn paste(window: &WebviewWindow, typing: &Typing) -> Result<(), String> {
     ];
     let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
     if sent as usize != inputs.len() {
-        return Err("Windows не приняла нажатие".into());
+        return Err(crate::i18n::tr("Windows не приняла нажатие", "Windows did not accept the keystroke").into());
     }
     Ok(())
 }

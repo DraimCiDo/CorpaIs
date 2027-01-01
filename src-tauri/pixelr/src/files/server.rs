@@ -75,10 +75,10 @@ pub type Done<T> = Result<T, Fail>;
 impl Fail {
     pub fn words(&self) -> String {
         match self {
-            Fail::SignIn { .. } => "Сервер просит имя и пароль".into(),
-            Fail::NewKey(_) => "Этот сервер ещё незнаком. Сначала откройте его".into(),
-            Fail::OtherKey => "Сервер показывает не тот ключ, что раньше: возможно, кто-то встал посередине. Если вы знаете причину, уберите сервер из списка и добавьте снова".into(),
-            Fail::Stopped => "Остановлено".into(),
+            Fail::SignIn { .. } => crate::i18n::tr("Сервер просит имя и пароль", "The server requires a username and password").into(),
+            Fail::NewKey(_) => crate::i18n::tr("Этот сервер ещё незнаком. Сначала откройте его", "This server is not trusted yet. Open it first").into(),
+            Fail::OtherKey => crate::i18n::tr("Сервер показывает не тот ключ, что раньше: возможно, кто-то встал посередине. Если вы знаете причину, уберите сервер из списка и добавьте снова", "The server presents a different key than before: there may be a man-in-the-middle attack. If you know the reason, remove the server from the list and add it again").into(),
+            Fail::Stopped => crate::i18n::tr("Остановлено", "Stopped").into(),
             Fail::Other(why) => why.clone(),
         }
     }
@@ -88,7 +88,7 @@ impl From<io::Error> for Fail {
     fn from(e: io::Error) -> Fail {
         match e.kind() {
             io::ErrorKind::Interrupted => Fail::Stopped,
-            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Fail::Other("Сервер не отвечает".into()),
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Fail::Other(crate::i18n::tr("Сервер не отвечает", "The server is not responding").into()),
             _ => match archive::plain(archive::Fail::Other(e.to_string())) {
                 archive::Fail::Cancelled => Fail::Stopped,
                 other => Fail::Other(other.words()),
@@ -102,8 +102,8 @@ impl From<FtpError> for Fail {
         match e {
             FtpError::ConnectionError(e) => e.into(),
             FtpError::UnexpectedResponse(r) if r.status == Status::NotLoggedIn => Fail::SignIn { wrong: true },
-            FtpError::UnexpectedResponse(r) => Fail::Other(format!("Сервер отвечает: {}", String::from_utf8_lossy(&r.body).trim())),
-            FtpError::SecureError(e) => Fail::Other(format!("Защитить соединение не вышло: {e}")),
+            FtpError::UnexpectedResponse(r) => Fail::Other(crate::trf!("Сервер отвечает: {}", "Server response: {}", String::from_utf8_lossy(&r.body).trim())),
+            FtpError::SecureError(e) => Fail::Other(crate::trf!("Защитить соединение не вышло: {e}", "Could not secure the connection: {e}")),
             other => Fail::Other(other.to_string()),
         }
     }
@@ -220,9 +220,9 @@ struct Ftp {
 
 impl Ftp {
     fn connect(server: &Server, password: Option<&str>) -> Done<Ftp> {
-        let not_there = |_| Fail::Other(format!("Сервера «{}» нет", server.host));
+        let not_there = |_| Fail::Other(crate::trf!("Сервера «{}» нет", "Server “{}” not found", server.host));
         let addrs: Vec<_> = (server.host.trim_matches(['[', ']']), server.port).to_socket_addrs().map_err(not_there)?.collect();
-        let mut last = Fail::Other("Сервер не отвечает".into());
+        let mut last = Fail::Other(crate::i18n::tr("Сервер не отвечает", "The server is not responding").into());
         let stream = addrs.iter().find_map(|a| match TcpStream::connect_timeout(a, WAIT) {
             Ok(s) => Some(s),
             Err(e) => {
@@ -254,7 +254,7 @@ impl Ftp {
     fn whole(&self, path: &str) -> Done<String> {
         // A line's end would begin another command.
         if path.contains(['\r', '\n', '\0']) {
-            return Err(Fail::Other("Такое имя на сервере не подходит".into()));
+            return Err(Fail::Other(crate::i18n::tr("Такое имя на сервере не подходит", "That name is not allowed on the server").into()));
         }
         Ok(if path.is_empty() && self.top.is_empty() { "/".into() } else if path.is_empty() { self.top.clone() } else { format!("{}/{path}", self.top) })
     }
@@ -394,13 +394,13 @@ fn gather(link: &mut dyn Link, path: String, to: PathBuf, one: &One, progress: &
         return Ok(());
     }
     if to.components().count() > DEEPEST {
-        return Err(Fail::Other("Папки там вложены слишком глубоко".into()));
+        return Err(Fail::Other(crate::i18n::tr("Папки там вложены слишком глубоко", "The remote folder nesting is too deep").into()));
     }
     if all.len() > MOST {
-        return Err(Fail::Other("Там больше миллиона файлов. Выберите поменьше".into()));
+        return Err(Fail::Other(crate::i18n::tr("Там больше миллиона файлов. Выберите поменьше", "There are more than one million files. Choose a smaller selection").into()));
     }
     for o in link.list(&path)?.iter().filter(|o| !["", ".", ".."].contains(&o.name.as_str())) {
-        let name = safe(&o.name).ok_or_else(|| Fail::Other(format!("Имя «{}» здесь небезопасно", o.name)))?;
+        let name = safe(&o.name).ok_or_else(|| Fail::Other(crate::trf!("Имя «{}» здесь небезопасно", "Name “{}” is unsafe here", o.name)))?;
         gather(link, joined(&path, &o.name), to.join(name), o, progress, all)?;
     }
     Ok(())
@@ -413,8 +413,8 @@ pub fn fetch(at: &Spot, names: &[(String, bool)], dir: &Path, progress: &Progres
         let there = link.list(&at.path)?;
         let mut jobs = Vec::new();
         for (name, _) in names {
-            let one = there.iter().find(|o| o.name == *name).ok_or_else(|| Fail::Other(format!("«{name}» там больше нет")))?;
-            let own = safe(name).ok_or_else(|| Fail::Other(format!("Имя «{name}» здесь небезопасно")))?;
+            let one = there.iter().find(|o| o.name == *name).ok_or_else(|| Fail::Other(crate::trf!("«{name}» там больше нет", "“{name}” no longer exists there")))?;
+            let own = safe(name).ok_or_else(|| Fail::Other(crate::trf!("Имя «{name}» здесь небезопасно", "Name “{name}” is unsafe here")))?;
             let mut all = Vec::new();
             gather(link, joined(&at.path, name), PathBuf::new(), one, progress, &mut all)?;
             jobs.push((own.to_string_lossy().into_owned(), one.is_dir, all));
@@ -435,7 +435,7 @@ pub fn fetch(at: &Spot, names: &[(String, bool)], dir: &Path, progress: &Progres
                 file.flush()?;
                 // A server may hang up and call it done.
                 if file.metadata()?.len() < i.size {
-                    return Err(Fail::Other("Дошла только часть файла".into()));
+                    return Err(Fail::Other(crate::i18n::tr("Дошла только часть файла", "Only part of the file was received").into()));
                 }
                 drop(file);
                 // Windows is to know that it isn't from here, before it is opened.
@@ -484,7 +484,7 @@ pub fn put(files: &[PathBuf], at: &Spot, progress: &Progress) -> Done<()> {
                             return Err(Fail::Stopped);
                         }
                         if tries > 100 {
-                            return Err(Fail::Other("Сервер говорит, что все имена заняты".into()));
+                            return Err(Fail::Other(crate::i18n::tr("Сервер говорит, что все имена заняты", "The server reports that all names are taken").into()));
                         }
                         let name = free_name(top, &taken);
                         if !link.is_there(&joined(&at.path, &name))? {
@@ -552,7 +552,7 @@ pub fn rename(at: &Spot, from: &str, to: &str) -> Done<()> {
         let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
         let taken = !same(from, to) && (l.list(&at.path)?.iter().any(|o| same(&o.name, to)) || l.is_there(&joined(&at.path, to))?);
         if taken {
-            return Err(Fail::Other(format!("«{to}» там уже есть")));
+            return Err(Fail::Other(crate::trf!("«{to}» там уже есть", "“{to}” already exists there")));
         }
         l.rename(&joined(&at.path, from), &joined(&at.path, to))
     })
@@ -579,15 +579,15 @@ impl Task {
     pub fn title(&self) -> String {
         let of = |names: Vec<String>| match &names[..] {
             [one] => format!("«{one}»"),
-            all => crate::words::count(all.len() as u64, "объект", "объекта", "объектов"),
+            all => crate::words::count_local(all.len() as u64, "объект", "объекта", "объектов", "item", "items"),
         };
         let far = |names: &[(String, bool)]| of(names.iter().map(|n| n.0.clone()).collect());
         match self {
-            Task::Fetch { names, .. } => format!("С сервера: {}", far(names)),
-            Task::Put { files, .. } => format!("На сервер: {}", of(files.iter().map(|f| f.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect())),
-            Task::Delete { names, .. } => format!("Удаление на сервере: {}", far(names)),
-            Task::Folder { name, .. } => format!("Новая папка на сервере: «{name}»"),
-            Task::Rename { from, .. } => format!("Переименование на сервере: «{from}»"),
+            Task::Fetch { names, .. } => crate::trf!("С сервера: {}", "From server: {}", far(names)),
+            Task::Put { files, .. } => crate::trf!("На сервер: {}", "To server: {}", of(files.iter().map(|f| f.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect())),
+            Task::Delete { names, .. } => crate::trf!("Удаление на сервере: {}", "Deleting on server: {}", far(names)),
+            Task::Folder { name, .. } => crate::trf!("Новая папка на сервере: «{name}»", "New folder on server: “{name}”"),
+            Task::Rename { from, .. } => crate::trf!("Переименование на сервере: «{from}»", "Renaming on server: “{from}”"),
         }
     }
 
@@ -698,7 +698,7 @@ fn door(server: &Server) -> String {
 /// damaged: every server would be a new one then, a wrong one too.
 fn keys() -> io::Result<Keys> {
     match std::fs::read(keys_file()) {
-        Ok(b) => serde_json::from_slice(&b).map_err(|_| io::Error::other(format!("Список знакомых серверов повреждён, и тот ли это сервер, не узнать. Удалите файл, чтобы начать список заново: {}", keys_file().display()))),
+        Ok(b) => serde_json::from_slice(&b).map_err(|_| io::Error::other(crate::trf!("Список знакомых серверов повреждён, и тот ли это сервер, не узнать. Удалите файл, чтобы начать список заново: {}", "The trusted server list is damaged, so the server identity cannot be verified. Delete the file to start the list again: {}", keys_file().display()))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Keys::default()),
         Err(e) => Err(e),
     }

@@ -4,6 +4,8 @@
 //! читаются штатным способом Windows и только с разрешения человека: Windows
 //! спрашивает о нём сама и даёт отозвать в «Конфиденциальность → Уведомления».
 
+#[cfg(windows)]
+use crate::patience::aside;
 use serde::Serialize;
 use tauri::AppHandle;
 
@@ -56,6 +58,7 @@ mod windows_link {
     use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
 
     use super::{split, Notice};
+    use crate::patience::Lane;
     use crate::settings::Current;
 
     const FAMILY: &str = "Microsoft.YourPhone_8wekyb3d8bbwe";
@@ -118,6 +121,16 @@ mod windows_link {
         Ok(found)
     }
 
+    /// Разрешено ли читать уведомления и, если они нужны, сами уведомления.
+    pub fn read_within(all: bool, needed: bool) -> (bool, Vec<Notice>) {
+        static LANE: Lane = Lane::new();
+        LANE.ask(Duration::from_secs(4), move || {
+            let allowed = allowed();
+            (allowed, if allowed && needed { notices(all).unwrap_or_default() } else { Vec::new() })
+        })
+        .unwrap_or_default()
+    }
+
     pub fn remove(ids: &[u32]) -> Result<()> {
         let listener = UserNotificationListener::Current()?;
         for id in ids {
@@ -173,8 +186,8 @@ pub fn watch(_app: AppHandle) {}
 pub fn phone_link() -> PhoneLink {
     #[cfg(windows)]
     {
-        let (installed, allowed) = (windows_link::installed(), windows_link::allowed());
-        let notices = if installed && allowed { windows_link::notices(false).unwrap_or_default() } else { Vec::new() };
+        let installed = windows_link::installed();
+        let (allowed, notices) = windows_link::read_within(false, installed);
         PhoneLink { installed, allowed, notices }
     }
     #[cfg(not(windows))]
@@ -186,8 +199,8 @@ pub fn phone_link() -> PhoneLink {
 pub fn notices() -> Notices {
     #[cfg(windows)]
     {
-        let allowed = windows_link::allowed();
-        Notices { allowed, list: if allowed { windows_link::notices(true).unwrap_or_default() } else { Vec::new() } }
+        let (allowed, list) = windows_link::read_within(true, true);
+        Notices { allowed, list }
     }
     #[cfg(not(windows))]
     Notices { allowed: false, list: Vec::new() }
@@ -209,9 +222,9 @@ pub fn notices_remove(ids: Vec<u32>) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn phone_link_ask() -> Result<bool, String> {
     #[cfg(windows)]
-    return windows_link::ask().map_err(|e| e.message().to_string());
+    return aside(windows_link::ask).map_err(|e| e.message().to_string());
     #[cfg(not(windows))]
-    Err("«Связь с Windows» есть только в Windows".into())
+    Err(crate::i18n::tr("«Связь с Windows» есть только в Windows", "Phone Link is available only on Windows").into())
 }
 
 #[cfg(test)]

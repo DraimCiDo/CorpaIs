@@ -1,3 +1,4 @@
+import { normalizeLanguage, type Language } from "./i18n";
 // Настройки приходят из Rust и обновляются во всех окнах сразу.
 import { useEffect, useState } from "react";
 import { isLight, setSystemClock } from "./behavior";
@@ -72,11 +73,14 @@ export type DockSettings = {
   middleCloses: boolean;
   pins: Pin[];
   startPins: Pin[];
+  searchPins: Pin[];
   recent: boolean;
   imported: boolean;
 };
 
 export type Settings = {
+  language: Language;
+  islandEnabled: boolean;
   autostart: boolean;
   hideFullscreen: boolean;
   autoHide: boolean;
@@ -161,6 +165,8 @@ export type Settings = {
   shape: "notch" | "capsule";
   islandColor: string;
   throughOpacity: number;
+  /** Размытый фон окон. */
+  blur: boolean;
   openDelay: number;
   closeDelay: number;
   showClock: boolean;
@@ -266,11 +272,14 @@ export const DOCK: DockSettings = {
   middleCloses: true,
   pins: [],
   startPins: [],
+  searchPins: [],
   recent: true,
   imported: false,
 };
 
 export const DEFAULTS: Settings = {
+  language: "ru",
+  islandEnabled: true,
   autostart: false,
   hideFullscreen: true,
   autoHide: false,
@@ -348,6 +357,7 @@ export const DEFAULTS: Settings = {
   shape: "notch",
   islandColor: "",
   throughOpacity: 45,
+  blur: false,
   openDelay: 150,
   closeDelay: 350,
   showClock: true,
@@ -413,11 +423,11 @@ function paint({ theme, accent, islandColor }: Settings, themed: boolean): () =>
 
 /** `themed: false` — окно не перекрашивается в тему острова, берётся только цвет. */
 export function useSettings(themed = true, initial?: Settings) {
-  const [settings, setSettings] = useState<Settings>(() => initial ? remember({ ...DEFAULTS, ...initial, dock: { ...DOCK, ...initial.dock } }) : DEFAULTS);
+  const [settings, setSettings] = useState<Settings>(() => initial ? remember({ ...DEFAULTS, ...initial, language: normalizeLanguage(initial.language), dock: { ...DOCK, ...initial.dock } }) : DEFAULTS);
   const [ready, setReady] = useState(Boolean(initial));
 
   useEffect(() => {
-    const apply = (saved: Settings) => { setSettings(remember({ ...DEFAULTS, ...saved, dock: { ...DOCK, ...saved.dock } })); setReady(true); };
+    const apply = (saved: Settings) => { setSettings(remember({ ...DEFAULTS, ...saved, language: normalizeLanguage(saved.language), dock: { ...DOCK, ...saved.dock } })); setReady(true); };
     void call("system_24h").then(setSystemClock);
     // Командной строке и погоде настройки нужны вне компонентов.
     return observe("settings", () => call("settings_get"), apply);

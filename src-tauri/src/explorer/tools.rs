@@ -59,7 +59,7 @@ pub async fn fx_map(id: u32, folder: PathBuf, app: AppHandle) -> Result<Map, Str
         return Err(GONE.into());
     }
     let tell = app.clone();
-    on_thread(id, format!("Карта места: {}", folder.display()), app, move |_, progress, _| {
+    on_thread(id, crate::trf!("Карта места: {}", "Storage map: {}", folder.display()), app, move |_, progress, _| {
         progress.total.store(used_on(&folder).unwrap_or(0), Ordering::Relaxed);
         let list = map::read(&folder, progress, |l| {
             let _ = tell.emit_to(LABEL, "fx-map", drawn(id, &l, true));
@@ -94,9 +94,9 @@ pub async fn fx_same(id: u32, folder: PathBuf, app: AppHandle) -> Result<Same, S
         return Err(GONE.into());
     }
     if !same::may_look(&folder) {
-        return Err("В папках Windows и программ повторы нужны, там их не ищем".into());
+        return Err(crate::i18n::tr("В папках Windows и программ повторы нужны, там их не ищем", "Windows and application folders may require duplicate files, so they are excluded").into());
     }
-    on_thread(id, format!("Одинаковые файлы: {}", folder.display()), app, move |desk, progress, _| {
+    on_thread(id, crate::trf!("Одинаковые файлы: {}", "Duplicate files: {}", folder.display()), app, move |desk, progress, _| {
         let list = same::find(&folder, progress, |_| ());
         let answer = grouped(&list);
         if let Ok(mut twins) = desk.twins.lock() {
@@ -116,13 +116,13 @@ pub fn may_go(list: &Listing, files: &[PathBuf]) -> Result<(), String> {
     let is_going = |i: usize| going.contains(Path::new(&list.far[i]));
     let known = same::groups_of(list).flatten().filter(|i| is_going(*i)).count();
     if known != going.len() {
-        return Err("Список повторов устарел, найдите их заново".into());
+        return Err(crate::i18n::tr("Список повторов устарел, найдите их заново", "The duplicate list is outdated; search again").into());
     }
     if same::groups_of(list).any(|mut g| g.all(is_going)) {
-        return Err("Хотя бы один из одинаковых файлов должен остаться".into());
+        return Err(crate::i18n::tr("Хотя бы один из одинаковых файлов должен остаться", "At least one copy of each duplicate file must remain").into());
     }
     match same::changed(&same::facts(list, files)) {
-        Some(path) => Err(format!("{} изменился после сравнения, найдите повторы заново", path.display())),
+        Some(path) => Err(crate::trf!("{} изменился после сравнения, найдите повторы заново", "{} has changed since comparison; search for duplicates again", path.display())),
         None => Ok(()),
     }
 }
@@ -168,7 +168,7 @@ pub fn fx_tags(colours: State<'_, Colours>) -> Vec<&'static str> {
 
 #[tauri::command(async)]
 pub fn fx_tag(paths: Vec<PathBuf>, tag: Option<String>, colours: State<'_, Colours>) -> Result<(), String> {
-    let tag = tag.map(|t| Tag::named(&t).ok_or("Такой метки нет")).transpose()?;
+    let tag = tag.map(|t| Tag::named(&t).ok_or(crate::i18n::tr("Такой метки нет", "Tag not found"))).transpose()?;
     let mut kept = colours.0.lock().map_err(|e| e.to_string())?;
     *kept = Some(tags::set(&paths, tag).map_err(|e| e.to_string())?);
     Ok(())
@@ -226,7 +226,7 @@ fn look_at(roots: [&Path; 2], stop: &AtomicBool) -> Result<[Found; 2], String> {
     std::thread::scope(|s| {
         let other = s.spawn(|| sync::scan(roots[1], now, stop));
         let one = sync::scan(roots[0], now, stop);
-        Ok([one?, other.join().map_err(|_| "Не удалось прочитать папку".to_string())??])
+        Ok([one?, other.join().map_err(|_| crate::i18n::tr("Не удалось прочитать папку", "Could not read the folder").to_string())??])
     })
 }
 
@@ -262,7 +262,7 @@ fn compare(a: &Path, b: &Path, stop: &AtomicBool) -> Result<Compared, String> {
 
 #[tauri::command]
 pub async fn fx_compare(id: u32, a: PathBuf, b: PathBuf, app: AppHandle) -> Result<Compared, String> {
-    on_thread(id, "Сравнение папок".into(), app, move |_, progress, _| compare(&a, &b, &progress.stop)).await?
+    on_thread(id, crate::i18n::tr("Сравнение папок", "Compare folders").into(), app, move |_, progress, _| compare(&a, &b, &progress.stop)).await?
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -305,7 +305,7 @@ fn make_same(a: &Path, b: &Path, much: Much, progress: &Progress) -> Result<Sync
             if let Some(why) = sync::why_not_beside(a, b, &others) {
                 return Err(why.into());
             }
-            all.push(Pair::new(a, b).ok_or("Одной из папок нет на месте")?);
+            all.push(Pair::new(a, b).ok_or(crate::i18n::tr("Одной из папок нет на месте", "One of the folders is missing"))?);
             // Сначала пара, потом дело: прерванное продолжится с того же места.
             sync::keep_pairs(&all).map_err(words)?;
             (all.len() - 1, false)
@@ -313,12 +313,12 @@ fn make_same(a: &Path, b: &Path, much: Much, progress: &Progress) -> Result<Sync
     };
     let pair = all[at].clone();
     let sides = pair.sides.each_ref().map(|s| s.now());
-    let [Some(x), Some(y)] = &sides else { return Err("Одной из папок нет на месте".into()) };
+    let [Some(x), Some(y)] = &sides else { return Err(crate::i18n::tr("Одной из папок нет на месте", "One of the folders is missing").into()) };
     let roots = [x.as_path(), y.as_path()];
     let found = look_at(roots, &progress.stop)?;
     // Диск вынули, пока смотрели: увиденное — только часть.
     if pair.sides.each_ref().map(|s| s.now()) != sides {
-        return Err("Одной из папок нет на месте".into());
+        return Err(crate::i18n::tr("Одной из папок нет на месте", "One of the folders is missing").into());
     }
     let mut base = sync::base_of(&pair.id).map_err(words)?;
     let mut plan = sync::plan(&base, [&found[0], &found[1]]);
@@ -362,7 +362,7 @@ fn make_same(a: &Path, b: &Path, much: Much, progress: &Progress) -> Result<Sync
 
 #[tauri::command]
 pub async fn fx_sync(id: u32, a: PathBuf, b: PathBuf, much: Much, app: AppHandle) -> Result<Synced, String> {
-    on_thread(id, "Синхронизация папок".into(), app, move |_: &Desk, progress, _| make_same(&a, &b, much, progress)).await?
+    on_thread(id, crate::i18n::tr("Синхронизация папок", "Folder synchronization").into(), app, move |_: &Desk, progress, _| make_same(&a, &b, much, progress)).await?
 }
 
 #[cfg(test)]

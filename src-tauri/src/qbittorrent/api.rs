@@ -64,26 +64,26 @@ static CLIENT: LazyLock<Result<Client, String>> = LazyLock::new(|| {
         .redirect(Policy::none())
         .timeout(Duration::from_secs(3))
         .build()
-        .map_err(|_| "Не удалось создать клиент qBittorrent".into())
+        .map_err(|_| crate::i18n::tr("Не удалось создать клиент qBittorrent", "Could not create the qBittorrent client").into())
 });
 
 const MAX_BODY: usize = 1024 * 1024;
 const PATH: &str = "/api/v2/torrents/info?filter=downloading&sort=dlspeed&reverse=true&limit=64";
-const DENIED: &str = "qBittorrent отклонил API-ключ. Проверьте его в настройках Web UI.";
-const OFFLINE: &str = "Нет ответа от qBittorrent. Проверьте Web UI, адрес 127.0.0.1 и порт.";
-const INVALID: &str = "Неверный ответ Web UI. Нужен qBittorrent 5.2 или новее.";
+fn denied() -> &'static str { crate::i18n::tr("qBittorrent отклонил API-ключ. Проверьте его в настройках Web UI.", "qBittorrent rejected the API key. Check it in the Web UI settings.") }
+fn offline() -> &'static str { crate::i18n::tr("Нет ответа от qBittorrent. Проверьте Web UI, адрес 127.0.0.1 и порт.", "No response from qBittorrent. Check the Web UI, 127.0.0.1 address, and port.") }
+fn invalid() -> &'static str { crate::i18n::tr("Неверный ответ Web UI. Нужен qBittorrent 5.2 или новее.", "Invalid Web UI response. qBittorrent 5.2 or newer is required.") }
 
 impl Connection {
     pub fn new(port: u16, key: &str) -> Result<Self, String> {
         if port == 0 {
-            return Err("Порт должен быть от 1 до 65535".into());
+            return Err(crate::i18n::tr("Порт должен быть от 1 до 65535", "Port must be between 1 and 65535").into());
         }
         let key = key.trim();
         if key
             .strip_prefix("qbt_")
             .is_none_or(|s| s.len() != 28 || !s.bytes().all(|b| b.is_ascii_alphanumeric()))
         {
-            return Err("Нужен API-ключ qBittorrent: qbt_ и ещё 28 букв или цифр".into());
+            return Err(crate::i18n::tr("Нужен API-ключ qBittorrent: qbt_ и ещё 28 букв или цифр", "A qBittorrent API key is required: qbt_ followed by 28 letters or digits").into());
         }
         Ok(Self {
             port,
@@ -95,7 +95,7 @@ impl Connection {
     pub async fn download(&self) -> Result<Option<Download>, String> {
         // После отказа не повторяем попытки входа до явной проверки ключа.
         if self.denied.load(Ordering::Relaxed) {
-            return Err(DENIED.into());
+            return Err(denied().into());
         }
         let response = CLIENT
             .as_ref()
@@ -104,25 +104,25 @@ impl Connection {
             .bearer_auth(&self.token)
             .send()
             .await
-            .map_err(|_| OFFLINE.to_string())?;
+            .map_err(|_| offline().to_string())?;
         match response.status() {
             StatusCode::OK => (),
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                 self.denied.store(true, Ordering::Relaxed);
-                return Err(DENIED.into());
+                return Err(denied().into());
             }
-            _ => return Err(INVALID.into()),
+            _ => return Err(invalid().into()),
         }
         let mut bytes = Vec::new();
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|_| OFFLINE.to_string())?;
+            let chunk = chunk.map_err(|_| offline().to_string())?;
             if chunk.len() > MAX_BODY - bytes.len() {
-                return Err(INVALID.into());
+                return Err(invalid().into());
             }
             bytes.extend_from_slice(&chunk);
         }
-        let rows = serde_json::from_slice(&bytes).map_err(|_| INVALID.to_string())?;
+        let rows = serde_json::from_slice(&bytes).map_err(|_| invalid().to_string())?;
         Ok(select(rows))
     }
 }

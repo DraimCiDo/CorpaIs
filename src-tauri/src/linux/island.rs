@@ -19,7 +19,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::island::{Cursor, HitArea, Shell, HEIGHT, SPAN, WIDTH};
+use crate::island::{horizontal_origin, Cursor, HitArea, Shell, HEIGHT, WIDTH};
 
 /// Куда встал остров, в логических пикселях всего рабочего стола.
 #[derive(Clone, Copy, Default, Debug)]
@@ -84,11 +84,6 @@ pub fn gdk_monitor(index: usize) -> Option<gtk::gdk::Monitor> {
     gtk::gdk::Display::default()?.monitor(index as i32)
 }
 
-/// Тот же расчёт, что и на Windows: центр плюс доля свободного места.
-pub fn shift(free: i32, offset: f64) -> i32 {
-    (f64::from(free.max(0)) * (0.5 + offset.clamp(-50.0, 50.0) / 100.0)).round() as i32
-}
-
 pub fn place(
     window: &WebviewWindow,
     monitor: usize,
@@ -118,12 +113,16 @@ pub fn place(
         logical(chosen.size().height as i32),
     );
     let (width, height) = ((WIDTH * zoom).round() as i32, (HEIGHT * zoom).round() as i32);
-    // Прозрачные бока окна при сдвиге не считаются.
-    let (span, side) = ((SPAN * zoom).round() as i32, ((WIDTH - SPAN) / 2.0 * zoom).round() as i32);
     window.set_zoom(zoom)?;
 
     if layered() {
-        let left = shift(area.2 - span, offset) - side;
+        let work = chosen.work_area();
+        let (origin, available) = if at_edge {
+            (area.0, area.2)
+        } else {
+            (logical(work.position.x), logical(work.size.width as i32))
+        };
+        let left = horizontal_origin(available, zoom, offset);
         let target = window.clone();
         super::on_main(window.app_handle(), move || -> tauri::Result<()> {
             let gtk = target.gtk_window()?;
@@ -140,16 +139,13 @@ pub fn place(
         .map_err(|e| tauri::Error::Io(std::io::Error::other(e)))??;
         if let Ok(mut spot) = SPOT.lock() {
             let top = if at_edge { 0 } else { logical(chosen.work_area().position.y) - area.1 };
-            *spot = Spot { monitor: area, x: area.0 + left, y: area.1 + top, zoom };
+            *spot = Spot { monitor: area, x: origin + left, y: area.1 + top, zoom };
         }
     } else {
         let work = chosen.work_area();
         let top = if at_edge { chosen.position().y } else { work.position.y };
         window.set_size(LogicalSize::new(WIDTH * zoom, HEIGHT * zoom))?;
-        let left = shift(
-            work.size.width as i32 - (SPAN * zoom * scale).round() as i32,
-            offset,
-        ) - ((WIDTH - SPAN) / 2.0 * zoom * scale).round() as i32;
+        let left = horizontal_origin(work.size.width as i32, zoom * scale, offset);
         window.set_position(PhysicalPosition::new(work.position.x + left, top))?;
         if let Ok(mut spot) = SPOT.lock() {
             *spot = Spot { monitor: area, x: logical(work.position.x + left), y: logical(top), zoom };
@@ -186,6 +182,7 @@ pub fn global_pointer() -> bool {
 pub fn pointer_at(x: f64, y: f64, own: Option<(f64, f64)>) {
     let Some(window) = TARGET.get() else { return };
     GLOBAL.store(true, Ordering::Relaxed);
+    if !crate::settings::island_enabled(window.app_handle()) { return; }
     let spot = spot();
     let (left, top) = own.unwrap_or((spot.x.into(), spot.y.into()));
     let zoom = window.state::<Shell>().zoom();
@@ -193,7 +190,7 @@ pub fn pointer_at(x: f64, y: f64, own: Option<(f64, f64)>) {
 }
 
 fn moved_over(window: &WebviewWindow, (x, y): (f64, f64)) {
-    if !global_pointer() {
+    if !global_pointer() && crate::settings::island_enabled(window.app_handle()) {
         let zoom = window.state::<Shell>().zoom();
         let _ = window.emit("cursor", Cursor { x: x / zoom, y: y / zoom });
     }
@@ -218,7 +215,7 @@ pub fn watch_cursor(window: WebviewWindow) {
         });
         let target = moved.clone();
         view.connect_leave_notify_event(move |_, _| {
-            if !global_pointer() {
+            if !global_pointer() && crate::settings::island_enabled(target.app_handle()) {
                 let _ = target.emit("cursor", Cursor { x: -999.0, y: -999.0 });
             }
             gtk::glib::Propagation::Proceed
@@ -241,6 +238,9 @@ pub fn watch_cursor(window: WebviewWindow) {
             let target = window.clone();
             let _ = window.app_handle().run_on_main_thread(move || {
                 if let Ok(gtk) = target.gtk_window() {
+                    let area = if crate::settings::island_enabled(target.app_handle()) {
+                        target.state::<HitArea>().get().unwrap_or_default()
+                    } else { crate::island::Rect::default() };
                     gtk.input_shape_combine_region(Some(&region_of(area, zoom)));
                     // В Wayland новая область вступает в силу вместе с кадром.
                     gtk.queue_draw();
@@ -256,6 +256,10 @@ pub fn set_visible(window: &WebviewWindow, on: bool) -> Result<(), String> {
     let target = window.clone();
     super::on_main(window.app_handle(), move || {
         let gtk = target.gtk_window().map_err(|e| e.to_string())?;
+        let on = on && (target.label() != "island" || crate::settings::island_enabled(target.app_handle()));
+        if !on && target.label() == "island" && !crate::settings::island_enabled(target.app_handle()) {
+            gtk.input_shape_combine_region(Some(&Region::create()));
+        }
         if gtk.is_visible() != on {
             if on {
                 gtk.show();
@@ -276,7 +280,7 @@ pub fn set_above_fullscreen(window: &WebviewWindow, on: bool) {
     let target = window.clone();
     let _ = window.app_handle().run_on_main_thread(move || {
         if let Ok(gtk) = target.gtk_window() {
-            gtk.set_layer(if on { Layer::Overlay } else { Layer::Top });
+            gtk.set_layer(if on && crate::settings::island_enabled(target.app_handle()) { Layer::Overlay } else { Layer::Top });
         }
     });
 }
@@ -297,7 +301,7 @@ pub fn set_keyboard(window: &WebviewWindow, on: bool) -> Result<(), String> {
     super::on_main(window.app_handle(), move || {
         let gtk = target.gtk_window().map_err(|e| e.to_string())?;
         // Exclusive отдаёт клавиатуру сразу, без щелчка по острову.
-        gtk.set_keyboard_mode(if on { KeyboardMode::Exclusive } else { KeyboardMode::None });
+        gtk.set_keyboard_mode(if on && crate::settings::island_enabled(target.app_handle()) { KeyboardMode::Exclusive } else { KeyboardMode::None });
         gtk.queue_draw();
         Ok::<_, String>(())
     })??;
@@ -308,6 +312,7 @@ pub fn set_keyboard(window: &WebviewWindow, on: bool) -> Result<(), String> {
             thread::sleep(Duration::from_millis(200));
             let inner = target.clone();
             let _ = target.app_handle().run_on_main_thread(move || {
+                if !crate::settings::island_enabled(inner.app_handle()) { return; }
                 if let Ok(gtk) = inner.gtk_window() {
                     if gtk.keyboard_mode() == KeyboardMode::Exclusive {
                         gtk.set_keyboard_mode(KeyboardMode::OnDemand);
@@ -323,17 +328,4 @@ pub fn set_keyboard(window: &WebviewWindow, on: bool) -> Result<(), String> {
         });
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::shift;
-
-    #[test]
-    fn offset_moves_between_the_edges() {
-        assert_eq!(shift(1000, 0.0), 500);
-        assert_eq!(shift(1000, -50.0), 0);
-        assert_eq!(shift(1000, 90.0), 1000);
-        assert_eq!(shift(-10, 0.0), 0);
-    }
 }

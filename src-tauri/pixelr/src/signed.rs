@@ -37,10 +37,10 @@ impl Signed {
     /// As a line of ours; empty where nothing can be said.
     pub fn words(&self) -> String {
         match self {
-            Signed::By(who) => format!("Подписано: {who}"),
-            Signed::Not => "Без подписи".into(),
-            Signed::Badly => "Подпись недействительна".into(),
-            Signed::Gone => "Файла уже нет".into(),
+            Signed::By(who) => crate::trf!("Подписано: {who}", "Signed by: {who}"),
+            Signed::Not => crate::i18n::tr("Без подписи", "Unsigned").into(),
+            Signed::Badly => crate::i18n::tr("Подпись недействительна", "Invalid signature").into(),
+            Signed::Gone => crate::i18n::tr("Файла уже нет", "File no longer exists").into(),
             Signed::Unknown => String::new(),
         }
     }

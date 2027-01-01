@@ -79,18 +79,18 @@ impl Op {
 /// Why a name can't be given to a file, in words.
 pub fn bad_name(name: &str) -> Option<&'static str> {
     if name.trim().is_empty() {
-        return Some("Нужно имя");
+        return Some(crate::i18n::tr("Нужно имя", "A name is required"));
     }
     if name.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*']) || name.chars().any(char::is_control) {
-        return Some("В имени нельзя: < > : \" / \\ | ? *");
+        return Some(crate::i18n::tr("В имени нельзя: < > : \" / \\ | ? *", "Names cannot contain: < > : \" / \\ | ? *"));
     }
     // To Windows these are devices, whatever comes after the dot.
     let stem = name.split('.').next().unwrap_or(name).trim_end().to_uppercase();
     let numbered = ["COM", "LPT"].iter().any(|d| stem.strip_prefix(d).is_some_and(|n| n.chars().count() == 1 && n.contains(['1', '2', '3', '4', '5', '6', '7', '8', '9', '¹', '²', '³'])));
     if numbered || ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) {
-        return Some("Это имя Windows держит для себя");
+        return Some(crate::i18n::tr("Это имя Windows держит для себя", "Windows reserves this name"));
     }
-    name.ends_with(['.', ' ']).then_some("Имя не может кончаться точкой или пробелом")
+    name.ends_with(['.', ' ']).then_some(crate::i18n::tr("Имя не может кончаться точкой или пробелом", "The name cannot end in a period or space"))
 }
 
 fn is_whole_drive(path: &Path) -> bool {
@@ -118,7 +118,7 @@ fn rename_all(pairs: &[(PathBuf, PathBuf)]) -> Result<()> {
             // what that one is called now: it isn't lost.
             let stuck = done.iter().rev().filter(|(from, to)| bin::move_there(to, from).is_err()).last();
             let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            return Err(stuck.map_or(e.clone(), |(from, to)| windows::core::Error::new(E_FAIL, format!("{} «{}» теперь называется «{}»", e.message(), name(from), name(to)))));
+            return Err(stuck.map_or(e.clone(), |(from, to)| windows::core::Error::new(E_FAIL, crate::trf!("{} «{}» теперь называется «{}»", "{} “{}” is now named “{}”", e.message(), name(from), name(to)))));
         }
         done.push((from, to));
     }
@@ -128,7 +128,7 @@ fn rename_all(pairs: &[(PathBuf, PathBuf)]) -> Result<()> {
 fn item(path: &Path) -> Result<IShellItem> {
     if folder::is_mistaken(path) {
         // It would do it to the one beside it, whose name has no such end.
-        return Err(windows::core::Error::new(E_FAIL, "Windows не работает с именем, которое кончается точкой или пробелом. Сначала переименуйте"));
+        return Err(windows::core::Error::new(E_FAIL, crate::i18n::tr("Windows не работает с именем, которое кончается точкой или пробелом. Сначала переименуйте", "Windows cannot use a name ending in a period or space. Rename it first")));
     }
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }
 }
@@ -321,7 +321,7 @@ fn both(a: &Undo, b: &Undo, run: impl Fn(&Op) -> Result<Done>) -> Result<Done> {
 /// Into the Recycle Bin again, those that are still the very same files.
 fn rebinned(files: &[(PathBuf, u64)], run: impl Fn(&Op) -> Result<Done>) -> Result<Done> {
     let (same, other): (Vec<_>, Vec<_>) = files.iter().partition(|(f, id)| journal::id_of(f) == Some(*id));
-    let trouble = other.first().map(|(f, _)| format!("«{}» — уже другой файл, поэтому он не тронут", f.file_name().unwrap_or_default().to_string_lossy()));
+    let trouble = other.first().map(|(f, _)| crate::trf!("«{}» — уже другой файл, поэтому он не тронут", "“{}” is now a different file and was left untouched", f.file_name().unwrap_or_default().to_string_lossy()));
     if same.is_empty() {
         return Ok(Done { whole: true, undo: None, trouble });
     }
@@ -337,8 +337,8 @@ pub fn remove(op: &Op, owner: Option<HWND>, progress: &Progress, show: impl Fn(S
 
 fn remove_so(op: &Op, owner: Option<HWND>, progress: &Progress, show: &dyn Fn(String)) -> Result<Done> {
     let say = |files: &[PathBuf]| match files {
-        [one] => show(format!("Удаляю «{}»", one.file_name().unwrap_or_default().to_string_lossy())),
-        all => show(format!("Удаляю {}", crate::words::count(all.len() as u64, "объект", "объекта", "объектов"))),
+        [one] => show(crate::trf!("Удаляю «{}»", "Deleting “{}”", one.file_name().unwrap_or_default().to_string_lossy())),
+        all => show(crate::trf!("Удаляю {}", "Deleting {}", crate::words::count_local(all.len() as u64, "объект", "объекта", "объектов", "item", "items"))),
     };
     // What goes with the folder it is in needn't go once more by itself.
     let tops = |files: &[PathBuf]| -> Vec<PathBuf> {
@@ -410,7 +410,7 @@ pub fn run(op: &Op, owner: Option<HWND>) -> Result<Done> {
         Op::Back(Undo::Both(a, b)) => return both(a, b, |op| run(op, owner)),
         // A whole drive, or all that a computer shares, is never what one means.
         Op::Recycle(files) | Op::Delete(files) if files.iter().any(|f| is_whole_drive(f)) => {
-            return Err(windows::core::Error::new(E_FAIL, "Целый диск здесь не удалить"));
+            return Err(windows::core::Error::new(E_FAIL, crate::i18n::tr("Целый диск здесь не удалить", "An entire drive cannot be deleted here")));
         }
         Op::Rename(all) => {
             let pairs: Vec<(PathBuf, PathBuf)> = all.iter().map(|(f, n)| (f.clone(), f.with_file_name(n))).collect();
@@ -427,7 +427,7 @@ pub fn run(op: &Op, owner: Option<HWND>) -> Result<Done> {
             let file = dir.join(name);
             match std::fs::File::create_new(folder::long(&file)) {
                 Ok(_) => return Ok(Done { whole: true, undo: Some(Undo::Remove(vec![file])), trouble: None }),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(windows::core::Error::new(E_FAIL, format!("«{name}» здесь уже есть"))),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(windows::core::Error::new(E_FAIL, crate::trf!("«{name}» здесь уже есть", "“{name}” already exists here"))),
                 // Windows asks for an administrator where it takes one.
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && std::fs::symlink_metadata(folder::long(&file)).is_err() => {}
                 Err(e) => return Err(e.into()),

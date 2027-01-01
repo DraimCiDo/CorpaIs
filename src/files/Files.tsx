@@ -1,3 +1,4 @@
+import { tr, language } from "../i18n";
 // Окно «Файлы»: вкладки, одна или две панели, предпросмотр и дела над файлами.
 import { KeyboardEvent, MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Archive, ArrowLeftRight, ClipboardPaste, Columns2, Copy, CopyCheck, Download, Eye, FileText, Film, FolderPlus, FolderSync, Globe, House, Image, LayoutGrid, List, Monitor, Music, PanelRight, Pencil, PieChart, Plus, Redo2, RefreshCw, Scissors, Server as ServerIcon, Smartphone, Trash2, Undo2, UserRound, X } from "lucide-react";
@@ -6,6 +7,7 @@ import { isDraggingOut } from "../drag";
 import { bytes } from "../format";
 import { PhonePanel } from "../PhonePanel";
 import { useSettings } from "../settings";
+import { useGlassWindow } from "../glass";
 import { addToShelf } from "../stores";
 import { Couple } from "./Couple";
 import { Choice, Dialog, Menu, NamesDialog, PackDialog, Password } from "./dialogs";
@@ -24,7 +26,7 @@ const TABS = "files-tabs";
 const VIEW = "files-view";
 type Look = View & { peek: boolean };
 type Tool = { kind: "away" } | { kind: "map" | "same"; folder: string } | { kind: "pair"; left: string; right: string };
-const TOOLS = { map: "Карта места", same: "Одинаковые файлы", pair: "Сравнение папок", away: "Передача через интернет" };
+const TOOLS = { get map() { return tr("Карта места", "Disk space map"); }, get same() { return tr("Одинаковые файлы", "Duplicate files"); }, get pair() { return tr("Сравнение папок", "Compare folders"); }, get away() { return tr("Передача через интернет", "Internet transfer"); } };
 type Popup =
   | { kind: "ask"; text: string; act: Act }
   | { kind: "askFar"; text: string; far: Far }
@@ -45,7 +47,7 @@ const look = (): Look => {
 const ARCHIVE = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|cab|iso)$/i;
 
 export function Files() {
-  useSettings();
+  useGlassWindow(useSettings().settings);
   const [places, setPlaces] = useState<Places | null>(null);
   const [tabs, setTabs] = useState<Tabs | null>(null);
   const [view, setView] = useState(look);
@@ -196,7 +198,7 @@ export function Files() {
     if (!chosen.length) return;
     const paths = chosen.map((e) => e.path);
     if (farChosen) {
-      if (move) return setError("С сервера файлы можно только скопировать");
+      if (move) return setError(tr("С сервера файлы можно только скопировать", "Files from a server can only be copied"));
       const names = farNames(chosen);
       call("fx_held").then((held) => void (farHeld.current = { from: folder, names, number: held.number }), (e) => setError(String(e)));
       return;
@@ -209,11 +211,11 @@ export function Files() {
       const held = await call("fx_held");
       const kept = farHeld.current;
       if (kept && kept.number === held.number) {
-        if (isFar(into)) return setError("С сервера на сервер напрямую не скопировать: сначала на этот компьютер");
+        if (isFar(into)) return setError(tr("С сервера на сервер напрямую не скопировать: сначала на этот компьютер", "Cannot copy between servers directly: download to this computer first"));
         await far({ what: "fetch", from: kept.from, names: kept.names, to: into, look: false });
         return;
       }
-      if (!held.paths.length) return setError("В буфере обмена нет файлов");
+      if (!held.paths.length) return setError(tr("В буфере обмена нет файлов", "No files on the clipboard"));
       // Вырезанное остаётся на месте: на сервер файлы только копируются.
       if (isFar(into)) return void (await far({ what: "put", files: held.paths, to: into }));
       const done = await act({ what: held.cut ? "move" : "copy", files: held.paths, to: into });
@@ -227,7 +229,7 @@ export function Files() {
   };
   const create = async (what: "folder" | "file") => {
     if (!into || !here) return;
-    const name = what === "folder" ? freeName(here.all.map((e) => e.name), "Новая папка") : freeName(here.all.map((e) => e.name), "Новый файл", ".txt");
+    const name = what === "folder" ? freeName(here.all.map((e) => e.name), tr("Новая папка", "New folder")) : freeName(here.all.map((e) => e.name), tr("Новый файл", "New file"), ".txt");
     if (isFar(into)) {
       const made = what === "folder" ? await far({ what: "folder", at: into, name }) : null;
       if (made && !made.need) setNaming(join(into, name));
@@ -271,59 +273,59 @@ export function Files() {
     e.preventDefault();
     const files = entry && !chosen.some((c) => c.path === entry.path) ? [entry] : chosen;
     const paths = files.map((f) => f.path);
-    const hidden: Choice = { name: view.hidden ? "Не показывать скрытые" : "Показывать скрытые", go: () => setView({ ...view, hidden: !view.hidden }) };
+    const hidden: Choice = { name: view.hidden ? tr("Не показывать скрытые", "Hide hidden files") : tr("Показывать скрытые", "Show hidden files"), go: () => setView({ ...view, hidden: !view.hidden }) };
     if (entry ? isFar(entry.path) : isFar(folder)) {
       return setMenu({
         x: e.clientX, y: e.clientY, items: entry ? [
-          { name: "Открыть", keys: "Enter", go: () => open(entry) },
-          ...(entry.dir ? [{ name: "Открыть в новой вкладке", go: () => openTab(entry.path) }] : []),
+          { name: tr("Открыть", "Open"), keys: "Enter", go: () => open(entry) },
+          ...(entry.dir ? [{ name: tr("Открыть в новой вкладке", "Open in new tab"), go: () => openTab(entry.path) }] : []),
           null,
-          { name: "Копировать", keys: "Ctrl+C", go: () => copy(false) },
-          ...(other && !isFar(other) && other !== HOME && !tagOf(other) ? [{ name: "Скопировать в другую панель", go: () => void far({ what: "fetch", from: folder, names: farNames(files), to: other, look: false }) }] : []),
+          { name: tr("Копировать", "Copy"), keys: "Ctrl+C", go: () => copy(false) },
+          ...(other && !isFar(other) && other !== HOME && !tagOf(other) ? [{ name: tr("Скопировать в другую панель", "Copy to other pane"), go: () => void far({ what: "fetch", from: folder, names: farNames(files), to: other, look: false }) }] : []),
           null,
-          { name: "Переименовать", keys: "F2", off: files.length > 1, go: rename },
-          { name: "Удалить с сервера…", keys: "Del", danger: true, go: () => remove(true) },
+          { name: tr("Переименовать", "Rename"), keys: "F2", off: files.length > 1, go: rename },
+          { name: tr("Удалить с сервера…", "Delete from server…"), keys: "Del", danger: true, go: () => remove(true) },
         ] : [
-          { name: "Новая папка", keys: "Ctrl+Shift+N", go: () => void create("folder") },
-          { name: "Вставить", keys: "Ctrl+V", go: () => void paste() },
+          { name: tr("Новая папка", "New folder"), keys: "Ctrl+Shift+N", go: () => void create("folder") },
+          { name: tr("Вставить", "Paste"), keys: "Ctrl+V", go: () => void paste() },
           null,
           hidden,
         ],
       });
     }
     const items: Choice[] = entry ? [
-      { name: "Открыть", keys: "Enter", go: () => open(entry) },
-      ...(entry.dir ? [{ name: "Открыть в новой вкладке", go: () => openTab(entry.path) }] : [{ name: "Открыть с помощью…", off: files.length > 1, go: () => void shell("openas", entry.path) }]),
-      ...(files.length === 1 && ARCHIVE.test(entry.name) ? [{ name: "Распаковать сюда", go: () => unpack(entry) }] : []),
-      { name: "Упаковать в архив…", go: pack },
-      { name: "Передать через интернет…", go: () => give(files) },
-      { name: "Отправить на телефон…", off: files.every((f) => f.dir), go: () => send(files) },
-      ...(entry.dir ? [{ name: "Что занимает место", go: () => use({ kind: "map", folder: entry.path }) }, { name: "Найти одинаковые файлы", go: () => use({ kind: "same", folder: entry.path }) }] : []),
+      { name: tr("Открыть", "Open"), keys: "Enter", go: () => open(entry) },
+      ...(entry.dir ? [{ name: tr("Открыть в новой вкладке", "Open in new tab"), go: () => openTab(entry.path) }] : [{ name: tr("Открыть с помощью…", "Open with…"), off: files.length > 1, go: () => void shell("openas", entry.path) }]),
+      ...(files.length === 1 && ARCHIVE.test(entry.name) ? [{ name: tr("Распаковать сюда", "Extract here"), go: () => unpack(entry) }] : []),
+      { name: tr("Упаковать в архив…", "Compress to archive…"), go: pack },
+      { name: tr("Передать через интернет…", "Transfer over the internet…"), go: () => give(files) },
+      { name: tr("Отправить на телефон…", "Send to phone…"), off: files.every((f) => f.dir), go: () => send(files) },
+      ...(entry.dir ? [{ name: tr("Что занимает место", "What takes up space"), go: () => use({ kind: "map", folder: entry.path }) }, { name: tr("Найти одинаковые файлы", "Find duplicate files"), go: () => use({ kind: "same", folder: entry.path }) }] : []),
       { colours: entry.tag, pick: (tag) => void mark(paths, tag) },
       null,
-      { name: "Вырезать", keys: "Ctrl+X", go: () => copy(true) },
-      { name: "Копировать", keys: "Ctrl+C", go: () => copy(false) },
-      ...(other && isFar(other) ? [{ name: "Отправить на сервер в другой панели", go: () => void far({ what: "put", files: paths, to: other }) }] : other && !same(other, folder) ? [
-        { name: "Скопировать в другую панель", go: () => void act({ what: "copy", files: paths, to: other }) },
-        { name: "Перенести в другую панель", go: () => void act({ what: "move", files: paths, to: other }) },
+      { name: tr("Вырезать", "Cut"), keys: "Ctrl+X", go: () => copy(true) },
+      { name: tr("Копировать", "Copy"), keys: "Ctrl+C", go: () => copy(false) },
+      ...(other && isFar(other) ? [{ name: tr("Отправить на сервер в другой панели", "Upload to server in other pane"), go: () => void far({ what: "put", files: paths, to: other }) }] : other && !same(other, folder) ? [
+        { name: tr("Скопировать в другую панель", "Copy to other pane"), go: () => void act({ what: "copy", files: paths, to: other }) },
+        { name: tr("Перенести в другую панель", "Move to other pane"), go: () => void act({ what: "move", files: paths, to: other }) },
       ] : []),
-      { name: files.length > 1 ? "Копировать пути" : "Копировать путь", go: () => void call("copy_text", { text: paths.join("\r\n") }).catch((x) => setError(String(x))) },
+      { name: files.length > 1 ? tr("Копировать пути", "Copy paths") : tr("Копировать путь", "Copy path"), go: () => void call("copy_text", { text: paths.join("\r\n") }).catch((x) => setError(String(x))) },
       null,
-      { name: files.length > 1 ? "Переименовать все…" : "Переименовать", keys: "F2", go: rename },
-      { name: "Удалить", keys: "Del", danger: true, go: () => remove(false) },
+      { name: files.length > 1 ? tr("Переименовать все…", "Rename all…") : tr("Переименовать", "Rename"), keys: "F2", go: rename },
+      { name: tr("Удалить", "Delete"), keys: "Del", danger: true, go: () => remove(false) },
       null,
-      ...(here?.everywhere ? [{ name: "Перейти к файлу", go: () => show(entry.path) }] : []),
-      { name: "Показать в Проводнике", go: () => void call("reveal", { path: entry.path }).catch((x) => setError(String(x))) },
-      { name: "Свойства", go: () => void shell("properties", entry.path) },
+      ...(here?.everywhere ? [{ name: tr("Перейти к файлу", "Go to file"), go: () => show(entry.path) }] : []),
+      { name: tr("Показать в Проводнике", "Show in Explorer"), go: () => void call("reveal", { path: entry.path }).catch((x) => setError(String(x))) },
+      { name: tr("Свойства", "Properties"), go: () => void shell("properties", entry.path) },
     ] : [
-      { name: "Новая папка", keys: "Ctrl+Shift+N", go: () => void create("folder") },
-      { name: "Новый текстовый файл", go: () => void create("file") },
+      { name: tr("Новая папка", "New folder"), keys: "Ctrl+Shift+N", go: () => void create("folder") },
+      { name: tr("Новый текстовый файл", "New text file"), go: () => void create("file") },
       null,
-      { name: "Вставить", keys: "Ctrl+V", go: () => void paste() },
-      { name: "Отменить", keys: "Ctrl+Z", off: !undo.undo, go: () => void act({ what: "undo" }) },
+      { name: tr("Вставить", "Paste"), keys: "Ctrl+V", go: () => void paste() },
+      { name: tr("Отменить", "Undo"), keys: "Ctrl+Z", off: !undo.undo, go: () => void act({ what: "undo" }) },
       null,
       hidden,
-      { name: "Свойства папки", go: () => void shell("properties", folder) },
+      { name: tr("Свойства папки", "Folder properties"), go: () => void shell("properties", folder) },
     ];
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
@@ -334,7 +336,7 @@ export function Files() {
     const to = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]")?.dataset.drop;
     if (!to) return;
     if (isFar(to)) {
-      setMenu({ x, y, items: [{ name: `Отправить на сервер в «${nameOf(to)}»`, go: () => void far({ what: "put", files: paths, to }) }, null, { name: "Отмена", go: () => {} }] });
+      setMenu({ x, y, items: [{ name: tr(`Отправить на сервер в «${nameOf(to)}»`, `Upload to server in “${nameOf(to)}”`), go: () => void far({ what: "put", files: paths, to }) }, null, { name: tr("Отмена", "Cancel"), go: () => {} }] });
       return;
     }
     const files = paths.filter((p) => !same(p, to));
@@ -343,10 +345,10 @@ export function Files() {
     if (!files.length || (isDraggingOut() && !moved.length)) return;
     setMenu({
       x, y, items: [
-        ...(moved.length ? [{ name: `Перенести в «${nameOf(to)}»`, go: () => void act({ what: "move", files: moved, to }) }] : []),
-        { name: `Скопировать в «${nameOf(to)}»`, go: () => void act({ what: "copy", files, to }) },
+        ...(moved.length ? [{ name: tr(`Перенести в «${nameOf(to)}»`, `Move to “${nameOf(to)}”`), go: () => void act({ what: "move", files: moved, to }) }] : []),
+        { name: tr(`Скопировать в «${nameOf(to)}»`, `Copy to “${nameOf(to)}”`), go: () => void act({ what: "copy", files, to }) },
         null,
-        { name: "Отмена", go: () => {} },
+        { name: tr("Отмена", "Cancel"), go: () => {} },
       ],
     });
   };
@@ -402,8 +404,8 @@ export function Files() {
   );
   return (
     <div className="tm fx" onKeyDown={keys} onContextMenu={(e) => !(e.target instanceof HTMLInputElement) && e.preventDefault()} data-over={over ?? undefined}>
-      <nav aria-label="Места">
-        <button aria-current={at === HOME ? "page" : undefined} onClick={() => goTo(HOME)}><House size={16} />Начало</button>
+      <nav aria-label={tr("Места", "Places")}>
+        <button aria-current={at === HOME ? "page" : undefined} onClick={() => goTo(HOME)}><House size={16} />{tr("Начало", "Home")}</button>
         {places?.folders.map((p) => {
           const Icon = ICONS[p.kind];
           return <button key={p.path} data-drop={p.path} title={p.path} className={over === p.path ? "is-over" : undefined} aria-current={same(at, p.path) ? "page" : undefined} onClick={() => goTo(p.path)} onAuxClick={(e) => e.button === 1 && openTab(p.path)}><Icon size={16} />{p.name}</button>;
@@ -420,24 +422,24 @@ export function Files() {
         <hr />
         {servers.map((s) => (
           <button
-            key={s.address} data-drop={s.address} title={s.user ? `${s.user} на ${s.name}` : s.name} className={over === s.address ? "is-over" : undefined} aria-current={same(at, s.address) ? "page" : undefined}
+            key={s.address} data-drop={s.address} title={s.user ? tr(`${s.user} на ${s.name}`, `${s.user} on ${s.name}`) : s.name} className={over === s.address ? "is-over" : undefined} aria-current={same(at, s.address) ? "page" : undefined}
             onClick={() => goTo(s.address)} onAuxClick={(e) => e.button === 1 && openTab(s.address)}
             onContextMenu={(e) => {
               e.preventDefault();
               setMenu({
                 x: e.clientX, y: e.clientY, items: [
-                  { name: "Открыть", go: () => goTo(s.address) },
-                  { name: "Открыть в новой вкладке", go: () => openTab(s.address) },
-                  { name: "Сменить имя или пароль…", go: () => setPopup({ kind: "need", address: s.address, need: { what: "signIn", user: s.user, wrong: false } }) },
+                  { name: tr("Открыть", "Open"), go: () => goTo(s.address) },
+                  { name: tr("Открыть в новой вкладке", "Open in new tab"), go: () => openTab(s.address) },
+                  { name: tr("Сменить имя или пароль…", "Change username or password…"), go: () => setPopup({ kind: "need", address: s.address, need: { what: "signIn", user: s.user, wrong: false } }) },
                   null,
-                  { name: "Убрать из списка", go: () => void call("fx_server_forget", { address: s.address }).then(loadServers, (x) => setError(String(x))) },
+                  { name: tr("Убрать из списка", "Remove from list"), go: () => void call("fx_server_forget", { address: s.address }).then(loadServers, (x) => setError(String(x))) },
                 ],
               });
             }}
           ><ServerIcon size={16} />{s.name}</button>
         ))}
-        <button onClick={() => setPopup({ kind: "server" })}><Plus size={16} />Добавить сервер</button>
-        <button aria-current={tool?.kind === "away" ? "page" : undefined} onClick={() => use({ kind: "away" })}><ArrowLeftRight size={16} />Передача{ways > 0 && <small>{ways}</small>}</button>
+        <button onClick={() => setPopup({ kind: "server" })}><Plus size={16} />{tr("Добавить сервер", "Add server")}</button>
+        <button aria-current={tool?.kind === "away" ? "page" : undefined} onClick={() => use({ kind: "away" })}><ArrowLeftRight size={16} />{tr("Передача", "Transfer")}{ways > 0 && <small>{ways}</small>}</button>
         {marks.length > 0 && <hr />}
         {TAGS.filter((t) => marks.includes(t.key)).map((t) => <button key={t.key} aria-current={at === tagged(t.key) ? "page" : undefined} onClick={() => goTo(tagged(t.key))}><i className="fx-dot" style={{ background: t.colour }} />{t.name}</button>)}
       </nav>
@@ -449,17 +451,17 @@ export function Files() {
             return (
               <div key={t.id} role="tab" tabIndex={-1} aria-selected={t.id === tabs.open} title={name} onPointerDown={(e) => { if (e.button !== 0) return; setTool(null); setTabs({ ...tabs, open: t.id }); }} onAuxClick={(e) => e.button === 1 && closeTab(t.id)}>
                 <span>{name}</span>
-                <button aria-label={`Закрыть вкладку «${name}»`} onPointerDown={(e) => e.stopPropagation()} onClick={() => closeTab(t.id)}><X size={12} /></button>
+                <button aria-label={tr(`Закрыть вкладку «${name}»`, `Close tab “${name}”`)} onPointerDown={(e) => e.stopPropagation()} onClick={() => closeTab(t.id)}><X size={12} /></button>
               </div>
             );
           })}
-          <button title="Новая вкладка (Ctrl+T)" aria-label="Новая вкладка" onClick={() => openTab(folder)}><Plus size={15} /></button>
+          <button title={tr("Новая вкладка (Ctrl+T)", "New tab (Ctrl+T)")} aria-label={tr("Новая вкладка", "New tab")} onClick={() => openTab(folder)}><Plus size={15} /></button>
         </div>
         {tool && (
           <div className="fx-tools fx-named">
             <h1>{TOOLS[tool.kind]}{"folder" in tool && <small>{tool.folder}</small>}</h1>
-            {"folder" in tool && button("Прочитать заново", <RefreshCw size={15} />, () => { setGone(new Set()); setAgain((n) => n + 1); })}
-            {button("Вернуться к файлам (Esc)", <X size={16} />, () => setTool(null))}
+            {"folder" in tool && button(tr("Прочитать заново", "Refresh"), <RefreshCw size={15} />, () => { setGone(new Set()); setAgain((n) => n + 1); })}
+            {button(tr("Вернуться к файлам (Esc)", "Back to files (Esc)"), <X size={16} />, () => setTool(null))}
           </div>
         )}
         {tool?.kind === "away" && <Transfers onError={setError} show={show} />}
@@ -467,31 +469,31 @@ export function Files() {
         {tool?.kind === "same" && <Twins key={tool.folder} folder={tool.folder} gone={gone} tick={again} show={show} remove={(files) => void act({ what: "twins", files })} onError={setError} />}
         {tool?.kind === "pair" && <Couple left={tool.left} right={tool.right} onError={setError} done={() => setTick((n) => n + 1)} />}
         <div className="fx-tools" hidden={Boolean(tool)}>
-          {button("Новая папка (Ctrl+Shift+N)", <FolderPlus size={16} />, () => create("folder"), !into)}
+          {button(tr("Новая папка (Ctrl+Shift+N)", "New folder (Ctrl+Shift+N)"), <FolderPlus size={16} />, () => create("folder"), !into)}
           <hr />
-          {button("Вырезать (Ctrl+X)", <Scissors size={16} />, () => copy(true), !chosen.length || farChosen)}
-          {button("Копировать (Ctrl+C)", <Copy size={16} />, () => copy(false), !chosen.length)}
-          {button("Вставить (Ctrl+V)", <ClipboardPaste size={16} />, paste, !into)}
-          {button("Переименовать (F2)", <Pencil size={16} />, rename, !chosen.length || (farChosen && chosen.length > 1))}
-          {button("Удалить (Del)", <Trash2 size={16} />, () => remove(false), !chosen.length)}
-          {button("Упаковать в архив", <Archive size={16} />, pack, !chosen.length || farChosen)}
+          {button(tr("Вырезать (Ctrl+X)", "Cut (Ctrl+X)"), <Scissors size={16} />, () => copy(true), !chosen.length || farChosen)}
+          {button(tr("Копировать (Ctrl+C)", "Copy (Ctrl+C)"), <Copy size={16} />, () => copy(false), !chosen.length)}
+          {button(tr("Вставить (Ctrl+V)", "Paste (Ctrl+V)"), <ClipboardPaste size={16} />, paste, !into)}
+          {button(tr("Переименовать (F2)", "Rename (F2)"), <Pencil size={16} />, rename, !chosen.length || (farChosen && chosen.length > 1))}
+          {button(tr("Удалить (Del)", "Delete (Del)"), <Trash2 size={16} />, () => remove(false), !chosen.length)}
+          {button(tr("Упаковать в архив", "Compress to archive"), <Archive size={16} />, pack, !chosen.length || farChosen)}
           <hr />
-          {button(undo.undo ? `Отменить: ${undo.undo}` : "Отменять нечего", <Undo2 size={16} />, () => act({ what: "undo" }), !undo.undo)}
-          {button(undo.redo ? `Вернуть: ${undo.redo}` : "Возвращать нечего", <Redo2 size={16} />, () => act({ what: "redo" }), !undo.redo)}
+          {button(undo.undo ? tr(`Отменить: ${undo.undo}`, `Undo: ${undo.undo}`) : tr("Отменять нечего", "Nothing to undo"), <Undo2 size={16} />, () => act({ what: "undo" }), !undo.undo)}
+          {button(undo.redo ? tr(`Вернуть: ${undo.redo}`, `Redo: ${undo.redo}`) : tr("Возвращать нечего", "Nothing to redo"), <Redo2 size={16} />, () => act({ what: "redo" }), !undo.redo)}
           <hr />
-          {button("Что занимает место", <PieChart size={16} />, () => use({ kind: "map", folder }), !near || Boolean(tagOf(folder)))}
-          {button("Найти одинаковые файлы", <CopyCheck size={16} />, () => use({ kind: "same", folder }), !near || Boolean(tagOf(folder)))}
-          {button("Сравнить и синхронизировать папки", <FolderSync size={16} />, () => {
+          {button(tr("Что занимает место", "What takes up space"), <PieChart size={16} />, () => use({ kind: "map", folder }), !near || Boolean(tagOf(folder)))}
+          {button(tr("Найти одинаковые файлы", "Find duplicate files"), <CopyCheck size={16} />, () => use({ kind: "same", folder }), !near || Boolean(tagOf(folder)))}
+          {button(tr("Сравнить и синхронизировать папки", "Compare and sync folders"), <FolderSync size={16} />, () => {
             const [left, right] = (tab?.panes ?? []).map(folderOf).map((f) => (/^(\\\\|[a-z]:)/i.test(f) ? f : ""));
             use({ kind: "pair", left: left ?? "", right: right ?? "" });
           })}
-          {button("Отправить на телефон", <Smartphone size={16} />, () => send(chosen), farChosen || !chosen.some((e) => !e.dir))}
-          {button("Передать через интернет", <Globe size={16} />, () => give(chosen), !chosen.length || farChosen)}
+          {button(tr("Отправить на телефон", "Send to phone"), <Smartphone size={16} />, () => send(chosen), farChosen || !chosen.some((e) => !e.dir))}
+          {button(tr("Передать через интернет", "Transfer over the internet"), <Globe size={16} />, () => give(chosen), !chosen.length || farChosen)}
           <span className="spacer" />
-          {button("Скрытые файлы (Ctrl+H)", <Eye size={16} />, () => setView({ ...view, hidden: !view.hidden }), false, view.hidden)}
-          {button(view.tiles ? "Списком" : "Плитками", view.tiles ? <List size={16} /> : <LayoutGrid size={16} />, () => setView({ ...view, tiles: !view.tiles }))}
-          {button("Две панели (F6)", <Columns2 size={16} />, split, false, (tab?.panes.length ?? 1) > 1)}
-          {button("Предпросмотр", <PanelRight size={16} />, () => setView({ ...view, peek: !view.peek }), false, view.peek)}
+          {button(tr("Скрытые файлы (Ctrl+H)", "Hidden files (Ctrl+H)"), <Eye size={16} />, () => setView({ ...view, hidden: !view.hidden }), false, view.hidden)}
+          {button(view.tiles ? tr("Списком", "List") : tr("Плитками", "Tiles"), view.tiles ? <List size={16} /> : <LayoutGrid size={16} />, () => setView({ ...view, tiles: !view.tiles }))}
+          {button(tr("Две панели (F6)", "Two panes (F6)"), <Columns2 size={16} />, split, false, (tab?.panes.length ?? 1) > 1)}
+          {button(tr("Предпросмотр", "Preview"), <PanelRight size={16} />, () => setView({ ...view, peek: !view.peek }), false, view.peek)}
         </div>
         <div className="fx-panes" hidden={Boolean(tool)}>
           {tab?.panes.map((p, side) => (
@@ -506,18 +508,18 @@ export function Files() {
           {view.peek && folder !== HOME && !isFar(folder) && <Preview entries={chosen} unpack={unpack} />}
         </div>
         <footer className="fx-foot">
-          <span>{tool ? "" : folder !== HOME || here?.everywhere ? `Объектов: ${here?.list.length.toLocaleString("ru") ?? 0}` : ""}{chosen.length > 0 && ` · выбрано ${chosen.length}${chosen.some((e) => !e.dir) ? `, ${bytes(chosen.reduce((sum, e) => sum + e.size, 0))}` : ""}`}</span>
+          <span>{tool ? "" : folder !== HOME || here?.everywhere ? tr(`Объектов: ${here?.list.length.toLocaleString(language()) ?? 0}`, `Items: ${here?.list.length.toLocaleString(language()) ?? 0}`) : ""}{chosen.length > 0 && tr(` · выбрано ${chosen.length}${chosen.some((e) => !e.dir) ? `, ${bytes(chosen.reduce((sum, e) => sum + e.size, 0))}` : ""}`, ` · ${chosen.length} selected${chosen.some((e) => !e.dir) ? `, ${bytes(chosen.reduce((sum, e) => sum + e.size, 0))}` : ""}`)}</span>
           {jobs.map((j) => (
             <span key={j.id} className="fx-job">
               {j.title}
               {j.part !== null && j.part > 0 && <progress value={j.part} />}
-              <button aria-label="Остановить" title="Остановить" onClick={() => void call("fx_stop", { id: j.id })}><X size={13} /></button>
+              <button aria-label={tr("Остановить", "Stop")} title={tr("Остановить", "Stop")} onClick={() => void call("fx_stop", { id: j.id })}><X size={13} /></button>
             </span>
           ))}
         </footer>
       </main>
-      {popup?.kind === "ask" && <Dialog title="Удаление" action="Удалить насовсем" danger close={() => setPopup(null)} go={() => { setPopup(null); void act(popup.act, true); }}><p>{popup.text}</p></Dialog>}
-      {popup?.kind === "askFar" && <Dialog title="Удаление с сервера" action="Удалить насовсем" danger close={() => setPopup(null)} go={() => { setPopup(null); void far(popup.far, true); }}><p>{popup.text}</p></Dialog>}
+      {popup?.kind === "ask" && <Dialog title={tr("Удаление", "Delete")} action={tr("Удалить насовсем", "Delete permanently")} danger close={() => setPopup(null)} go={() => { setPopup(null); void act(popup.act, true); }}><p>{popup.text}</p></Dialog>}
+      {popup?.kind === "askFar" && <Dialog title={tr("Удаление с сервера", "Delete from server")} action={tr("Удалить насовсем", "Delete permanently")} danger close={() => setPopup(null)} go={() => { setPopup(null); void far(popup.far, true); }}><p>{popup.text}</p></Dialog>}
       {popup?.kind === "server" && <ServerDialog close={() => setPopup(null)} done={(address) => { setPopup(null); void loadServers(); goTo(address); }} />}
       {popup?.kind === "need" && popup.need.what === "key" && <NewKey address={popup.address} print={popup.need.print} close={() => setPopup(null)} done={() => { setPopup(null); setTick((n) => n + 1); }} />}
       {popup?.kind === "need" && popup.need.what === "signIn" && (
@@ -529,8 +531,8 @@ export function Files() {
       {popup?.kind === "password" && <Password key={popup.text} why={popup.text} close={() => setPopup(null)} go={(password) => { setPopup(null); void act({ ...popup.act, password }); }} />}
       {popup?.kind === "pack" && <PackDialog {...popup} close={() => setPopup(null)} go={(what) => { setPopup(null); void act(what); }} />}
       {popup?.kind === "phone" && (
-        <Dialog title="На телефон" close={() => setPopup(null)}>
-          <p>Файлов на полке прибавилось: {popup.count}. С телефона в той же сети Wi-Fi видно всё, что лежит на полке.</p>
+        <Dialog title={tr("На телефон", "Send to phone")} close={() => setPopup(null)}>
+          <p>{tr("Файлов на полке прибавилось: ", "Files added to the shelf: ")}{popup.count}{tr(". С телефона в той же сети Wi-Fi видно всё, что лежит на полке.", ". Your phone on the same Wi-Fi network can see everything on the shelf.")}</p>
           <PhonePanel onError={setError} />
         </Dialog>
       )}

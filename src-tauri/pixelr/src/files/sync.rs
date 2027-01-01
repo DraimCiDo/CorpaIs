@@ -179,18 +179,18 @@ impl Pair {
 /// Why these two can't be kept the same; None: they can.
 pub fn why_not(a: &Path, b: &Path) -> Option<&'static str> {
     let real = |p: &Path| std::fs::canonicalize(p).ok().filter(|r| r.is_dir()).map(|r| key(&r.display().to_string()));
-    let (Some(one), Some(other)) = (real(a), real(b)) else { return Some("Одной из папок нет на месте") };
+    let (Some(one), Some(other)) = (real(a), real(b)) else { return Some(crate::i18n::tr("Одной из папок нет на месте", "One of the folders is missing")) };
     if one == other {
-        return Some("Это одна и та же папка");
+        return Some(crate::i18n::tr("Это одна и та же папка", "These are the same folder"));
     }
     if one.starts_with(&format!("{other}\\")) || other.starts_with(&format!("{one}\\")) {
-        return Some("Одна папка лежит в другой");
+        return Some(crate::i18n::tr("Одна папка лежит в другой", "One folder is inside the other"));
     }
     if [a, b].iter().any(|p| p.parent().is_none()) {
-        return Some("Это целый диск, выберите папку на нём");
+        return Some(crate::i18n::tr("Это целый диск, выберите папку на нём", "This is an entire drive; select a folder on it"));
     }
     if ![a, b].iter().all(|p| super::same::may_look(p)) {
-        return Some("Папки Windows и программ не синхронизируются");
+        return Some(crate::i18n::tr("Папки Windows и программ не синхронизируются", "Windows and application folders cannot be synchronized"));
     }
     None
 }
@@ -203,10 +203,10 @@ pub fn why_not_beside(a: &Path, b: &Path, others: &[[PathBuf; 2]]) -> Option<&'s
     let is_in = |x: &str, y: &str| x.starts_with(&format!("{y}\\"));
     for [c, d] in others.iter().map(|o| o.each_ref().map(|p| real(p))) {
         if [&a, &b].iter().all(|x| **x == c || **x == d) {
-            return Some("Эти папки уже в паре");
+            return Some(crate::i18n::tr("Эти папки уже в паре", "These folders are already paired"));
         }
         if [&a, &b].iter().any(|x| [&c, &d].iter().any(|y| is_in(x, y) || is_in(y, x))) {
-            return Some("Одна из папок лежит внутри другой пары или содержит её");
+            return Some(crate::i18n::tr("Одна из папок лежит внутри другой пары или содержит её", "One folder is inside another pair or contains it"));
         }
     }
     None
@@ -356,7 +356,7 @@ fn scan_all(root: &Path, now: i64, stop: &AtomicBool, left_out: &[&str]) -> Resu
         inside
     });
     if stop.load(Ordering::Relaxed) {
-        return Err("Остановлено".into());
+        return Err(crate::i18n::tr("Остановлено", "Stopped").into());
     }
     match failed.into_inner() {
         Ok(None) => found.into_inner().map_err(|e| e.to_string()),
@@ -702,7 +702,7 @@ pub fn carry_out(roots: [&Path; 2], plan: Plan, found: &[Found; 2], base: &mut B
         d.remove(&plan.removes, base);
     }
     save(base);
-    plan.odd.iter().for_each(|name| d.out.troubles.push((name.clone(), "С одной стороны это папка, с другой — файл".into())));
+    plan.odd.iter().for_each(|name| d.out.troubles.push((name.clone(), crate::i18n::tr("С одной стороны это папка, с другой — файл", "It is a folder on one side and a file on the other").into())));
     d.out.stopped = d.is_stopped();
     d.out
 }
@@ -767,7 +767,7 @@ impl Doing<'_> {
             let newer = usize::from(facts[1].modified > facts[0].modified);
             let older = 1 - newer;
             let named = (0..100).map(|n| named_older(&name, facts[older].modified, n)).find(|n| (0..2).all(|i| std::fs::symlink_metadata(long(&self.at(i, n))).is_err()));
-            let moved = named.ok_or_else(|| "Слишком много файлов с таким именем".to_string()).and_then(|n| bin::move_there(&self.at(older, &name), &self.at(older, &n)).map(|()| n).map_err(|e| e.message()));
+            let moved = named.ok_or_else(|| crate::i18n::tr("Слишком много файлов с таким именем", "Too many files with this name").to_string()).and_then(|n| bin::move_there(&self.at(older, &name), &self.at(older, &n)).map(|()| n).map_err(|e| e.message()));
             match moved {
                 Ok(other) => {
                     base.remove(&key(&name));
@@ -945,7 +945,7 @@ fn put_aside(file: &Path, place: &Path, name: &str) -> Result<(), String> {
             Err(e) => return Err(e.message()),
         }
     }
-    Err("Слишком много файлов с таким именем".into())
+    Err(crate::i18n::tr("Слишком много файлов с таким именем", "Too many files with this name").into())
 }
 
 /// A half file of our own.

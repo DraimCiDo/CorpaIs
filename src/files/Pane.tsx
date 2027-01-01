@@ -1,3 +1,4 @@
+import { tr, language } from "../i18n";
 // Одна панель: путь, поиск и список. Рисует только видимые строки.
 import { KeyboardEvent, MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Cloud, HardDrive, House, RefreshCw, Search, Usb } from "lucide-react";
@@ -8,8 +9,8 @@ import { Picture } from "./pictures";
 import { By, Chosen, Entry, Found, HOME, NONE, Need, Pane as PaneState, Places, Sort, TAGS, tagOf, choose, crumbs, folderOf, isFar, jump, keep, kindOf, parentOf, same, shown, sortBy, tidy, toEntry } from "./model";
 
 export const PLACE_ICONS = { fixed: HardDrive, removable: Usb, network: Cloud, disc: HardDrive };
-const time = new Intl.DateTimeFormat("ru", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-export const when = (ms: number) => (ms > 0 ? time.format(ms) : "");
+const time = { ru: new Intl.DateTimeFormat("ru", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }), en: new Intl.DateTimeFormat("en", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) };
+export const when = (ms: number) => (ms > 0 ? time[language()].format(ms) : "");
 
 const ROW = 30;
 const TILE = { width: 122, height: 134 };
@@ -60,7 +61,7 @@ function Name({ entry, done }: { entry: Entry; done: (name: string | null) => vo
   }, []);
   return (
     <input
-      ref={input} className="fx-rename" defaultValue={entry.name} aria-label="Новое имя" spellCheck={false}
+      ref={input} className="fx-rename" defaultValue={entry.name} aria-label={tr("Новое имя", "New name")} spellCheck={false}
       onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
       onBlur={(e) => end(e.target.value)}
       onKeyDown={(e) => {
@@ -76,7 +77,7 @@ function Home({ places, onGo }: { places: Places | null; onGo: (folder: string) 
   if (!places) return null;
   return (
     <div className="tm-scroll fx-home">
-      <h2>Диски</h2>
+      <h2>{tr("Диски", "Disks")}</h2>
       <div>
         {places.drives.map((d) => {
           const Icon = PLACE_ICONS[d.kind];
@@ -84,9 +85,9 @@ function Home({ places, onGo }: { places: Places | null; onGo: (folder: string) 
             <button key={d.path} data-drop={d.path} onClick={() => onGo(d.path)}>
               <Icon size={26} strokeWidth={1.5} />
               <span>
-                <b>{d.name || "Диск"} ({d.path.slice(0, 2)})</b>
+                <b>{d.name || tr("Диск", "Disk")} ({d.path.slice(0, 2)})</b>
                 {d.total > 0 && <i className={d.free / d.total < 0.1 ? "is-low" : undefined}><s style={{ width: `${100 - (d.free / d.total) * 100}%` }} /></i>}
-                <small>{d.total > 0 ? `свободно ${bytes(d.free)} из ${bytes(d.total)}` : "нет диска"}</small>
+                <small>{d.total > 0 ? tr(`свободно ${bytes(d.free)} из ${bytes(d.total)}`, `${bytes(d.free)} free of ${bytes(d.total)}`) : tr("нет диска", "no disk")}</small>
               </span>
             </button>
           );
@@ -97,7 +98,7 @@ function Home({ places, onGo }: { places: Places | null; onGo: (folder: string) 
 }
 
 const Dot = ({ tag }: { tag: number }) => TAGS[tag - 1] ? <i className="fx-dot" title={TAGS[tag - 1].name} style={{ background: TAGS[tag - 1].colour }} /> : null;
-const COLUMNS: [By, string][] = [["name", "Имя"], ["modified", "Изменён"], ["kind", "Вид"], ["size", "Размер"]];
+const COLUMNS = (): [By, string][] => [["name", tr("Имя", "Name")], ["modified", tr("Изменён", "Modified")], ["kind", tr("Вид", "Type")], ["size", tr("Размер", "Size")]];
 
 export function Pane({ pane, active, places, view, cut, tick, made, naming, setNaming, rename, onGo, onStep, onOpen, onNewTab, onActive, onShown, onMenu, onError, onNeed }: PaneProps) {
   const folder = folderOf(pane);
@@ -129,7 +130,7 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
       const rows = far ? far.rows : await call("fx_list", { folder });
       if (n !== asked.current) return;
       setAll(rows.map((r) => toEntry(tag ? null : folder, r)));
-      setBroken(!far?.need ? "" : far.need.what === "key" ? "Сервер пока незнаком" : "Нужно войти");
+      setBroken(!far?.need ? "" : far.need.what === "key" ? tr("Сервер пока незнаком", "Unknown server") : tr("Нужно войти", "Sign in required"));
       if (far?.need) onNeed(folder, far.need);
     } catch (e) {
       if (n !== asked.current) return;
@@ -306,26 +307,26 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
   return (
     <section className={active ? "fx-pane is-active" : "fx-pane"} onPointerDownCapture={onActive} data-pane={pane.id}>
       <div className="fx-way">
-        <button title="Назад (Alt+←)" aria-label="Назад" disabled={pane.at === 0} onClick={() => onStep(-1)}><ArrowLeft size={16} /></button>
-        <button title="Вперёд (Alt+→)" aria-label="Вперёд" disabled={pane.at === pane.trail.length - 1} onClick={() => onStep(1)}><ArrowRight size={16} /></button>
-        <button title="Наверх (Alt+↑)" aria-label="Наверх" disabled={folder === HOME} onClick={() => onGo(parentOf(folder))}><ArrowUp size={16} /></button>
-        <button title="Обновить (F5)" aria-label="Обновить" onClick={() => void read()}><RefreshCw size={14} /></button>
+        <button title={tr("Назад (Alt+←)", "Back (Alt+←)")} aria-label={tr("Назад", "Back")} disabled={pane.at === 0} onClick={() => onStep(-1)}><ArrowLeft size={16} /></button>
+        <button title={tr("Вперёд (Alt+→)", "Forward (Alt+→)")} aria-label={tr("Вперёд", "Forward")} disabled={pane.at === pane.trail.length - 1} onClick={() => onStep(1)}><ArrowRight size={16} /></button>
+        <button title={tr("Наверх (Alt+↑)", "Up (Alt+↑)")} aria-label={tr("Наверх", "Up")} disabled={folder === HOME} onClick={() => onGo(parentOf(folder))}><ArrowUp size={16} /></button>
+        <button title={tr("Обновить (F5)", "Refresh (F5)")} aria-label={tr("Обновить", "Refresh")} onClick={() => void read()}><RefreshCw size={14} /></button>
         {typing === null ? (
-          <div className="fx-crumbs" onClick={(e) => e.target === e.currentTarget && setTyping(folder)} title="Щёлкните по пустому месту, чтобы ввести путь">
-            <button aria-label="Начало" onClick={() => onGo(HOME)}><House size={14} /></button>
-            {way.length > CRUMBS && <button title={folder} aria-label="Ввести путь" onClick={() => setTyping(folder)}>…</button>}
+          <div className="fx-crumbs" onClick={(e) => e.target === e.currentTarget && setTyping(folder)} title={tr("Щёлкните по пустому месту, чтобы ввести путь", "Click the empty area to enter a path")}>
+            <button aria-label={tr("Начало", "Home")} onClick={() => onGo(HOME)}><House size={14} /></button>
+            {way.length > CRUMBS && <button title={folder} aria-label={tr("Ввести путь", "Enter path")} onClick={() => setTyping(folder)}>…</button>}
             {way.slice(-CRUMBS).map((c) => <button key={c.path} data-drop={c.path} onClick={() => onGo(c.path)}>{c.name}</button>)}
           </div>
         ) : (
           <input
-            className="fx-address" autoFocus value={typing} aria-label="Путь" spellCheck={false} onChange={(e) => setTyping(e.target.value)} onFocus={(e) => e.target.select()} onBlur={() => setTyping(null)}
+            className="fx-address" autoFocus value={typing} aria-label={tr("Путь", "Path")} spellCheck={false} onChange={(e) => setTyping(e.target.value)} onFocus={(e) => e.target.select()} onBlur={() => setTyping(null)}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") address(typing); if (e.key === "Escape") setTyping(null); }}
           />
         )}
         <label className="tm-find">
           <Search size={14} />
           <input
-            ref={find} type="search" value={query} placeholder={everywhere ? "Поиск по дискам" : "Поиск"} aria-label="Поиск" data-find onChange={(e) => setQuery(e.target.value)}
+            ref={find} type="search" value={query} placeholder={everywhere ? tr("Поиск по дискам", "Search disks") : tr("Поиск", "Search")} aria-label={tr("Поиск", "Search")} data-find onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Escape") { setQuery(""); scroll.current?.focus(); }
@@ -333,20 +334,20 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
             }}
           />
         </label>
-        <button className="fx-scope" aria-pressed={everywhere} title="Искать на всех дисках, а не только в этой папке" onClick={() => { setEverywhere(!everywhere); find.current?.focus(); }}>Везде</button>
+        <button className="fx-scope" aria-pressed={everywhere} title={tr("Искать на всех дисках, а не только в этой папке", "Search all disks, not just this folder")} onClick={() => { setEverywhere(!everywhere); find.current?.focus(); }}>{tr("Везде", "Everywhere")}</button>
       </div>
-      {everywhere && <p className="fx-hint">{!query.trim() ? "Можно уточнить: вид:картинки размер:>10мб дата:неделя" : found?.reading != null ? `Диски читаются в первый раз, известно имён: ${found.reading.toLocaleString("ru")}` : found && found.typed === query ? `Найдено: ${list.length === 5000 ? "больше 5000" : list.length}` : "Ищу…"}</p>}
+      {everywhere && <p className="fx-hint">{!query.trim() ? tr("Можно уточнить: вид:картинки размер:>10мб дата:неделя", "Refine search: type:pictures size:>10mb date:week") : found?.reading != null ? tr(`Диски читаются в первый раз, известно имён: ${found.reading.toLocaleString(language())}`, `Scanning disks for the first time, names indexed: ${found.reading.toLocaleString(language())}`) : found && found.typed === query ? tr(`Найдено: ${list.length === 5000 ? tr("больше 5000", "more than 5,000") : list.length}`, `Found: ${list.length === 5000 ? tr("больше 5000", "more than 5,000") : list.length}`) : tr("Ищу…", "Searching…")}</p>}
       {folder === HOME && !searching ? <Home places={places} onGo={onGo} /> : (
         <>
           {!view.tiles && (
             <div className={scattered ? "fx-row is-head is-found" : "fx-row is-head"}>
-              {COLUMNS.map(([by, name]) => scattered ? <span key={by}>{by === "kind" ? "Папка" : name}</span> : (
+              {COLUMNS().map(([by, name]) => scattered ? <span key={by}>{by === "kind" ? tr("Папка", "Folder") : name}</span> : (
                 <button key={by} aria-pressed={sort.by === by} onClick={() => setSort(sortBy(sort, by))}>{name}{sort.by === by && (sort.down ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}</button>
               ))}
             </div>
           )}
           <div
-            ref={scroll} className="fx-list" tabIndex={0} role="listbox" aria-multiselectable aria-label="Файлы" data-drop={scattered ? undefined : folder} onKeyDown={keys}
+            ref={scroll} className="fx-list" tabIndex={0} role="listbox" aria-multiselectable aria-label={tr("Файлы", "Files")} data-drop={scattered ? undefined : folder} onKeyDown={keys}
             onPointerDown={(e) => { if (!(e.target as Element).closest(".fx-row, .fx-tile") && !e.ctrlKey) setChosen(NONE); }}
             onContextMenu={(e) => { if (!scattered) onMenu(e, null); }}
           >
@@ -357,7 +358,7 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
                   if (view.tiles) return <div key={entry.path} role="option" aria-selected={chosen.set.has(entry.path)} title={entry.name} {...props}><Picture entry={entry} size={76} /><Dot tag={entry.tag} />{title(entry)}</div>;
                   return (
                     <div key={entry.path} role="option" aria-selected={chosen.set.has(entry.path)} title={scattered ? entry.path : undefined} {...props} className={scattered ? `${props.className} is-found` : props.className}>
-                      <span><Picture entry={entry} size={17} />{title(entry)}<Dot tag={entry.tag} />{entry.away && <Cloud size={12} aria-label="Только в облаке" />}</span>
+                      <span><Picture entry={entry} size={17} />{title(entry)}<Dot tag={entry.tag} />{entry.away && <Cloud size={12} aria-label={tr("Только в облаке", "Cloud only")} />}</span>
                       <span>{when(entry.modified)}</span>
                       <span title={scattered ? parentOf(entry.path) : undefined}>{scattered ? parentOf(entry.path) : kindOf(entry)}</span>
                       <span>{entry.dir ? "" : bytes(entry.size)}</span>
@@ -366,7 +367,7 @@ export function Pane({ pane, active, places, view, cut, tick, made, naming, setN
                 })}
               </div>
             </div>
-            {!list.length && <p className="tm-empty">{broken || (all === null && isFar(folder) ? "Подключаюсь…" : all === null || (searching && found?.typed !== query) ? "" : query ? "Ничего не нашлось" : "Здесь пусто")}</p>}
+            {!list.length && <p className="tm-empty">{broken || (all === null && isFar(folder) ? tr("Подключаюсь…", "Connecting…") : all === null || (searching && found?.typed !== query) ? "" : query ? tr("Ничего не нашлось", "No matches") : tr("Здесь пусто", "This folder is empty"))}</p>}
           </div>
         </>
       )}

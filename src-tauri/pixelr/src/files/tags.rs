@@ -27,12 +27,12 @@ impl Tag {
 
     pub fn words(self) -> &'static str {
         match self {
-            Tag::Red => "Красная",
-            Tag::Orange => "Оранжевая",
-            Tag::Yellow => "Жёлтая",
-            Tag::Green => "Зелёная",
-            Tag::Blue => "Синяя",
-            Tag::Purple => "Фиолетовая",
+            Tag::Red => crate::i18n::tr("Красная", "Red"),
+            Tag::Orange => crate::i18n::tr("Оранжевая", "Orange"),
+            Tag::Yellow => crate::i18n::tr("Жёлтая", "Yellow"),
+            Tag::Green => crate::i18n::tr("Зелёная", "Green"),
+            Tag::Blue => crate::i18n::tr("Синяя", "Blue"),
+            Tag::Purple => crate::i18n::tr("Фиолетовая", "Purple"),
         }
     }
 

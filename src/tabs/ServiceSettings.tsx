@@ -1,3 +1,4 @@
+import { tr } from "../islandI18n";
 import { FormEvent, useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { AiConfig, call } from "../bridge";
@@ -44,10 +45,10 @@ export function ServiceSettings({ service, onDone }: { service: Service; onDone?
     const { hasKey, ...stored } = config;
     if (!local && !hasKey && !key.trim()) {
       setFailed(true);
-      return setStatus("Вставьте ключ");
+      return setStatus(tr("Вставьте ключ", "Paste key"));
     }
     setFailed(false);
-    setStatus("Проверяю…");
+    setStatus(tr("Проверяю…", "Checking…"));
     try {
       await call("ai_save", { service: service.id, config: stored, key: key.trim() || null });
       const found = await call("ai_models", { service: service.id }).catch((error) => {
@@ -57,11 +58,11 @@ export function ServiceSettings({ service, onDone }: { service: Service; onDone?
       });
       setModels(found);
       const model = pickModel(found, stored.model, service.models);
-      if (!model) throw local ? "В Ollama ещё нет моделей. Скачайте любую, например: ollama pull llama3.2" : "Укажите модель";
+      if (!model) throw local ? tr("В Ollama ещё нет моделей. Скачайте любую, например: ollama pull llama3.2", "No models in Ollama yet. Download one, e.g. ollama pull llama3.2") : tr("Укажите модель", "Specify a model");
       await call("ai_save", { service: service.id, config: { ...stored, model }, key: null });
       setKey("");
       change({ model, hasKey: hasKey || Boolean(key.trim()) });
-      setStatus("Подключено");
+      setStatus(tr("Подключено", "Connected"));
       if (!ready) onDone?.();
     } catch (error) {
       // Непринятый ключ не хранится.
@@ -75,49 +76,49 @@ export function ServiceSettings({ service, onDone }: { service: Service; onDone?
     <form className="ai-settings" onSubmit={save}>
       {!ready && (
         <div className="connect">
-          <strong>{local ? "Подключить Ollama" : `Подключить ${service.name}`}</strong>
-          <p className="dim">{service.note}. {local ? "Установите Ollama, скачайте модель и нажмите «Подключить»." : "Создайте ключ на сайте, скопируйте и вставьте сюда — это нужно один раз."}</p>
+          <strong>{local ? tr("Подключить Ollama", "Connect Ollama") : tr(`Подключить ${service.name}`, `Connect ${service.name}`)}</strong>
+          <p className="dim">{service.note}. {local ? tr("Установите Ollama, скачайте модель и нажмите «Подключить».", "Install Ollama, download a model and click Connect.") : tr("Создайте ключ на сайте, скопируйте и вставьте сюда — это нужно один раз.", "Create a key on the website, copy and paste it here. Only needed once.")}</p>
           <button type="button" className="choice" onClick={() => void call("open_target", { target: service.keyPage, admin: false })}>
-            <ExternalLink size={14} /> {local ? "Скачать Ollama" : "Получить ключ"}
+            <ExternalLink size={14} /> {local ? tr("Скачать Ollama", "Download Ollama") : tr("Получить ключ", "Get API key")}
           </button>
         </div>
       )}
       {!local && (
         <label>
-          Ключ
-          <input {...typingProps} type="password" autoComplete="off" value={key} placeholder={config.hasKey ? "Ключ сохранён, можно вставить другой" : "Вставьте ключ (Ctrl+V)"} onChange={(e) => setKey(e.target.value)} />
+          {tr("Ключ", "API key")}
+          <input {...typingProps} type="password" autoComplete="off" value={key} placeholder={config.hasKey ? tr("Ключ сохранён, можно вставить другой", "Key saved; you can paste another") : tr("Вставьте ключ (Ctrl+V)", "Paste key (Ctrl+V)")} onChange={(e) => setKey(e.target.value)} />
         </label>
       )}
       {ready && (
         <label>
-          Модель
+          {tr("Модель", "Model")}
           <input {...typingProps} list={`models-${service.id}`} value={config.model} onChange={(e) => change({ model: e.target.value })} />
           <datalist id={`models-${service.id}`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
         </label>
       )}
       <details>
-        <summary>Прокси и адрес</summary>
+        <summary>{tr("Прокси и адрес", "Proxy and endpoint")}</summary>
         <label>
-          Прокси
+          {tr("Прокси", "Proxy")}
           <input {...typingProps} value={config.proxy} placeholder="socks5://127.0.0.1:1080" onChange={(e) => change({ proxy: e.target.value })} />
         </label>
         <label>
-          Адрес API
+          {tr("Адрес API", "API endpoint")}
           <input {...typingProps} value={config.baseUrl} onChange={(e) => change({ baseUrl: e.target.value })} />
         </label>
       </details>
       <footer>
-        <button className="primary" type="submit">{ready ? "Сохранить и проверить" : "Подключить"}</button>
+        <button className="primary" type="submit">{ready ? tr("Сохранить и проверить", "Save and verify") : tr("Подключить", "Connect")}</button>
         {config.hasKey && (
-          <button type="button" className="danger" onClick={() => void call("ai_remove_key", { service: service.id }).then(() => { change({ hasKey: false }); setStatus("Ключ удалён"); })}>
-            Удалить ключ
+          <button type="button" className="danger" onClick={() => void call("ai_remove_key", { service: service.id }).then(() => { change({ hasKey: false }); setStatus(tr("Ключ удалён", "Key deleted")); })}>
+            {tr("Удалить ключ", "Delete key")}
           </button>
         )}
         <span className="spacer" />
-        {ready && onDone && <button type="button" onClick={onDone}>К чату</button>}
+        {ready && onDone && <button type="button" onClick={onDone}>{tr("К чату", "Back to chat")}</button>}
       </footer>
       {status && <p className={failed ? "setup-status is-bad" : "setup-status"} role="status">{status}</p>}
-      {!local && !ready && <p className="dim">{linux ? "Ключ хранится в связке ключей системы" : "Ключ шифруется средствами Windows"} и отправляется только на {new URL(service.baseUrl).host}.</p>}
+      {!local && !ready && <p className="dim">{linux ? tr("Ключ хранится в связке ключей системы", "The key is stored in the system keychain") : tr("Ключ шифруется средствами Windows", "The key is encrypted by Windows")} {tr("и отправляется только на", "and sent only to")} {new URL(service.baseUrl).host}.</p>}
     </form>
   );
 }

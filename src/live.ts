@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // Живые события: индикаторы пилюли, идущая загрузка и короткие карточки.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AGENT_NAMES, AgentEvent, Sessions, expire, foremost, nextExpiry, record } from "./agents";
@@ -31,13 +32,13 @@ type Copied =
 function copiedNotice(copied: Copied): Pick<Notice, "title" | "note" | "preview"> {
   switch (copied.kind) {
     case "text":
-      return { title: "Скопировано", note: copied.text };
+      return { title: tr("Скопировано", "Copied"), note: copied.text };
     case "image":
-      return { title: "Скопирована картинка", note: `${copied.width}×${copied.height}`, preview: copied.preview ?? undefined };
+      return { title: tr("Скопирована картинка", "Image copied"), note: `${copied.width}×${copied.height}`, preview: copied.preview ?? undefined };
     case "files":
       return copied.names.length === 1
-        ? { title: "Скопирован файл", note: copied.names[0] }
-        : { title: `Скопировано файлов: ${copied.names.length}`, note: copied.names.join(", ") };
+        ? { title: tr("Скопирован файл", "File copied"), note: copied.names[0] }
+        : { title: tr(`Скопировано файлов: ${copied.names.length}`, `Files copied: ${copied.names.length}`), note: copied.names.join(", ") };
   }
 }
 
@@ -95,13 +96,13 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     const check = () =>
       call("update_check").then(
         ({ available }) => {
-          if (!available || available.version === announced.current || !latest.current.popups) return;
+          if (!available || available.version === announced.current || !latest.current.islandEnabled || !latest.current.popups) return;
           announced.current = available.version;
           setNotice({
             id: Date.now(),
             kind: "update",
-            title: `Доступна версия ${available.version}`,
-            note: "Обновить и перезапустить",
+            title: tr(`Доступна версия ${available.version}`, `Version ${available.version} available`),
+            note: tr("Обновить и перезапустить", "Update and restart"),
             time: 60_000,
           });
         },
@@ -116,6 +117,8 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     };
   }, [autoUpdate]);
 
+  useEffect(() => { if (!settings.islandEnabled) { setNotice(null); setAsks([]); } }, [settings.islandEnabled]);
+
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), notice.time);
@@ -128,16 +131,16 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
     // Снимок, цвет и текст с экрана тоже попадают в буфер: их карточка важнее «Скопировано».
     let important = 0;
     const show = (next: Omit<Notice, "id" | "time">, time = 6000) => {
-      if (!isWanted(next.kind, wants().popups)) return;
+      if (!wants().islandEnabled || !isWanted(next.kind, wants().popups)) return;
       if (!["copied", "volume", "lang"].includes(next.kind)) important = Date.now();
       setNotice({ ...next, id: Date.now(), time: time * SPEED[wants().cardTime] });
     };
     let volumeSeen: string | null = null;
     const showVolume = (v: Volume) =>
-      show({ kind: "volume", title: v.muted ? "Звук выключен" : `Громкость ${v.level}`, note: v.device, value: String(v.muted ? 0 : v.level) }, 1500);
+      show({ kind: "volume", title: v.muted ? tr("Звук выключен", "Muted") : tr(`Громкость ${v.level}`, `Volume ${v.level}`), note: v.device, value: String(v.muted ? 0 : v.level) }, 1500);
     // Громкость могли изменить и не через остров: об этом тоже сообщается.
     const volumeWatch = setInterval(() => {
-      if (!wants().evVolume || !wants().popups) return void (volumeSeen = null);
+      if (!wants().islandEnabled || !wants().evVolume || !wants().popups) return void (volumeSeen = null);
       void call("volume").then((v) => {
         if (!v) return;
         const now = `${v.level}:${v.muted}`;
@@ -152,10 +155,10 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       const capsChanged = last !== null && next.caps !== last.caps;
       const layoutChanged = Boolean(last?.layout && next.layout) && next.layout !== last!.layout;
       if (last && wants().evVpn && next.vpn !== last.vpn) {
-        const title = next.vpn ? "VPN подключён" : "VPN отключён";
+        const title = next.vpn ? tr("VPN подключён", "VPN connected") : tr("VPN отключён", "VPN disconnected");
         const note = next.vpn || last.vpn;
         show({ kind: "layout", title, note }, 4000);
-        if (next.vpn && wants().vpnGeo) {
+        if (next.vpn && wants().vpnGeo && wants().islandEnabled) {
           void fetch("https://ipwho.is/")
             .then((r) => r.json())
             .then((d: { country?: string; ip?: string }) => show({ kind: "layout", title, note: [d.country, d.ip, note].filter(Boolean).join(" · ") }, 5000))
@@ -166,16 +169,16 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       // Если их и так видно в пилюле, она сама отметит перемену.
       const seen = !wants().autoHide && !wants().through;
       if (capsChanged && wants().evCaps && !(seen && wants().pillCaps)) {
-        show({ kind: "lang", title: next.caps ? "⇪ ВКЛ" : "⇪ выкл", note: "Caps Lock" }, 1100);
+        show({ kind: "lang", title: next.caps ? tr("⇪ ВКЛ", "⇪ ON") : tr("⇪ выкл", "⇪ off"), note: "Caps Lock" }, 1100);
       } else if (layoutChanged && wants().evLayout && !(seen && wants().pillLayout)) {
-        show({ kind: "lang", title: next.layout, note: "Раскладка" }, 1100);
+        show({ kind: "lang", title: next.layout, note: tr("Раскладка", "Keyboard layout") }, 1100);
       }
       last = next;
       setIndicators(next);
     };
     void call("indicators").then(apply);
     // Окно могло открыться, когда агент уже ждёт.
-    void call("agent_asks").then((list) => setAsks(wants().evAgents && wants().agentAsk ? list : []));
+    void call("agent_asks").then((list) => setAsks(wants().islandEnabled && wants().evAgents && wants().agentAsk ? list : []));
 
     void call("replay_state").then(setReplay);
 
@@ -190,21 +193,21 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       subscribe<Downloading | null>("download", (next) => setDownload(wants().evDownloads ? next : null)),
       subscribe<Downloading | null>("steam", (next) => setSteam(wants().evSteam ? next : null)),
       subscribe<string>("steam-done", (name) => {
-        if (wants().evSteam) show({ kind: "downloaded", title: "Steam скачал", note: name }, 8000);
+        if (wants().evSteam) show({ kind: "downloaded", title: tr("Steam скачал", "Steam download complete"), note: name }, 8000);
       }),
       subscribe<DeviceBattery[]>("device-batteries", setDevices),
       subscribe<DeviceBattery>("device-connected", (device) => {
-        if (wants().evDevices && !wants().hiddenDevices.includes(device.name)) show({ kind: "battery", title: device.name, note: `Подключено · ${device.level} %` }, 5000);
+        if (wants().evDevices && !wants().hiddenDevices.includes(device.name)) show({ kind: "battery", title: device.name, note: tr(`Подключено · ${device.level} %`, `Connected · ${device.level}%`) }, 5000);
       }),
       subscribe<{ name: string; size: number; path: string }>("downloaded", (file) => {
-        if (wants().evDownloads) show({ kind: "downloaded", title: "Загружено", note: `${file.name} · ${bytes(file.size)}`, value: file.path });
+        if (wants().evDownloads) show({ kind: "downloaded", title: tr("Загружено", "Download complete"), note: `${file.name} · ${bytes(file.size)}`, value: file.path });
       }),
       subscribe<{ path: string; preview: string | null }>("replay", ({ path, preview }) =>
-        show({ kind: "replay", title: "Повтор сохранён", note: fileName(path), value: path, preview: preview ?? undefined }, 12_000),
+        show({ kind: "replay", title: tr("Повтор сохранён", "Replay saved"), note: fileName(path), value: path, preview: preview ?? undefined }, 12_000),
       ),
       subscribe<{ path: string; preview: string; width: number; height: number }>("screenshot", (shot) =>
         show(
-          { kind: "screenshot", title: "Скриншот готов", note: `${shot.width}×${shot.height} · в буфере`, value: shot.path, preview: shot.preview },
+          { kind: "screenshot", title: tr("Скриншот готов", "Screenshot ready"), note: tr(`${shot.width}×${shot.height} · в буфере`, `${shot.width}×${shot.height} · copied`), value: shot.path, preview: shot.preview },
           8000,
         ),
       ),
@@ -213,13 +216,13 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
         show({ kind: "color", title: color, note: rgb(color), value: color });
       }),
       subscribe<string>("picked-qr", (text) =>
-        show({ kind: "qr", title: text, note: "Из QR-кода · в буфере", value: text }, 10_000),
+        show({ kind: "qr", title: text, note: tr("Из QR-кода · в буфере", "From QR code · copied"), value: text }, 10_000),
       ),
       subscribe<string>("picked-ocr", (text) =>
-        show({ kind: "ocr", title: text, note: "Текст с экрана · в буфере", value: text }, 10_000),
+        show({ kind: "ocr", title: text, note: tr("Текст с экрана · в буфере", "Screen text · copied"), value: text }, 10_000),
       ),
       subscribe<DeviceBattery>("low-battery", (device) => {
-        if (wants().batteryMode !== "off" && !wants().hiddenDevices.includes(device.name)) show({ kind: "battery", title: device.name, note: `Мало заряда · ${device.level} %` }, 8000);
+        if (wants().batteryMode !== "off" && !wants().hiddenDevices.includes(device.name)) show({ kind: "battery", title: device.name, note: tr(`Мало заряда · ${device.level} %`, `Low battery · ${device.level}%`) }, 8000);
       }),
       subscribe<AgentEvent>("agent", (event) => {
         if (!wants().evAgents) return;
@@ -230,14 +233,14 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
           show(
             {
               kind: "agent",
-              title: `${AGENT_NAMES[event.agent]} ${event.state === "waiting" ? "ждёт ответа" : "закончил"}`,
+              title: `${AGENT_NAMES[event.agent]} ${event.state === "waiting" ? tr("ждёт ответа", "awaiting input") : tr("закончил", "finished")}`,
               note: [event.project, event.message].filter(Boolean).join(" · "),
             },
             9000,
           );
         }
       }),
-      subscribe<Ask[]>("agent-asks", (list) => setAsks(wants().evAgents && wants().agentAsk ? list : [])),
+      subscribe<Ask[]>("agent-asks", (list) => setAsks(wants().islandEnabled && wants().evAgents && wants().agentAsk ? list : [])),
       subscribe<Copied>("copied", (copied) => {
         // Событие о снимке может прийти чуть позже самой записи в буфер.
         if (wants().evCopy) setTimeout(() => {
@@ -248,13 +251,13 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
       subscribe<PhoneNotice>("app-notice", ({ app, title, text }) => show({ kind: "phone", title: app && app !== title ? `${app}: ${title}` : title, note: text }, 6000)),
       subscribe<string>("phone-file", (path) => {
         addToShelf([path]);
-        show({ kind: "phone", title: "Файл с телефона", note: fileName(path), value: path });
+        show({ kind: "phone", title: tr("Файл с телефона", "File from phone"), note: fileName(path), value: path });
       }),
       subscribe<string>("phone-text", (text) =>
-        show({ kind: "phone", title: text, note: "С телефона · в буфере" }),
+        show({ kind: "phone", title: text, note: tr("С телефона · в буфере", "From phone · copied") }),
       ),
       subscribe<boolean>("mic-toggled", (muted) =>
-        show({ kind: "mic", title: muted ? "Микрофон выключен" : "Микрофон включён", note: "Ctrl+Alt+M" }, 1800),
+        show({ kind: "mic", title: muted ? tr("Микрофон выключен", "Microphone muted") : tr("Микрофон включён", "Microphone unmuted"), note: "Ctrl+Alt+M" }, 1800),
       ),
       subscribe<string>("failure", (message) => failure.current(message)),
     ];
@@ -266,7 +269,7 @@ export function useLive(onFailure: (message: string) => void, settings: Settings
 
   const show = useCallback(
     (next: Omit<Notice, "id">) => {
-      if (isWanted(next.kind, latest.current.popups)) setNotice({ ...next, id: Date.now() });
+      if (latest.current.islandEnabled && isWanted(next.kind, latest.current.popups)) setNotice({ ...next, id: Date.now() });
     },
     [],
   );

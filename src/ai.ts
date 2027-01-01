@@ -1,3 +1,4 @@
+import { tr, localizeLabels } from "./islandI18n";
 // Разговор с ИИ. Ключ и сами запросы живут в Rust, здесь только сообщения.
 import { Channel } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
@@ -43,7 +44,7 @@ export const toWire = (messages: Message[]) => [
 ];
 
 async function stream(service: ServiceId, messages: unknown, onText: (piece: string) => void): Promise<void> {
-  if (!inTauri) return onText("Это **пример ответа** в браузере:\n\n```bash\ngit reset --soft HEAD~1\n```\n\n- `--mixed` оставит изменения вне индекса\n- `--hard` выбросит их");
+  if (!inTauri) return onText(tr("Это **пример ответа** в браузере:\n\n```bash\ngit reset --soft HEAD~1\n```\n\n- `--mixed` оставит изменения вне индекса\n- `--hard` выбросит их", "This is a **sample response** in the browser:\n\n```bash\ngit reset --soft HEAD~1\n```\n\n- `--mixed` leaves changes unstaged\n- `--hard` discards them"));
   const channel = new Channel<string>();
   channel.onmessage = onText;
   await call("ai_chat", { service, messages, onText: channel });
@@ -97,11 +98,11 @@ export async function retry(service: ServiceId): Promise<void> {
 export const clearChat = (service: ServiceId) => setChat(service, () => []);
 
 export const ACTIONS = [
-  ["Перевести", "Переведи на русский, а если текст уже на русском — на английский."],
-  ["Исправить", "Исправь ошибки и опечатки, не меняя смысл и стиль."],
-  ["Сократить", "Сократи, сохранив главное."],
-  ["Объяснить", "Объясни простыми словами."],
-  ["Ответить", "Напиши подходящий ответ на это сообщение."],
+  localizeLabels(["Перевести", "Переведи на русский, а если текст уже на русском — на английский."], [[0,"Перевести","Translate"]]),
+  localizeLabels(["Исправить", "Исправь ошибки и опечатки, не меняя смысл и стиль."], [[0,"Исправить","Correct"]]),
+  localizeLabels(["Сократить", "Сократи, сохранив главное."], [[0,"Сократить","Shorten"]]),
+  localizeLabels(["Объяснить", "Объясни простыми словами."], [[0,"Объяснить","Explain"]]),
+  localizeLabels(["Ответить", "Напиши подходящий ответ на это сообщение."], [[0,"Ответить","Reply"]]),
 ] as const;
 
 /** Разовое действие над текстом: ответ приходит по частям, без истории. */

@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // ИИ-агент ждёт разрешения или ответа. Без ответа он спросит сам в своём окне.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bot, Check, MessageCircleQuestion, SquareTerminal, X } from "lucide-react";
@@ -57,7 +58,7 @@ export function AskCard({ ask, more, onAnswer, onHeight }: Props) {
 
   const terminal = (
     <button className="ask-terminal" disabled={!ready} onClick={() => onAnswer(ask, { choice: "terminal" })}>
-      <SquareTerminal size={14} /> В терминале
+      <SquareTerminal size={14} /> {tr("В терминале", "In terminal")}
     </button>
   );
   const Icon = question ? MessageCircleQuestion : Bot;
@@ -69,19 +70,19 @@ export function AskCard({ ask, more, onAnswer, onHeight }: Props) {
         <span className="body-text">
           <span className="line">
             <strong>{askTitle(ask)}</strong>
-            <span className="dim"> {ask.project}{more > 0 && ` · ещё ${more}`}</span>
+            <span className="dim"> {ask.project}{more > 0 && tr(` · ещё ${more}`, ` · ${more} more`)}</span>
           </span>
           {ask.reason && <span className="line dim">{ask.reason}</span>}
         </span>
         {question ? terminal : (
           <>
-            <button className="ask-round" title="Запретить" aria-label="Запретить" disabled={!ready} onClick={() => onAnswer(ask, { choice: "deny" })}>
+            <button className="ask-round" title={tr("Запретить", "Deny")} aria-label={tr("Запретить", "Deny")} disabled={!ready} onClick={() => onAnswer(ask, { choice: "deny" })}>
               <X size={18} />
             </button>
             <button
               className="ask-round is-yes"
-              title={ask.cut ? "Показано не полностью: разрешите в терминале" : "Разрешить один раз"}
-              aria-label="Разрешить"
+              title={ask.cut ? tr("Показано не полностью: разрешите в терминале", "Not shown in full: approve in the terminal") : tr("Разрешить один раз", "Allow once")}
+              aria-label={tr("Разрешить", "Allow")}
               disabled={!ready || ask.cut}
               onClick={() => onAnswer(ask, { choice: "allow" })}
             >
@@ -95,7 +96,7 @@ export function AskCard({ ask, more, onAnswer, onHeight }: Props) {
         <>
           <p className="ask-question">
             {question.text}
-            {questions.length > 1 && <span className="dim"> {step + 1} из {questions.length}</span>}
+            {questions.length > 1 && <span className="dim"> {step + 1} {tr("из", "of")} {questions.length}</span>}
           </p>
           <div className="ask-options" role={question.multiple ? "group" : undefined}>
             {question.options.map(({ label, description }, n) => (
@@ -114,10 +115,10 @@ export function AskCard({ ask, more, onAnswer, onHeight }: Props) {
           </div>
           {(question.multiple || step > 0) && (
             <div className="ask-steps">
-              {step > 0 && <button onClick={() => setStep(step - 1)}>Назад</button>}
+              {step > 0 && <button onClick={() => setStep(step - 1)}>{tr("Назад", "Back")}</button>}
               {question.multiple && (
                 <button className="is-main" disabled={!ready || !marked.length} onClick={() => proceed(marked)}>
-                  {last ? "Ответить" : "Дальше"}
+                  {last ? tr("Ответить", "Reply") : tr("Дальше", "Next")}
                 </button>
               )}
             </div>
@@ -130,7 +131,7 @@ export function AskCard({ ask, more, onAnswer, onHeight }: Props) {
             {isCommand(ask.tool) ? ask.detail : ask.detail.split("\n").map((line, i) => (
               <span key={i} className={/^\+ /.test(line) ? "is-added" : /^- /.test(line) ? "is-removed" : undefined}>{line}{"\n"}</span>
             ))}
-            {ask.cut && <span className="ask-cut">{"\n"}…показано не полностью</span>}
+            {ask.cut && <span className="ask-cut">{"\n"}{tr("…показано не полностью", "…not shown in full")}</span>}
           </pre>
           {terminal}
         </div>

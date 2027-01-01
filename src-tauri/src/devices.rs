@@ -11,6 +11,7 @@ use windows::Win32::UI::Input::XboxController::{
 };
 use windows_collections::IIterable;
 
+use crate::patience::Lane;
 use crate::periph::{self, Peripheral};
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -208,6 +209,7 @@ pub fn list() -> Vec<Connected> {
     let mut devices = containers().unwrap_or_default();
     let mut batteries = periph::read_all();
     for (n, level) in gamepads().into_iter().enumerate() {
+        // Keep the device key stable across language changes.
         batteries.push(periph::entry(format!("Геймпад {}", n + 1), level, "gamepad"));
     }
     devices = with_levels(devices, batteries);
@@ -216,7 +218,8 @@ pub fn list() -> Vec<Connected> {
 
 #[tauri::command(async)]
 pub fn connected_devices() -> Vec<Connected> {
-    list()
+    static LANE: Lane = Lane::new();
+    LANE.ask(crate::system::DEVICES, list).unwrap_or_default()
 }
 
 #[cfg(test)]

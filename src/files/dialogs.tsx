@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 // Окошки поверх «Файлов»: вопрос, пароль, упаковка и много имён сразу. И меню.
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -22,7 +23,7 @@ export function Dialog({ title, children, action, danger, ready = true, go, clos
         <h2>{title}</h2>
         {children}
         <footer>
-          <button type="button" data-cancel className="tm-button" onClick={close}>{action ? "Отмена" : "Закрыть"}</button>
+          <button type="button" data-cancel className="tm-button" onClick={close}>{action ? tr("Отмена", "Cancel") : tr("Закрыть", "Close")}</button>
           {action && <button type="submit" className={danger ? "tm-button is-armed" : "tm-button is-main"} disabled={!ready}>{action}</button>}
         </footer>
       </form>
@@ -33,9 +34,9 @@ export function Dialog({ title, children, action, danger, ready = true, go, clos
 export function Password({ why, go, close }: { why: string; go: (password: string) => void; close: () => void }) {
   const [password, setPassword] = useState("");
   return (
-    <Dialog title="Пароль архива" action="Распаковать" ready={Boolean(password)} go={() => go(password)} close={close}>
+    <Dialog title={tr("Пароль архива", "Archive password")} action={tr("Распаковать", "Extract")} ready={Boolean(password)} go={() => go(password)} close={close}>
       <p>{why}</p>
-      <input type="password" autoComplete="off" value={password} aria-label="Пароль" onChange={(e) => setPassword(e.target.value)} />
+      <input type="password" autoComplete="off" value={password} aria-label={tr("Пароль", "Password")} onChange={(e) => setPassword(e.target.value)} />
     </Dialog>
   );
 }
@@ -44,13 +45,13 @@ type Pack = Extract<Act, { what: "pack" }>;
 export function PackDialog({ files, dir, stem, go, close }: { files: string[]; dir: string; stem: string; go: (act: Pack) => void; close: () => void }) {
   const [plan, setPlan] = useState({ stem, kind: "zip" as Pack["kind"], level: "normal" as Pack["level"], password: "" });
   return (
-    <Dialog title="Упаковать в архив" action="Упаковать" ready={Boolean(plan.stem.trim())} close={close} go={() => go({ what: "pack", files, dir, ...plan, password: plan.password || null })}>
-      <label>Имя<input value={plan.stem} onChange={(e) => setPlan({ ...plan, stem: e.target.value })} /></label>
+    <Dialog title={tr("Упаковать в архив", "Compress to archive")} action={tr("Упаковать", "Compress")} ready={Boolean(plan.stem.trim())} close={close} go={() => go({ what: "pack", files, dir, ...plan, password: plan.password || null })}>
+      <label>{tr("Имя", "Name")}<input value={plan.stem} onChange={(e) => setPlan({ ...plan, stem: e.target.value })} /></label>
       <div className="fx-pair">
-        <Select label="Вид архива" value={plan.kind} options={[["zip", "ZIP — откроется везде"], ["7z", "7z — меньше размером"]]} onChange={(kind) => setPlan({ ...plan, kind: kind as Pack["kind"] })} />
-        <Select label="Сжатие" value={plan.level} options={[["store", "Без сжатия"], ["fast", "Быстро"], ["normal", "Обычно"], ["best", "Сильнее всего"]]} onChange={(level) => setPlan({ ...plan, level: level as Pack["level"] })} />
+        <Select label={tr("Вид архива", "Archive format")} value={plan.kind} options={[["zip", tr("ZIP — откроется везде", "ZIP — widely supported")], ["7z", tr("7z — меньше размером", "7z — smaller files")]]} onChange={(kind) => setPlan({ ...plan, kind: kind as Pack["kind"] })} />
+        <Select label={tr("Сжатие", "Compression")} value={plan.level} options={[["store", tr("Без сжатия", "No compression")], ["fast", tr("Быстро", "Fast")], ["normal", tr("Обычно", "Normal")], ["best", tr("Сильнее всего", "Maximum")]]} onChange={(level) => setPlan({ ...plan, level: level as Pack["level"] })} />
       </div>
-      <label>Пароль, если нужен<input type="password" autoComplete="new-password" value={plan.password} onChange={(e) => setPlan({ ...plan, password: e.target.value })} /></label>
+      <label>{tr("Пароль, если нужен", "Password (optional)")}<input type="password" autoComplete="new-password" value={plan.password} onChange={(e) => setPlan({ ...plan, password: e.target.value })} /></label>
     </Dialog>
   );
 }
@@ -68,9 +69,9 @@ export function NamesDialog({ entries, taken, go, close }: { entries: Entry[]; t
     return () => void (old = true);
   }, [pattern]);
   return (
-    <Dialog title={`Переименовать: ${entries.length}`} action="Переименовать" ready={names.length > 0} close={close} go={() => go(entries.map((e, i) => [e.path, names[i]]))}>
-      <input value={pattern} aria-label="Образец имени" onChange={(e) => setPattern(e.target.value)} />
-      <p><b>#</b> — номер, <b>###</b> — с нулями, <b>*</b> — старое имя. <b>было &gt; стало</b> заменяет часть имени.</p>
+    <Dialog title={tr(`Переименовать: ${entries.length}`, `Rename: ${entries.length}`)} action={tr("Переименовать", "Rename")} ready={names.length > 0} close={close} go={() => go(entries.map((e, i) => [e.path, names[i]]))}>
+      <input value={pattern} aria-label={tr("Образец имени", "Name pattern")} onChange={(e) => setPattern(e.target.value)} />
+      <p><b>#</b>{tr(" — номер, ", "  — number, ")}<b>###</b>{tr(" — с нулями, ", "  — with leading zeros, ")}<b>*</b>{tr(" — старое имя. ", "  — old name. ")}<b>{tr("было > стало", "old > new")}</b>{tr(" заменяет часть имени.", "  replaces part of the name.")}</p>
       {error ? <p className="is-warning">{error}</p> : (
         <ul className="fx-names">{entries.slice(0, 200).map((e, i) => <li key={e.path}><span>{e.name}</span><span>{names[i]}</span></li>)}</ul>
       )}
@@ -109,9 +110,9 @@ export function Menu({ x, y, items, close }: { x: number; y: number; items: Choi
   return (
     <div ref={box} className="fx-menu" role="menu" tabIndex={-1} style={at} onKeyDown={keys} onContextMenu={(e) => e.preventDefault()}>
       {items.map((item, i) => item && "colours" in item ? (
-        <div key="colours" className="fx-colours" role="group" aria-label="Метка">
-          {TAGS.map((t, n) => <button key={t.key} role="menuitem" title={t.name} aria-label={`Метка: ${t.name}`} aria-pressed={item.colours === n + 1} style={{ color: t.colour }} onClick={() => { close(); item.pick(item.colours === n + 1 ? null : t.key); }}><i /></button>)}
-          <button role="menuitem" title="Снять метку" aria-label="Снять метку" disabled={!item.colours} onClick={() => { close(); item.pick(null); }}><X size={13} /></button>
+        <div key="colours" className="fx-colours" role="group" aria-label={tr("Метка", "Tag")}>
+          {TAGS.map((t, n) => <button key={t.key} role="menuitem" title={t.name} aria-label={tr(`Метка: ${t.name}`, `Tag: ${t.name}`)} aria-pressed={item.colours === n + 1} style={{ color: t.colour }} onClick={() => { close(); item.pick(item.colours === n + 1 ? null : t.key); }}><i /></button>)}
+          <button role="menuitem" title={tr("Снять метку", "Remove tag")} aria-label={tr("Снять метку", "Remove tag")} disabled={!item.colours} onClick={() => { close(); item.pick(null); }}><X size={13} /></button>
         </div>
       ) : item ? (
         <button key={item.name} role="menuitem" className={item.danger ? "is-danger" : undefined} disabled={item.off} onClick={() => { close(); item.go(); }}>

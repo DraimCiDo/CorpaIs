@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowBigUpDash, BatteryCharging, BatteryMedium, Check, Clapperboard, Inbox, MicOff } from "lucide-react";
 import { Battery, Indicators, Load, ReplayState, Track, call } from "./bridge";
@@ -43,21 +44,21 @@ type Props = {
 /** Сколько раз пилюля может ужаться. */
 const STEPS = 4;
 
-const STATES: Partial<Record<AgentEvent["state"], string>> = { working: "работает", waiting: "ждёт ответа", done: "закончил" };
+const STATES: Partial<Record<AgentEvent["state"], string>> = { get working() { return tr("работает", "working"); }, get waiting() { return tr("ждёт ответа", "awaiting input"); }, get done() { return tr("закончил", "finished"); } };
 
 /** Камера и микрофон заняты. */
 export function PrivacyDots({ settings, indicators }: Pick<Props, "settings" | "indicators">) {
   if (!settings.evPrivacy) return null;
   return (
     <>
-      {indicators?.camera && <span className="dot camera" title="Камера используется" />}
+      {indicators?.camera && <span className="dot camera" title={tr("Камера используется", "Camera in use")} />}
       {indicators?.mic &&
         (indicators.muted ? (
-          <button className="pill-mic" title="Включить микрофон" onClick={() => void call("toggle_mic")}>
+          <button className="pill-mic" title={tr("Включить микрофон", "Unmute microphone")} onClick={() => void call("toggle_mic")}>
             <MicOff size={13} />
           </button>
         ) : (
-          <button className="dot mic" title="Микрофон используется. Нажмите, чтобы выключить" onClick={() => void call("toggle_mic")} />
+          <button className="dot mic" title={tr("Микрофон используется. Нажмите, чтобы выключить", "Microphone in use. Click to mute")} onClick={() => void call("toggle_mic")} />
         ))}
     </>
   );
@@ -109,7 +110,7 @@ export function Pill({ active, settings, track, player, indicators, download, we
   // Нагрузка измеряется, только если её просят показывать.
   usePoll(async () => setLoad(await call("load_meter")), 2000, active && settings.loadPill.length > 0);
   const meters: Record<string, [string, string]> = load
-    ? { cpu: ["ЦП", `${load.cpu}%`], memory: ["ОЗУ", `${load.memory}%`], gpu: ["ГП", load.gpu === null ? "—" : `${load.gpu}%`], net: ["↓", bytes(load.down)] }
+    ? { cpu: [tr("ЦП", "CPU"), `${load.cpu}%`], memory: [tr("ОЗУ", "RAM"), `${load.memory}%`], gpu: [tr("ГП", "GPU"), load.gpu === null ? "—" : `${load.gpu}%`], net: ["↓", bytes(load.down)] }
     : {};
   const low = settings.batteryMode === "off" ? [] : devices.filter((d) => settings.batteryMode === "always" || d.level <= settings.btThreshold);
 
@@ -132,7 +133,7 @@ export function Pill({ active, settings, track, player, indicators, download, we
         </span>
       )}
       {files > 0 && (
-        <span className="pill-shelf" aria-label={`Файлов на полке: ${files}`}>
+        <span className="pill-shelf" aria-label={tr(`Файлов на полке: ${files}`, `Files on shelf: ${files}`)}>
           <Inbox size={13} /> {files}
         </span>
       )}
@@ -151,20 +152,20 @@ export function Pill({ active, settings, track, player, indicators, download, we
       {obs.streaming && <span className="pill-chip is-live">LIVE</span>}
       {/* Наведение на кнопки не раскрывает остров: иначе по ним не попасть. */}
       {replay?.recording && (
-        <button className="pill-key is-replay" data-hold disabled={!replay.canSave} title="ReplayLite записывает. Нажмите, чтобы сохранить повтор" aria-label="Сохранить повтор"
+        <button className="pill-key is-replay" data-hold disabled={!replay.canSave} title={tr("ReplayLite записывает. Нажмите, чтобы сохранить повтор", "ReplayLite is recording. Click to save replay")} aria-label={tr("Сохранить повтор", "Save replay")}
           onClick={() => void call("replay_control", { action: "save" }).catch((e) => onError(String(e)))}>
           <Clapperboard size={14} />
         </button>
       )}
       {settings.pillLayout && indicators?.layout && (
-        <button className="pill-key" data-hold title="Сменить раскладку" onClick={() => void call("next_layout").catch(() => {})}>
+        <button className="pill-key" data-hold title={tr("Сменить раскладку", "Switch keyboard layout")} onClick={() => void call("next_layout").catch(() => {})}>
           <span key={indicators.layout}>{indicators.layout}</span>
         </button>
       )}
       {settings.evCaps && settings.pillCaps && indicators?.caps && (
-        <span className="pill-key is-caps" title="Caps Lock включён"><ArrowBigUpDash size={15} /></span>
+        <span className="pill-key is-caps" title={tr("Caps Lock включён", "Caps Lock is on")}><ArrowBigUpDash size={15} /></span>
       )}
-      {settings.desktopPill && indicators?.desktop && <span className="pill-chip is-extra" title="Виртуальный стол">{indicators.desktop}</span>}
+      {settings.desktopPill && indicators?.desktop && <span className="pill-chip is-extra" title={tr("Виртуальный стол", "Virtual desktop")}>{indicators.desktop}</span>}
       {settings.evVpn && indicators?.vpn && <span className="pill-chip is-extra" title={indicators.vpn}>VPN</span>}
       {download && <DownloadLine download={download} />}
       {!player && showClock && <span>{formatClock(now, settings.timeFormat, settings.seconds)}</span>}
@@ -187,7 +188,7 @@ export function Pill({ active, settings, track, player, indicators, download, we
       )}
       {!player && <PrivacyDots settings={settings} indicators={indicators} />}
       {!player && track?.playing && (
-        <span className="bars" aria-label="Играет музыка">
+        <span className="bars" aria-label={tr("Играет музыка", "Music playing")}>
           <i /><i /><i /><i />
         </span>
       )}

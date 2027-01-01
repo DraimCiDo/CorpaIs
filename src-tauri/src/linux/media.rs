@@ -223,7 +223,7 @@ pub fn media_control(action: String, app: AppHandle) -> Result<(), String> {
         _ => return Ok(()),
     };
     let bus = session_bus().map_err(|e| e.to_string())?;
-    let service = chosen(&app, &bus).ok_or("Плеер не найден")?;
+    let service = chosen(&app, &bus).ok_or(crate::i18n::tr("Плеер не найден", "Player not found"))?;
     bus.call_method(Some(service.as_str()), PATH, Some(PLAYER), method, &())
         .map(drop)
         .map_err(|e| e.to_string())

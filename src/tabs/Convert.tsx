@@ -1,3 +1,4 @@
+import { tr } from "../islandI18n";
 // Преобразование файлов: видео в звук, звук и картинки в другой формат.
 import { useEffect, useRef, useState } from "react";
 import { Check, FolderOpen, Plus, RefreshCw, TriangleAlert, X } from "lucide-react";
@@ -22,7 +23,7 @@ export function Convert({ incoming, taken, show, onError }: Props) {
   const add = (paths: string[]) => {
     if (!paths.length) return;
     const good = paths.filter((p) => targetsOf(p).length > 0);
-    if (good.length < paths.length) onError("Преобразуются только видео, звук и картинки");
+    if (good.length < paths.length) onError(tr("Преобразуются только видео, звук и картинки", "Only video, audio and images can be converted"));
     setJobs((list) => [...list, ...good.filter((p) => !list.some((j) => j.path === p)).map((path): Job => ({ path, state: "ready" }))]);
   };
   // Файлы, которые перетащили на остров с открытой вкладкой.
@@ -67,8 +68,8 @@ export function Convert({ incoming, taken, show, onError }: Props) {
     return (
       <div className="tool-empty">
         <RefreshCw size={26} />
-        <p>Перетащите сюда видео, звук или картинки. Например, из mp4 получится wav, из webp — png. Новый файл появится рядом с исходным.</p>
-        <button className="tool-main" onClick={() => void choose().catch((e) => onError(String(e)))}>Выбрать файлы</button>
+        <p>{tr("Перетащите сюда видео, звук или картинки. Например, из mp4 получится wav, из webp — png. Новый файл появится рядом с исходным.", "Drop video, audio or images here. For example, convert MP4 to WAV or WebP to PNG. The new file is saved next to the original.")}</p>
+        <button className="tool-main" onClick={() => void choose().catch((e) => onError(String(e)))}>{tr("Выбрать файлы", "Choose files")}</button>
       </div>
     );
   }
@@ -80,26 +81,26 @@ export function Convert({ incoming, taken, show, onError }: Props) {
             <span className="convert-kind">{extensionOf(job.path)}</span>
             <span className="body-text">
               <b className="line">{fileName(job.made ?? job.path)}</b>
-              <small className="line dim">{job.state === "busy" ? `Преобразуется · ${percent} %` : job.state === "done" ? "Готово. Тяните файл в любое окно" : job.state === "failed" ? job.error : "Ждёт"}</small>
+              <small className="line dim">{job.state === "busy" ? tr(`Преобразуется · ${percent} %`, `Converting · ${percent}%`) : job.state === "done" ? tr("Готово. Тяните файл в любое окно", "Ready. Drag the file into any window") : job.state === "failed" ? job.error : tr("Ждёт", "Waiting")}</small>
               {job.state === "busy" && <i style={{ width: `${percent}%` }} />}
             </span>
             {job.state === "failed" && <TriangleAlert size={17} />}
             {job.made && (
               <>
-                <button aria-label="Перетащить готовый файл" {...drag([job.made], null)}><Check size={16} /></button>
-                <button aria-label="Показать в папке" title="Показать в папке" onClick={() => void call("reveal", { path: job.made! }).catch((e) => onError(String(e)))}><FolderOpen size={16} /></button>
+                <button aria-label={tr("Перетащить готовый файл", "Drag converted file")} {...drag([job.made], null)}><Check size={16} /></button>
+                <button aria-label={tr("Показать в папке", "Show in folder")} title={tr("Показать в папке", "Show in folder")} onClick={() => void call("reveal", { path: job.made! }).catch((e) => onError(String(e)))}><FolderOpen size={16} /></button>
               </>
             )}
-            {!running && <button aria-label={`Убрать: ${fileName(job.path)}`} onClick={() => setJobs((list) => list.filter((j) => j !== job))}><X size={15} /></button>}
+            {!running && <button aria-label={tr(`Убрать: ${fileName(job.path)}`, `Remove: ${fileName(job.path)}`)} onClick={() => setJobs((list) => list.filter((j) => j !== job))}><X size={15} /></button>}
           </li>
         ))}
       </ul>
       <footer className="convert-foot">
-        <button disabled={running} onClick={() => void choose().catch((e) => onError(String(e)))}><Plus size={15} />Ещё</button>
+        <button disabled={running} onClick={() => void choose().catch((e) => onError(String(e)))}><Plus size={15} />{tr("Ещё", "More")}</button>
         <span className="convert-formats">
-          {formats.length ? formats.map((f) => <button key={f} disabled={running} aria-pressed={f === to} onClick={() => setTarget(f)}>{f}</button>) : <span className="dim">У этих файлов нет общего формата</span>}
+          {formats.length ? formats.map((f) => <button key={f} disabled={running} aria-pressed={f === to} onClick={() => setTarget(f)}>{f}</button>) : <span className="dim">{tr("У этих файлов нет общего формата", "These files have no common format")}</span>}
         </span>
-        {running ? <button className="tool-main" onClick={stop}>Остановить</button> : <button className="tool-main" disabled={!to} onClick={() => void start()}>Преобразовать</button>}
+        {running ? <button className="tool-main" onClick={stop}>{tr("Остановить", "Stop")}</button> : <button className="tool-main" disabled={!to} onClick={() => void start()}>{tr("Преобразовать", "Convert")}</button>}
       </footer>
     </div>
   );

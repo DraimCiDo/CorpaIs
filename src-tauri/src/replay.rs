@@ -130,12 +130,12 @@ fn tool(app: &Path, name: &str) -> Command {
 }
 
 fn run(command: &mut Command) -> Result<Vec<u8>, String> {
-    let output = command.output().map_err(|e| format!("Не удалось запустить FFmpeg из ReplayLite: {e}"))?;
+    let output = command.output().map_err(|e| crate::trf!("Не удалось запустить FFmpeg из ReplayLite: {e}", "Could not start FFmpeg from ReplayLite: {e}"))?;
     if output.status.success() {
         return Ok(output.stdout);
     }
     let log = String::from_utf8_lossy(&output.stderr);
-    Err(format!("FFmpeg: {}", log.lines().last().unwrap_or("неизвестная ошибка")))
+    Err(format!("FFmpeg: {}", log.lines().last().unwrap_or(crate::i18n::tr("неизвестная ошибка", "unknown error"))))
 }
 
 fn duration(app: &Path, path: &Path) -> Result<f64, String> {
@@ -147,7 +147,7 @@ fn duration(app: &Path, path: &Path) -> Result<f64, String> {
         .parse::<f64>()
         .ok()
         .filter(|d| d.is_finite() && *d > 0.0)
-        .ok_or_else(|| "Не удалось узнать длительность клипа".into())
+        .ok_or_else(|| crate::i18n::tr("Не удалось узнать длительность клипа", "Could not determine clip duration").into())
 }
 
 fn strip(app: &Path, path: &Path, duration: f64, frames: u32) -> Option<String> {
@@ -186,10 +186,10 @@ fn free_name(source: &Path, suffix: &str, extension: &str) -> PathBuf {
 fn cut(app: &Path, source: &Path, from: f64, to: f64, gif: bool) -> Result<PathBuf, String> {
     let length = to - from;
     if !(from >= 0.0 && length > 0.0 && length.is_finite()) {
-        return Err("Неверные границы фрагмента".into());
+        return Err(crate::i18n::tr("Неверные границы фрагмента", "Invalid clip range").into());
     }
     if gif && length > GIF_SECONDS + 0.01 {
-        return Err(format!("GIF — не длиннее {GIF_SECONDS} секунд"));
+        return Err(crate::trf!("GIF — не длиннее {GIF_SECONDS} секунд", "GIFs cannot exceed {GIF_SECONDS} seconds"));
     }
     let extension = source.extension().unwrap_or_default().to_string_lossy().into_owned();
     let output = if gif {
@@ -234,7 +234,7 @@ fn chosen(current: &Current) -> (bool, String) {
 }
 
 fn found_app(current: &Current) -> Result<PathBuf, String> {
-    app_folder(&chosen(current).1).ok_or_else(|| "ReplayLite не найден: укажите его папку в настройках".into())
+    app_folder(&chosen(current).1).ok_or_else(|| crate::i18n::tr("ReplayLite не найден: укажите его папку в настройках", "ReplayLite not found: select its directory in settings").into())
 }
 
 pub fn watch(app: AppHandle) {

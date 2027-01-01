@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Reel, call } from "./bridge";
@@ -62,10 +63,10 @@ export function ReplayEditor({ path, close, onDone, onError }: Props) {
   );
 
   return (
-    <div className="replay" role="dialog" aria-label="Обрезать повтор">
+    <div className="replay" role="dialog" aria-label={tr("Обрезать повтор", "Trim replay")}>
       <header>
         <strong className="line">{fileName(path)}</strong>
-        <button className="alert-round" aria-label="Закрыть" disabled={busy !== null} onClick={close}>
+        <button className="alert-round" aria-label={tr("Закрыть", "Close")} disabled={busy !== null} onClick={close}>
           <X size={16} />
         </button>
       </header>
@@ -73,23 +74,23 @@ export function ReplayEditor({ path, close, onDone, onError }: Props) {
         {reel?.strip && <img src={reel.strip} alt="" draggable={false} />}
         <span className="replay-off" style={{ left: 0, width: `${percent(range.from)}%` }} />
         <span className="replay-off" style={{ right: 0, width: `${100 - percent(range.to)}%` }} />
-        {edge("from", "Начало")}
-        {edge("to", "Конец")}
+        {edge("from", tr("Начало", "Start"))}
+        {edge("to", tr("Конец", "End"))}
       </div>
       <footer>
         <span className="dim">
-          {reel ? `${clock(range.from)} – ${clock(range.to)} · ${length.toFixed(1).replace(".", ",")} с` : "Открываю…"}
+          {reel ? tr(`${clock(range.from)} – ${clock(range.to)} · ${length.toFixed(1).replace(".", ",")} с`, `${clock(range.from)} – ${clock(range.to)} · ${length.toFixed(1).replace(".", ",")} s`) : tr("Открываю…", "Opening…")}
         </span>
         <button
           className="alert-again"
           disabled={!reel || busy !== null || length > GIF_SECONDS}
-          title={length > GIF_SECONDS ? `Для GIF выберите не больше ${GIF_SECONDS} секунд` : undefined}
+          title={length > GIF_SECONDS ? tr(`Для GIF выберите не больше ${GIF_SECONDS} секунд`, `For GIF, select at most ${GIF_SECONDS} seconds`) : undefined}
           onClick={() => save(true)}
         >
-          {busy === "gif" ? "Делаю GIF…" : "GIF"}
+          {busy === "gif" ? tr("Делаю GIF…", "Creating GIF…") : "GIF"}
         </button>
         <button className="alert-again" disabled={!reel || busy !== null || whole} onClick={() => save(false)}>
-          {busy === "video" ? "Сохраняю…" : "Сохранить"}
+          {busy === "video" ? tr("Сохраняю…", "Saving…") : tr("Сохранить", "Save")}
         </button>
       </footer>
     </div>

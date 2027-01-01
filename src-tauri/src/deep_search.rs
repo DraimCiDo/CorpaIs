@@ -95,11 +95,11 @@ impl DeepSearch {
                     if !exists {
                         Ok(None)
                     } else if clean_stage(&dir).is_err() {
-                        Err("Не удалось удалить незавершённый индекс".into())
+                        Err(crate::i18n::tr("Не удалось удалить незавершённый индекс", "Could not remove the incomplete index").into())
                     } else if marked_off(&dir) {
                         deep_index::remove_snapshot(&active(&dir))
                             .map(|_| None)
-                            .map_err(|_| "Не удалось удалить отключённый индекс".into())
+                            .map_err(|_| crate::i18n::tr("Не удалось удалить отключённый индекс", "Could not remove the disabled index").into())
                     } else if !active(&dir).exists() {
                         Ok(None)
                     } else {
@@ -119,7 +119,7 @@ impl DeepSearch {
                         Ok(None) => {}
                         Err(_) => {
                             state.status.phase = "error";
-                            state.status.error=Some("Не удалось загрузить сохранённый индекс. Очистите или перестройте его.".into());
+                            state.status.error=Some(crate::i18n::tr("Не удалось загрузить сохранённый индекс. Очистите или перестройте его.", "Could not load the saved index. Clear or rebuild it.").into());
                         }
                     }
                     changed(&app, &mut state);
@@ -134,7 +134,7 @@ pub fn deep_search_status(index: State<'_, DeepSearch>) -> Result<Status, String
     Ok(index
         .inner
         .lock()
-        .map_err(|_| "Индекс недоступен")?
+        .map_err(|_| crate::i18n::tr("Индекс недоступен", "Index unavailable"))?
         .status
         .clone())
 }
@@ -147,15 +147,15 @@ pub fn deep_search_build(
     let dir = index
         .dir
         .clone()
-        .ok_or("Расширенный поиск пока доступен только на Windows")?;
+        .ok_or(crate::i18n::tr("Расширенный поиск пока доступен только на Windows", "Advanced search is currently available only on Windows"))?;
     let roots = deep_index::validate_roots(roots)?;
     let keys: Vec<String> = roots
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    let mut state = index.inner.lock().map_err(|_| "Индекс недоступен")?;
+    let mut state = index.inner.lock().map_err(|_| crate::i18n::tr("Индекс недоступен", "Index unavailable"))?;
     if state.cancel.is_some() || state.status.phase == "loading" {
-        return Err("Дождитесь окончания операции".into());
+        return Err(crate::i18n::tr("Дождитесь окончания операции", "Wait for the current operation to finish").into());
     }
     deep_index::storage_dir(&dir, true)?;
     let same = state.index.as_ref().is_some_and(|old| old.roots() == keys);
@@ -174,7 +174,7 @@ pub fn deep_search_build(
             return Err(failure(
                 &app,
                 &mut state,
-                "Не удалось отключить/удалить индекс предыдущих папок. Повторите очистку.",
+                crate::i18n::tr("Не удалось отключить/удалить индекс предыдущих папок. Повторите очистку.", "Could not disable/remove the previous folders' index. Try clearing it again."),
             ));
         }
     }
@@ -182,14 +182,14 @@ pub fn deep_search_build(
         return Err(failure(
             &app,
             &mut state,
-            "Не удалось удалить незавершённый индекс. Повторите очистку.",
+            crate::i18n::tr("Не удалось удалить незавершённый индекс. Повторите очистку.", "Could not remove the incomplete index. Try clearing it again."),
         ));
     }
     if !deep_index::enough_space(&dir) {
         return Err(failure(
             &app,
             &mut state,
-            "Для построения индекса необходимо 512 МиБ свободного места.",
+            crate::i18n::tr("Для построения индекса необходимо 512 МиБ свободного места.", "512 MiB of free disk space is required to build the index."),
         ));
     }
     let cancel = Arc::new(AtomicBool::new(false));
@@ -221,7 +221,7 @@ pub fn deep_search_build(
                     failure(
                         &app,
                         &mut state,
-                        "Не удалось удалить незавершённый индекс. Повторите очистку.",
+                        crate::i18n::tr("Не удалось удалить незавершённый индекс. Повторите очистку.", "Could not remove the incomplete index. Try clearing it again."),
                     );
                 } else {
                     changed(&app, &mut state)
@@ -233,9 +233,9 @@ pub fn deep_search_build(
                 drop(check);
                 state.index = None; // close read-only handle before atomic same-directory replace
                 fs::rename(stage(&dir), active(&dir))
-                    .map_err(|_| "Не удалось заменить сохранённый индекс".to_owned())?;
+                    .map_err(|_| crate::i18n::tr("Не удалось заменить сохранённый индекс", "Could not replace the saved index").to_owned())?;
                 deep_index::remove_snapshot(&dir.join("off"))
-                    .map_err(|_| "Не удалось включить готовый индекс".to_owned())?;
+                    .map_err(|_| crate::i18n::tr("Не удалось включить готовый индекс", "Could not enable the completed index").to_owned())?;
                 state.index = Some(Index::open(&active(&dir))?);
                 Ok(stats)
             });
@@ -253,7 +253,7 @@ pub fn deep_search_build(
                     state.status.ready = state.index.is_some();
                     state.status.phase = "error";
                     state.status.error =
-                        Some("Не удалось построить индекс. Обычный поиск работает.".into());
+                        Some(crate::i18n::tr("Не удалось построить индекс. Обычный поиск работает.", "Could not build the index. Regular search is still available.").into());
                     if let Some(stats) = state.index.as_ref().map(|i| i.stats().clone()) {
                         state.status.stats = stats
                     }
@@ -263,7 +263,7 @@ pub fn deep_search_build(
                 failure(
                     &app,
                     &mut state,
-                    "Не удалось удалить незавершённый индекс. Повторите очистку.",
+                    crate::i18n::tr("Не удалось удалить незавершённый индекс. Повторите очистку.", "Could not remove the incomplete index. Try clearing it again."),
                 );
             } else {
                 changed(&app, &mut state)
@@ -274,9 +274,9 @@ pub fn deep_search_build(
 }
 #[tauri::command(async)]
 pub fn deep_search_clear(index: State<'_, DeepSearch>, app: AppHandle) -> Result<(), String> {
-    let mut state = index.inner.lock().map_err(|_| "Индекс недоступен")?;
+    let mut state = index.inner.lock().map_err(|_| crate::i18n::tr("Индекс недоступен", "Index unavailable"))?;
     if state.status.phase == "loading" {
-        return Err("Дождитесь загрузки индекса".into());
+        return Err(crate::i18n::tr("Дождитесь загрузки индекса", "Wait for the index to load").into());
     }
     if let Some(cancel) = &state.cancel {
         cancel.store(true, Ordering::Relaxed)
@@ -300,7 +300,7 @@ pub fn deep_search_clear(index: State<'_, DeepSearch>, app: AppHandle) -> Result
             return Err(failure(
                 &app,
                 &mut state,
-                "Поиск выключен, но папка индекса недоступна.",
+                crate::i18n::tr("Поиск выключен, но папка индекса недоступна.", "Search is disabled, but the index directory is unavailable."),
             ))
         }
     }
@@ -315,7 +315,7 @@ pub fn deep_search_clear(index: State<'_, DeepSearch>, app: AppHandle) -> Result
         return Err(failure(
             &app,
             &mut state,
-            "Поиск выключен, но удалить все файлы индекса не удалось. Повторите очистку.",
+            crate::i18n::tr("Поиск выключен, но удалить все файлы индекса не удалось. Повторите очистку.", "Search is disabled, but not all index files could be removed. Try clearing again."),
         ));
     }
     Ok(())
@@ -358,7 +358,7 @@ pub fn deep_open(target: String, folder: bool, index: State<'_, DeepSearch>) -> 
         .and_then(|state| state.index.as_ref().map(|i| i.includes(&target)))
         .unwrap_or(false);
     if !valid {
-        return Err("Путь больше недоступен или исключён из индекса".into());
+        return Err(crate::i18n::tr("Путь больше недоступен или исключён из индекса", "The path is no longer available or has been excluded from the index").into());
     }
     if folder {
         crate::files::reveal(target)

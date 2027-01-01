@@ -103,26 +103,26 @@ fn thrown(undo: &Undo) -> Vec<PathBuf> {
 fn named(files: &[PathBuf]) -> String {
     match files {
         [one] => format!("«{}»", one.file_name().unwrap_or(one.as_os_str()).to_string_lossy()),
-        all => pixelr::words::count(all.len() as u64, "объект", "объекта", "объектов"),
+        all => pixelr::words::count_local(all.len() as u64, "объект", "объекта", "объектов", "item", "items"),
     }
 }
 
 pub fn for_good(files: &[PathBuf]) -> String {
-    format!("Удалить {} насовсем?", named(files))
+    crate::trf!("Удалить {} насовсем?", "Permanently delete {}?", named(files))
 }
 
 fn title(act: &Act) -> String {
     match act {
-        Act::Copy { files, .. } => format!("Копирование: {}", named(files)),
-        Act::Move { files, .. } => format!("Перенос: {}", named(files)),
-        Act::Remove { files } | Act::Twins { files } | Act::Erase { files } => format!("Удаление: {}", named(files)),
-        Act::Rename { names } => format!("Переименование: {}", named(&names.iter().map(|n| n.0.clone()).collect::<Vec<_>>())),
-        Act::Folder { name, .. } => format!("Новая папка: «{name}»"),
-        Act::File { name, .. } => format!("Новый файл: «{name}»"),
-        Act::Pack { stem, .. } => format!("Упаковка: «{stem}»"),
-        Act::Unpack { archive, .. } => format!("Распаковка: {}", named(std::slice::from_ref(archive))),
-        Act::Undo => "Отмена".into(),
-        Act::Redo => "Возврат".into(),
+        Act::Copy { files, .. } => crate::trf!("Копирование: {}", "Copying: {}", named(files)),
+        Act::Move { files, .. } => crate::trf!("Перенос: {}", "Moving: {}", named(files)),
+        Act::Remove { files } | Act::Twins { files } | Act::Erase { files } => crate::trf!("Удаление: {}", "Deleting: {}", named(files)),
+        Act::Rename { names } => crate::trf!("Переименование: {}", "Renaming: {}", named(&names.iter().map(|n| n.0.clone()).collect::<Vec<_>>())),
+        Act::Folder { name, .. } => crate::trf!("Новая папка: «{name}»", "New folder: “{name}”"),
+        Act::File { name, .. } => crate::trf!("Новый файл: «{name}»", "New file: “{name}”"),
+        Act::Pack { stem, .. } => crate::trf!("Упаковка: «{stem}»", "Packing: “{stem}”"),
+        Act::Unpack { archive, .. } => crate::trf!("Распаковка: {}", "Extracting: {}", named(std::slice::from_ref(archive))),
+        Act::Undo => crate::i18n::tr("Отмена", "Undo").into(),
+        Act::Redo => crate::i18n::tr("Возврат", "Redo").into(),
     }
 }
 
@@ -155,7 +155,7 @@ fn checked(name: &str) -> Result<(), Fault> {
 fn not_into_itself(files: &[PathBuf], to: &Path) -> Result<(), Fault> {
     let small = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
     let inside = files.iter().find(|f| small(to).starts_with(small(f)));
-    inside.map_or(Ok(()), |f| Err(Fault::Text(format!("Папку {} нельзя положить в неё саму", named(std::slice::from_ref(f))))))
+    inside.map_or(Ok(()), |f| Err(Fault::Text(crate::trf!("Папку {} нельзя положить в неё саму", "Cannot place folder {} inside itself", named(std::slice::from_ref(f))))))
 }
 
 /// Окно, которому принадлежат вопросы самой Windows.
@@ -184,12 +184,12 @@ fn perform(act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<D
         }
         Act::Remove { files } | Act::Twins { files } if bin::loses(files, &progress.stop) => {
             if !sure {
-                return Err(Fault::Ask(format!("{} Корзины для этого диска нет, она выключена или мала: вернуть будет нельзя.", for_good(files))));
+                return Err(Fault::Ask(crate::trf!("{} Корзины для этого диска нет, она выключена или мала: вернуть будет нельзя.", "{} The recycle bin for this drive is unavailable, disabled, or too small: deletion cannot be undone.", for_good(files))));
             }
             run(&Op::Delete(files.clone()))
         }
         Act::Remove { files } | Act::Twins { files } => run(&Op::Recycle(files.clone())),
-        Act::Erase { files } if !sure => Err(Fault::Ask(format!("{} Вернуть будет нельзя.", for_good(files)))),
+        Act::Erase { files } if !sure => Err(Fault::Ask(crate::trf!("{} Вернуть будет нельзя.", "{} This cannot be undone.", for_good(files)))),
         Act::Erase { files } => run(&Op::Delete(files.clone())),
         Act::Rename { names } => {
             names.iter().try_for_each(|(_, name)| checked(name))?;
@@ -198,7 +198,7 @@ fn perform(act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<D
         Act::Folder { dir, name } => {
             checked(name)?;
             if dir.join(name).symlink_metadata().is_ok() {
-                return Err(Fault::Text(format!("«{name}» здесь уже есть")));
+                return Err(Fault::Text(crate::trf!("«{name}» здесь уже есть", "“{name}” already exists here")));
             }
             run(&Op::NewFolder { dir: dir.clone(), name: name.clone() })
         }
@@ -211,7 +211,7 @@ fn perform(act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<D
             let kind = match kind.as_str() {
                 "zip" => Kind::Zip,
                 "7z" => Kind::SevenZ,
-                _ => return Err(Fault::Text("Неизвестный вид архива".into())),
+                _ => return Err(Fault::Text(crate::i18n::tr("Неизвестный вид архива", "Unknown archive type").into())),
             };
             let level = match level.as_str() {
                 "store" => Level::Store,
@@ -223,7 +223,7 @@ fn perform(act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<D
             Ok(made(archive::pack(files, dir, &plan, progress)?))
         }
         Act::Unpack { archive, dir, password } => Ok(made(archive::unpack(archive, dir, None, password.as_deref().filter(|p| !p.is_empty()), progress)?)),
-        Act::Undo | Act::Redo => Err(Fault::Text("Неизвестное действие".into())),
+        Act::Undo | Act::Redo => Err(Fault::Text(crate::i18n::tr("Неизвестное действие", "Unknown action").into())),
     }
 }
 
@@ -232,13 +232,13 @@ fn perform(act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<D
 fn step_back(desk: &Desk, redo: bool, sure: bool, owner: Owner, progress: &Progress) -> Result<Done, Fault> {
     let (from, to) = if redo { (&desk.redo, &desk.undo) } else { (&desk.undo, &desk.redo) };
     let Some((title, undo)) = from.lock().ok().and_then(|mut s| s.pop()) else {
-        return Err(Fault::Text(if redo { "Возвращать нечего" } else { "Отменять нечего" }.into()));
+        return Err(Fault::Text(if redo { crate::i18n::tr("Возвращать нечего", "Nothing to redo") } else { crate::i18n::tr("Отменять нечего", "Nothing to undo") }.into()));
     };
     let gone = thrown(&undo);
     let lost = !gone.is_empty() && bin::loses(&gone, &progress.stop);
     if lost && !sure {
         push(from, (title, undo));
-        return Err(Fault::Ask(format!("{} Корзины здесь нет: вернуть будет нельзя.", for_good(&gone))));
+        return Err(Fault::Ask(crate::trf!("{} Корзины здесь нет: вернуть будет нельзя.", "{} There is no recycle bin here: deletion cannot be undone.", for_good(&gone))));
     }
     let op = match &undo {
         Undo::Remove(_) if lost => Op::Delete(gone),
@@ -262,7 +262,7 @@ fn step_back(desk: &Desk, redo: bool, sure: bool, owner: Owner, progress: &Progr
 fn all_of(desk: &Desk, act: &Act, sure: bool, owner: Owner, progress: &Progress) -> Result<Outcome, String> {
     if let Act::Twins { files } = act {
         let twins = desk.twins.lock().map_err(|e| e.to_string())?;
-        super::tools::may_go(twins.as_ref().ok_or("Сначала найдите одинаковые файлы")?, files)?;
+        super::tools::may_go(twins.as_ref().ok_or(crate::i18n::tr("Сначала найдите одинаковые файлы", "Find duplicate files first"))?, files)?;
     }
     let done = match act {
         Act::Undo => step_back(desk, false, sure, owner, progress),
@@ -333,7 +333,7 @@ pub async fn on_thread<T: Send + 'static>(id: u32, title: String, app: AppHandle
         }
         let _ = tell.send(answer);
     });
-    told.await.map_err(|_| "Действие прервалось".to_string())
+    told.await.map_err(|_| crate::i18n::tr("Действие прервалось", "The operation was interrupted").to_string())
 }
 
 #[tauri::command]
@@ -358,7 +358,7 @@ pub fn fx_names(names: Vec<String>, pattern: String, taken: HashSet<String>) -> 
 #[tauri::command(async)]
 pub fn fx_shell(path: String, verb: String) -> Result<(), String> {
     if !["properties", "openas"].contains(&verb.as_str()) {
-        return Err("Неизвестное действие".into());
+        return Err(crate::i18n::tr("Неизвестное действие", "Unknown action").into());
     }
     let (file, verb) = (HSTRING::from(path), HSTRING::from(verb));
     let mut info = SHELLEXECUTEINFOW {

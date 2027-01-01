@@ -118,7 +118,7 @@ pub fn monitor_under_cursor(app: &AppHandle) -> Result<Area, String> {
     let cursor = app.cursor_position().map_err(text)?;
     let monitor = match app.monitor_from_point(cursor.x, cursor.y).map_err(text)? {
         Some(monitor) => monitor,
-        None => app.primary_monitor().map_err(text)?.ok_or("Монитор не найден")?,
+        None => app.primary_monitor().map_err(text)?.ok_or(crate::i18n::tr("Монитор не найден", "Monitor not found"))?,
     };
     Ok(Area {
         x: monitor.position().x,
@@ -131,7 +131,7 @@ pub fn monitor_under_cursor(app: &AppHandle) -> Result<Area, String> {
 #[cfg(windows)]
 fn frame_of(area: &Area) -> Result<Vec<u8>, String> {
     grab(area.x, area.y, area.width as i32, area.height as i32)
-        .ok_or_else(|| "Не удалось снять экран".into())
+        .ok_or_else(|| crate::i18n::tr("Не удалось снять экран", "Could not capture the screen").into())
 }
 
 fn open_editor(app: &AppHandle, area: Area, frame: Frame) -> Result<(), String> {
@@ -141,7 +141,7 @@ fn open_editor(app: &AppHandle, area: Area, frame: Frame) -> Result<(), String> 
     *app.state::<Pending>().0.lock().map_err(|e| e.to_string())? = Some(frame);
     let run = || -> tauri::Result<()> {
         let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
-            .title("CorpaIs — снимок")
+            .title(crate::i18n::tr("CorpaIs — снимок", "CorpaIs — Capture"))
             .decorations(false)
             .shadow(false)
             .resizable(false)
@@ -185,7 +185,7 @@ struct Shot {
 
 /// В буфер и в папку, затем карточка на острове.
 fn keep(app: &AppHandle, png: &[u8]) -> Result<(), String> {
-    let (width, height, rgba) = image::decode_png(png).ok_or("Не удалось прочитать снимок")?;
+    let (width, height, rgba) = image::decode_png(png).ok_or(crate::i18n::tr("Не удалось прочитать снимок", "Could not read the screenshot"))?;
     let folder = &shots_folder(app);
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let path = folder.join(file_name());
@@ -240,7 +240,7 @@ pub fn capture_start(mode: String, app: AppHandle) -> Result<(), String> {
     match mode.as_str() {
         "screen" => full_screen(&app),
         "shot" | "color" | "qr" | "ocr" => start(&app, &mode),
-        _ => Err("Неизвестный режим".into()),
+        _ => Err(crate::i18n::tr("Неизвестный режим", "Unknown mode").into()),
     }
 }
 
@@ -249,7 +249,7 @@ pub fn capture_start(mode: String, app: AppHandle) -> Result<(), String> {
 pub fn capture_edit(path: String, app: AppHandle) -> Result<(), String> {
     let path = PathBuf::from(path);
     if path.parent() != Some(shots_folder(&app).as_path()) {
-        return Err("Это не снимок CorpaIs".into());
+        return Err(crate::i18n::tr("Это не снимок CorpaIs", "This is not a CorpaIs screenshot").into());
     }
     let png = fs::read(&path).map_err(|e| e.to_string())?;
     let area = monitor_under_cursor(&app)?;
@@ -259,13 +259,13 @@ pub fn capture_edit(path: String, app: AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn capture_mode(pending: State<'_, Pending>) -> Result<String, String> {
     let frame = pending.0.lock().map_err(|e| e.to_string())?;
-    Ok(frame.as_ref().ok_or("Нет кадра")?.mode.clone())
+    Ok(frame.as_ref().ok_or(crate::i18n::tr("Нет кадра", "No frame available"))?.mode.clone())
 }
 
 #[tauri::command(async)]
 pub fn capture_frame(pending: State<'_, Pending>) -> Result<Response, String> {
     let frame = pending.0.lock().map_err(|e| e.to_string())?;
-    Ok(Response::new(frame.as_ref().ok_or("Нет кадра")?.png.clone()))
+    Ok(Response::new(frame.as_ref().ok_or(crate::i18n::tr("Нет кадра", "No frame available"))?.png.clone()))
 }
 
 fn close(app: &AppHandle) {
@@ -281,7 +281,7 @@ fn close(app: &AppHandle) {
 #[tauri::command(async)]
 pub fn capture_save(request: Request<'_>, app: AppHandle) -> Result<(), String> {
     let InvokeBody::Raw(png) = request.body() else {
-        return Err("Ожидалась картинка".into());
+        return Err(crate::i18n::tr("Ожидалась картинка", "An image was expected").into());
     };
     keep(&app, png)?;
     close(&app);

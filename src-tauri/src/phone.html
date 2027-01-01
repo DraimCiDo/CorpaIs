@@ -17,14 +17,20 @@
     </style>
   </head>
   <body>
-    <h2>На компьютер</h2>
-    <label>Выбрать фото и файлы<input id="files" type="file" multiple /></label>
+    <h2 data-en="To computer">На компьютер</h2>
+    <label><span data-en="Choose photos and files">Выбрать фото и файлы</span><input id="files" type="file" multiple /></label>
     <p id="status"></p>
     <textarea id="text" placeholder="Текст попадёт в буфер компьютера"></textarea>
-    <button id="send">Отправить текст</button>
-    <h2>С полки компьютера</h2>
+    <button id="send" data-en="Send text">Отправить текст</button>
+    <h2 data-en="From computer shelf">С полки компьютера</h2>
     <ul id="list"></ul>
     <script>
+      const english = document.documentElement.lang === "en";
+      const t = (ru, en) => english ? en : ru;
+      if (english) {
+        for (const element of document.querySelectorAll("[data-en]")) element.textContent = element.dataset.en;
+        document.getElementById("text").placeholder = "Text will be copied to the computer clipboard";
+      }
       const base = location.pathname.replace(/\/?$/, "/");
       const status = document.getElementById("status");
 
@@ -32,11 +38,11 @@
         const files = [...event.target.files];
         let sent = 0;
         for (const file of files) {
-          status.textContent = `Отправляю ${file.name}…`;
+          status.textContent = t(`Отправляю ${file.name}…`, `Sending ${file.name}…`);
           const response = await fetch(`${base}file?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file }).catch(() => null);
           if (response?.ok) sent++;
         }
-        status.textContent = `Отправлено: ${sent} из ${files.length}`;
+        status.textContent = t(`Отправлено: ${sent} из ${files.length}`, `Sent: ${sent} of ${files.length}`);
         event.target.value = "";
       });
 
@@ -44,7 +50,7 @@
         const field = document.getElementById("text");
         if (!field.value.trim()) return;
         const response = await fetch(`${base}text`, { method: "POST", body: field.value }).catch(() => null);
-        status.textContent = response?.ok ? "Текст в буфере компьютера" : "Не получилось";
+        status.textContent = response?.ok ? t("Текст в буфере компьютера", "Text copied to the computer clipboard") : t("Не получилось", "Could not send text");
         if (response?.ok) field.value = "";
       });
 
@@ -57,7 +63,7 @@
             const item = document.createElement("li");
             const link = document.createElement("a");
             link.href = `${base}get/${file.id}`;
-            link.textContent = `${file.name} · ${Math.ceil(file.size / 1024)} КБ`;
+            link.textContent = `${file.name} · ${Math.ceil(file.size / 1024)} ${t("КБ", "KB")}`;
             item.append(link);
             return item;
           }),

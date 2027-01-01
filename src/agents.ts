@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 // Состояния ИИ-агентов: сеансов бывает несколько, а место в пилюле одно.
 import type { AgentId, Ask, AskReply, Question } from "./bridge";
 
@@ -43,13 +44,13 @@ export function foremost(sessions: Sessions): AgentEvent | null {
 /** Заголовок запроса: «Claude хочет выполнить команду». */
 export function askTitle({ agent, tool, questions }: Pick<Ask, "agent" | "tool" | "questions">): string {
   const name = AGENT_NAMES[agent];
-  if (questions.length) return `${name} спрашивает`;
-  if (/^(bash|shell|powershell|local_shell|exec)/i.test(tool)) return `${name} хочет выполнить команду`;
-  if (/^(edit|write|notebookedit|multiedit|apply_patch|patch)/i.test(tool)) return `${name} хочет изменить файл`;
-  if (/^(webfetch|websearch)/i.test(tool)) return `${name} хочет зайти в интернет`;
-  if (/^(read|glob|grep|list)/i.test(tool)) return `${name} хочет прочитать файлы`;
-  if (tool === "ExitPlanMode") return `${name} предлагает план`;
-  return `${name} просит разрешения`;
+  if (questions.length) return tr(`${name} спрашивает`, `${name} asks`);
+  if (/^(bash|shell|powershell|local_shell|exec)/i.test(tool)) return tr(`${name} хочет выполнить команду`, `${name} wants to run a command`);
+  if (/^(edit|write|notebookedit|multiedit|apply_patch|patch)/i.test(tool)) return tr(`${name} хочет изменить файл`, `${name} wants to edit a file`);
+  if (/^(webfetch|websearch)/i.test(tool)) return tr(`${name} хочет зайти в интернет`, `${name} wants to access the web`);
+  if (/^(read|glob|grep|list)/i.test(tool)) return tr(`${name} хочет прочитать файлы`, `${name} wants to read files`);
+  if (tool === "ExitPlanMode") return tr(`${name} предлагает план`, `${name} proposes a plan`);
+  return tr(`${name} просит разрешения`, `${name} requests permission`);
 }
 
 export const isCommand = (tool: string) => /^(bash|shell|powershell|local_shell|exec)/i.test(tool);

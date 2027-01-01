@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // Готовые адреса сервисов. Модель после проверки выбирается из списка самого сервиса.
 export type Provider = {
   name: string;
@@ -15,7 +16,7 @@ export const PROVIDERS: Provider[] = [
     model: "llama-3.3-70b-versatile",
     speechModel: "whisper-large-v3-turbo",
     keyPage: "https://console.groq.com/keys",
-    note: "Есть бесплатный тариф; тот же ключ годится для диктовки.",
+    get note() { return tr("Есть бесплатный тариф; тот же ключ годится для диктовки.", "Free tier available; the same key works for dictation."); },
   },
   {
     name: "Google Gemini",
@@ -23,7 +24,7 @@ export const PROVIDERS: Provider[] = [
     model: "gemini-2.5-flash",
     speechModel: "",
     keyPage: "https://aistudio.google.com/apikey",
-    note: "Есть бесплатный тариф. Диктовка здесь не работает.",
+    get note() { return tr("Есть бесплатный тариф. Диктовка здесь не работает.", "Free tier available. Dictation is not supported."); },
   },
   {
     name: "OpenRouter",
@@ -31,7 +32,7 @@ export const PROVIDERS: Provider[] = [
     model: "",
     speechModel: "",
     keyPage: "https://openrouter.ai/keys",
-    note: "Много моделей, часть бесплатных. Диктовки нет.",
+    get note() { return tr("Много моделей, часть бесплатных. Диктовки нет.", "Many models, some free. No dictation."); },
   },
   {
     name: "DeepSeek",
@@ -39,7 +40,7 @@ export const PROVIDERS: Provider[] = [
     model: "deepseek-chat",
     speechModel: "",
     keyPage: "https://platform.deepseek.com/api_keys",
-    note: "Платный. Диктовки нет.",
+    get note() { return tr("Платный. Диктовки нет.", "Paid. No dictation."); },
   },
   {
     name: "OpenAI",
@@ -47,7 +48,7 @@ export const PROVIDERS: Provider[] = [
     model: "gpt-4o-mini",
     speechModel: "whisper-1",
     keyPage: "https://platform.openai.com/api-keys",
-    note: "Платный. Тот же ключ годится для диктовки.",
+    get note() { return tr("Платный. Тот же ключ годится для диктовки.", "Paid. The same key works for dictation."); },
   },
   {
     name: "Polza.ai",
@@ -55,7 +56,7 @@ export const PROVIDERS: Provider[] = [
     model: "",
     speechModel: "",
     keyPage: "https://polza.ai",
-    note: "Платный шлюз с оплатой в рублях. Проверьте адрес API на сайте сервиса.",
+    get note() { return tr("Платный шлюз с оплатой в рублях. Проверьте адрес API на сайте сервиса.", "Paid gateway billed in rubles. Check the API endpoint on the service website."); },
   },
   {
     name: "Ollama",
@@ -63,6 +64,6 @@ export const PROVIDERS: Provider[] = [
     model: "",
     speechModel: "",
     keyPage: "https://ollama.com/download",
-    note: "Модели работают у вас на компьютере, ключ не нужен.",
+    get note() { return tr("Модели работают у вас на компьютере, ключ не нужен.", "Models run on your computer, no key required."); },
   },
 ];

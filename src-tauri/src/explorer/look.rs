@@ -181,13 +181,13 @@ fn drives() -> Vec<Drive> {
 pub fn fx_places(app: AppHandle, eye: State<'_, Eye>) -> Places {
     let p = app.path();
     let folders = [
-        ("home", "Домашняя папка", p.home_dir()),
-        ("desktop", "Рабочий стол", p.desktop_dir()),
-        ("downloads", "Загрузки", p.download_dir()),
-        ("documents", "Документы", p.document_dir()),
-        ("pictures", "Изображения", p.picture_dir()),
-        ("videos", "Видео", p.video_dir()),
-        ("music", "Музыка", p.audio_dir()),
+        ("home", crate::i18n::tr("Домашняя папка", "Home"), p.home_dir()),
+        ("desktop", crate::i18n::tr("Рабочий стол", "Desktop"), p.desktop_dir()),
+        ("downloads", crate::i18n::tr("Загрузки", "Downloads"), p.download_dir()),
+        ("documents", crate::i18n::tr("Документы", "Documents"), p.document_dir()),
+        ("pictures", crate::i18n::tr("Изображения", "Pictures"), p.picture_dir()),
+        ("videos", crate::i18n::tr("Видео", "Videos"), p.video_dir()),
+        ("music", crate::i18n::tr("Музыка", "Music"), p.audio_dir()),
     ];
     Places {
         first: eye.first.lock().ok().and_then(|mut f| f.take()),

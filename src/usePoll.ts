@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { useEffect, useRef } from "react";
 
 /** Дольше ответа не ждём: одна зависшая команда остановила бы опрос навсегда. */
@@ -6,7 +7,7 @@ const PATIENCE = 10_000;
 export const within = async (task: unknown, limit = PATIENCE): Promise<void> => {
   let timer = 0;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Нет ответа")), limit) as unknown as number;
+    timer = setTimeout(() => reject(new Error(tr("Нет ответа", "No response"))), limit) as unknown as number;
   });
   try {
     await Promise.race([task, late]);
@@ -16,7 +17,7 @@ export const within = async (task: unknown, limit = PATIENCE): Promise<void> => 
 };
 
 /** Вызывает `task` сразу и затем каждые `period` мс, пока `active`. */
-export function usePoll(task: () => unknown, period: number, active = true): void {
+export function usePoll(task: () => unknown, period: number, active = true, refreshKey?: unknown): void {
   const latest = useRef(task);
   latest.current = task;
   useEffect(() => {
@@ -36,5 +37,5 @@ export function usePoll(task: () => unknown, period: number, active = true): voi
       stopped = true;
       clearTimeout(timer);
     };
-  }, [period, active]);
+  }, [period, active, refreshKey]);
 }

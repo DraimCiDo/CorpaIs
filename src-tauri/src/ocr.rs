@@ -1,6 +1,7 @@
 //! Текст с картинки средствами Windows: русский и английский распознаватели
 //! читают одно и то же, и для каждой строки берётся более правдоподобный.
 
+use crate::patience::aside;
 use tauri::ipc::{InvokeBody, Request};
 use windows::core::HSTRING;
 use windows::Globalization::Language;
@@ -98,7 +99,7 @@ fn recognize(png: &[u8]) -> Result<String, String> {
     let russian = read(&image, "ru");
     let english = read(&image, "en-US");
     if russian.is_err() && english.is_err() {
-        return Err("В Windows нет распознавателя текста. Добавьте язык в параметрах".into());
+        return Err(crate::i18n::tr("В Windows нет распознавателя текста. Добавьте язык в параметрах", "Windows has no text recognizer. Add a language in Settings").into());
     }
     Ok(merge(russian.unwrap_or_default(), english.unwrap_or_default()))
 }
@@ -106,10 +107,12 @@ fn recognize(png: &[u8]) -> Result<String, String> {
 /// Тело запроса — PNG выделенной области.
 #[tauri::command(async)]
 pub fn ocr(request: Request<'_>) -> Result<String, String> {
-    let InvokeBody::Raw(png) = request.body() else {
-        return Err("Ожидалась картинка".into());
-    };
-    recognize(png)
+    aside(|| {
+        let InvokeBody::Raw(png) = request.body() else {
+            return Err(crate::i18n::tr("Ожидалась картинка", "An image was expected").into());
+        };
+        recognize(png)
+    })
 }
 
 #[cfg(test)]

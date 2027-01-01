@@ -71,16 +71,16 @@ impl Genre {
     /// As people call several of them.
     pub fn words(self) -> &'static str {
         match self {
-            Genre::Folder => "Папки",
-            Genre::Picture => "Картинки",
-            Genre::Video => "Видео",
-            Genre::Music => "Музыка",
-            Genre::Document => "Документы",
-            Genre::Archive => "Архивы",
-            Genre::Program => "Программы",
-            Genre::Code => "Код",
-            Genre::Data => "Данные",
-            Genre::Other => "Прочее",
+            Genre::Folder => crate::i18n::tr("Папки", "Folders"),
+            Genre::Picture => crate::i18n::tr("Картинки", "Pictures"),
+            Genre::Video => crate::i18n::tr("Видео", "Videos"),
+            Genre::Music => crate::i18n::tr("Музыка", "Music"),
+            Genre::Document => crate::i18n::tr("Документы", "Documents"),
+            Genre::Archive => crate::i18n::tr("Архивы", "Archives"),
+            Genre::Program => crate::i18n::tr("Программы", "Programs"),
+            Genre::Code => crate::i18n::tr("Код", "Code"),
+            Genre::Data => crate::i18n::tr("Данные", "Data"),
+            Genre::Other => crate::i18n::tr("Прочее", "Other"),
         }
     }
 

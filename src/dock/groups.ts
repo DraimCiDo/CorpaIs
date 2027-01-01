@@ -1,7 +1,8 @@
+import { tr } from "../i18n";
 // Какие кнопки стоят на панели: закреплённые программы и программы с окнами.
 // Правила сопоставления — из PixelPerch (MIT), см. THIRD_PARTY.md.
 
-export type Pin = { name: string; target: string; app: string; exe: string };
+export type Pin = { name: string; target: string; app: string; exe: string; game_url?: string };
 export type TaskTarget = { id: number; pid: number; started: string };
 export type DockWindow = {
   id: number;
@@ -60,7 +61,13 @@ export function matches(pin: Pin, window: Pick<DockWindow, "app" | "exe">): bool
 }
 
 export function groupWindows(pins: Pin[], windows: DockWindow[]): Group[] {
-  const groups: Group[] = pins.map((pin, i) => ({ key: `pin:${i}:${lower(pin.target)}`, pin, app: pin.app, exe: pin.exe, windows: [] }));
+  const occurrences = new Map<string, number>();
+  const groups: Group[] = pins.map((pin) => {
+    const n = occurrences.get(pin.target) ?? 0;
+    occurrences.set(pin.target, n + 1);
+    // Keep the dragged button (and pointer capture) mounted as its order changes.
+    return { key: `pin:${JSON.stringify([pin.target, n])}`, pin, app: pin.app, exe: pin.exe, windows: [] };
+  });
   for (const window of windows) {
     const exact = groups.find((g) => g.pin?.app && lower(g.pin.app) === lower(window.app));
     const pinned = exact ?? groups.find((g) => g.pin && matches(g.pin, window));
@@ -110,7 +117,7 @@ export function move<T>(list: T[], from: number, to: number): T[] {
 
 /** Имя для подписи: из закрепления, из списка программ или из файла. */
 export function nameOf(group: Pick<Group, "pin" | "app" | "exe" | "windows">, names: Map<string, string>): string {
-  return group.pin?.name || names.get(lower(group.app)) || group.windows[0]?.name || (group.exe.split("\\").pop() ?? "").replace(/\.exe$/i, "") || "Программа";
+  return group.pin?.name || names.get(lower(group.app)) || group.windows[0]?.name || (group.exe.split("\\").pop() ?? "").replace(/\.exe$/i, "") || tr("Программа", "App");
 }
 
 type TrayIcon = { key: string; legacyKey?: string | null; aliasKey?: string | null; promoted: boolean };

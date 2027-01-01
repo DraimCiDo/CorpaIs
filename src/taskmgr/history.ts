@@ -1,3 +1,4 @@
+import { tr, language } from "../i18n";
 // История нагрузки: что занимала каждая программа в последние 30 дней.
 import { bytes } from "../format";
 import { ceiling } from "./model";
@@ -33,7 +34,7 @@ export function rowsOf(history: History, net: Net | null, day: number | null): R
 export const topRows = (rows: Row[], by: By, query: string): Row[] => {
   const wanted = query.trim().toLowerCase();
   return rows.filter((r) => r[by] > 0 && (!wanted || r.name.toLowerCase().includes(wanted) || r.key.includes(wanted)))
-    .sort((a, b) => b[by] - a[by] || a.name.localeCompare(b.name, "ru"));
+    .sort((a, b) => b[by] - a[by] || a.name.localeCompare(b.name, language()));
 };
 
 /** Столбики графика: все программы или одна. По дням сеть известна только целиком. */
@@ -48,10 +49,10 @@ const HOUR = 3_600_000;
 /** Windows складывает работу всех ядер; человеку понятнее, как если бы был занят весь процессор. */
 export const spent = (ms: number, processors: number): string => {
   const seconds = ms / processors / 1000;
-  if (seconds < 1) return "меньше секунды";
-  if (seconds < 60) return `${Math.floor(seconds)} с`;
+  if (seconds < 1) return tr("меньше секунды", "less than a second");
+  if (seconds < 60) return tr(`${Math.floor(seconds)} с`, `${Math.floor(seconds)} s`);
   const minutes = Math.floor(seconds / 60);
-  return minutes < 60 ? `${minutes} мин` : `${Math.floor(minutes / 60)} ч ${minutes % 60} мин`;
+  return minutes < 60 ? tr(`${minutes} мин`, `${minutes} min`) : tr(`${Math.floor(minutes / 60)} ч ${minutes % 60} мин`, `${Math.floor(minutes / 60)} h ${minutes % 60} min`);
 };
 
 /** Верх графика. В сутках 24 часа, и четыре из них — шестая часть; одной программе нужна шкала мельче. */
@@ -60,7 +61,7 @@ export function topOf(bars: number[], by: By, processors: number, alone: boolean
   if (by !== "cpu") return { top: ceiling(most), text: bytes(ceiling(most)) };
   const hours = (most * 1.1) / (HOUR * processors);
   const top = hours > 24 ? Math.ceil(hours) : alone ? ([1, 2, 4, 8, 12].find((h) => h >= hours) ?? 24) : 24;
-  return { top: top * HOUR * processors, text: `${top} ч` };
+  return { top: top * HOUR * processors, text: tr(`${top} ч`, `${top} h`) };
 }
 
 /** Дата столбика по часам на стене. */

@@ -1,6 +1,7 @@
 //! Преобразование файлов: средствами самой Windows, а в Linux — через ffmpeg.
 //! Результат ложится рядом с исходным файлом, сам он не меняется.
 
+use crate::patience::aside;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -16,41 +17,45 @@ const FORMATS: [&str; 10] = ["mp3", "wav", "m4a", "flac", "mp4", "png", "jpg", "
 /// Преобразует файл и возвращает путь к новому. Ход сообщает событием `convert-progress`.
 #[tauri::command(async)]
 pub fn convert(path: String, to: String, app: AppHandle) -> Result<String, String> {
-    if !FORMATS.contains(&to.as_str()) {
-        return Err(format!("Неизвестный формат: {to}"));
-    }
-    if !Path::new(&path).is_file() {
-        return Err("Файл не найден".into());
-    }
-    if BUSY.swap(true, Ordering::SeqCst) {
-        return Err("Дождитесь конца прошлого преобразования".into());
-    }
-    STOP.store(false, Ordering::SeqCst);
-    // Свой поток: в общем другая команда могла включить режим COM, в котором
-    // ответа от кодеков не дождаться.
-    let done = std::thread::spawn(move || {
-        system::convert(&path, &to, move |percent| {
-            let _ = app.emit("convert-progress", percent);
+    aside(|| {
+        if !FORMATS.contains(&to.as_str()) {
+            return Err(crate::trf!("Неизвестный формат: {to}", "Unknown format: {to}"));
+        }
+        if !Path::new(&path).is_file() {
+            return Err(crate::i18n::tr("Файл не найден", "File not found").into());
+        }
+        if BUSY.swap(true, Ordering::SeqCst) {
+            return Err(crate::i18n::tr("Дождитесь конца прошлого преобразования", "Wait for the previous conversion to finish").into());
+        }
+        STOP.store(false, Ordering::SeqCst);
+        // Свой поток: в общем другая команда могла включить режим COM, в котором
+        // ответа от кодеков не дождаться.
+        let done = std::thread::spawn(move || {
+            system::convert(&path, &to, move |percent| {
+                let _ = app.emit("convert-progress", percent);
+            })
         })
+        .join()
+        .unwrap_or_else(|_| Err(crate::i18n::tr("Преобразование прервалось", "Conversion interrupted").into()));
+        BUSY.store(false, Ordering::SeqCst);
+        done
     })
-    .join()
-    .unwrap_or_else(|_| Err("Преобразование прервалось".into()));
-    BUSY.store(false, Ordering::SeqCst);
-    done
 }
 
 /// Окно выбора файлов. Пустой список — человек передумал.
 #[tauri::command(async)]
 pub fn convert_pick(app: AppHandle) -> Vec<String> {
-    app.dialog()
-        .file()
-        .set_title("Что преобразовать")
-        .blocking_pick_files()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|file| file.into_path().ok())
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect()
+    aside(|| {
+        app.dialog()
+            .file()
+            .set_title(crate::i18n::tr("Что преобразовать", "Select files to convert"))
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|file| file.into_path().ok())
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect()
+    })
 }
 
 #[tauri::command]
@@ -79,10 +84,10 @@ mod system {
 
     fn russian(error: &Error) -> String {
         match error.code().0 as u32 {
-            0x8007_0005 => "Нет доступа к файлу или папке".into(),
-            0x8007_0070 => "На диске не хватает места".into(),
+            0x8007_0005 => crate::i18n::tr("Нет доступа к файлу или папке", "Cannot access the file or folder").into(),
+            0x8007_0070 => crate::i18n::tr("На диске не хватает места", "Not enough disk space").into(),
             // Картинка неизвестного вида, видео без кодека и просто «не вышло».
-            0x8000_4005 | 0x8898_2F50 | 0x8898_2F8B | 0xC00D_36C4 | 0xC00D_5212 => "Windows не умеет читать этот файл".into(),
+            0x8000_4005 | 0x8898_2F50 | 0x8898_2F8B | 0xC00D_36C4 | 0xC00D_5212 => crate::i18n::tr("Windows не умеет читать этот файл", "Windows cannot read this file format").into(),
             _ => error.message().to_string(),
         }
     }
@@ -190,9 +195,9 @@ mod system {
             .map_err(plain)?;
         if !ready.CanTranscode().map_err(plain)? {
             return Err(match ready.FailureReason().map_err(plain)? {
-                TranscodeFailureReason::CodecNotFound => "В Windows нет кодека для этого файла".into(),
-                TranscodeFailureReason::InvalidProfile => "В этот формат файл не преобразовать: возможно, в нём нет звука или видео".into(),
-                _ => "Windows не смогла преобразовать файл: возможно, в нём нет звука".to_string(),
+                TranscodeFailureReason::CodecNotFound => crate::i18n::tr("В Windows нет кодека для этого файла", "Windows has no codec for this file").into(),
+                TranscodeFailureReason::InvalidProfile => crate::i18n::tr("В этот формат файл не преобразовать: возможно, в нём нет звука или видео", "The file cannot be converted to this format: it may have no audio or video").into(),
+                _ => crate::i18n::tr("Windows не смогла преобразовать файл: возможно, в нём нет звука", "Windows could not convert the file: it may have no audio").to_string(),
             });
         }
         let work = ready.TranscodeAsync().map_err(plain)?;
@@ -209,7 +214,7 @@ mod system {
                     }
                     thread::sleep(Duration::from_millis(60));
                 }
-                AsyncStatus::Canceled => return Err("Отменено".into()),
+                AsyncStatus::Canceled => return Err(crate::i18n::tr("Отменено", "Cancelled").into()),
                 AsyncStatus::Completed => return Ok(()),
                 _ => return Err(work.ErrorCode().map_or_else(|e| russian(&e), |code| russian(&code.into()))),
             }
@@ -241,7 +246,7 @@ mod system {
 
     pub fn convert(path: &str, to: &str, _: impl Fn(f64)) -> Result<String, String> {
         if !linux::has("ffmpeg") {
-            return Err("Для преобразования установите ffmpeg".into());
+            return Err(crate::i18n::tr("Для преобразования установите ffmpeg", "Install FFmpeg to convert files").into());
         }
         let made = free(Path::new(path), to);
         let mut command = linux::command("ffmpeg");
@@ -262,11 +267,11 @@ mod system {
             if STOP.load(Ordering::SeqCst) {
                 let _ = child.kill();
                 let _ = child.wait();
-                break Err("Отменено".to_string());
+                break Err(crate::i18n::tr("Отменено", "Cancelled").to_string());
             }
             match child.try_wait().map_err(|e| e.to_string())? {
                 Some(status) if status.success() => break Ok(()),
-                Some(_) => break Err("ffmpeg не смог преобразовать файл".into()),
+                Some(_) => break Err(crate::i18n::tr("ffmpeg не смог преобразовать файл", "FFmpeg could not convert the file").into()),
                 None => thread::sleep(Duration::from_millis(80)),
             }
         };

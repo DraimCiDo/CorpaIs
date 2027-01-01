@@ -168,7 +168,7 @@ fn is_task(window: HWND) -> bool {
         return false;
     }
     // Из своих окон кнопка нужна только настройкам.
-    shell::pid_of(window) != std::process::id() || title_of(window) == crate::settings::WINDOW_TITLE
+    shell::pid_of(window) != std::process::id() || crate::settings::is_settings_title(&title_of(window))
 }
 
 pub fn exe_path(pid: u32) -> Option<String> {
@@ -273,27 +273,27 @@ fn end_task_target(window: HWND) -> Option<TaskTarget> {
 /// Только затем завершаются уникальные процессы, принадлежащие выбранным окнам.
 pub fn end_tasks(targets: Vec<TaskTarget>) -> Result<(), String> {
     if targets.is_empty() {
-        return Err("Нет запущенной задачи".into());
+        return Err(crate::i18n::tr("Нет запущенной задачи", "No running task").into());
     }
     let mut processes = HashMap::new();
     for target in targets {
         let window = HWND(target.id as *mut _);
         if !is_task(window) {
-            return Err("Список окон изменился. Откройте меню заново".into());
+            return Err(crate::i18n::tr("Список окон изменился. Откройте меню заново", "The window list changed. Reopen the menu").into());
         }
         let (pid, path) = task_owner(window);
         if pid != target.pid || !can_end(pid, &path) {
-            return Err("Нельзя завершить этот процесс или список окон изменился".into());
+            return Err(crate::i18n::tr("Нельзя завершить этот процесс или список окон изменился", "This process cannot be terminated or the window list has changed").into());
         }
         let handle = ProcessHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, false, pid) }
-            .map_err(|_| "Windows не даёт завершить этот процесс. Проверьте права доступа".to_string())?);
+            .map_err(|_| crate::i18n::tr("Windows не даёт завершить этот процесс. Проверьте права доступа", "Windows cannot terminate this process. Check access permissions").to_string())?);
         if started(handle.0)? != target.started || task_owner(window).0 != pid {
-            return Err("Список окон изменился. Откройте меню заново".into());
+            return Err(crate::i18n::tr("Список окон изменился. Откройте меню заново", "The window list changed. Reopen the menu").into());
         }
         let mut critical = BOOL::default();
         unsafe { IsProcessCritical(handle.0, &mut critical) }.map_err(|e| e.message())?;
         if critical.as_bool() {
-            return Err("Этот процесс нужен Windows".into());
+            return Err(crate::i18n::tr("Этот процесс нужен Windows", "Windows requires this process").into());
         }
         processes.entry(pid).or_insert(handle);
     }
@@ -609,7 +609,7 @@ impl Watch {
         match started.recv() {
             Ok(Ok(())) => Ok(Self(Some(thread))),
             Ok(Err(e)) => Err(e),
-            Err(_) => Err("Слежение за окнами не запустилось".into()),
+            Err(_) => Err(crate::i18n::tr("Слежение за окнами не запустилось", "Window monitoring failed to start").into()),
         }
     }
 }

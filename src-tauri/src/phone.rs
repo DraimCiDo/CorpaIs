@@ -43,7 +43,7 @@ fn local_address() -> Result<IpAddr, String> {
     let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
     socket
         .connect("192.168.0.1:9")
-        .map_err(|_| "Компьютер не подключён к сети".to_string())?;
+        .map_err(|_| crate::i18n::tr("Компьютер не подключён к сети", "The computer is not connected to a network").to_string())?;
     Ok(socket.local_addr().map_err(|e| e.to_string())?.ip())
 }
 
@@ -155,7 +155,7 @@ fn receive(request: &mut Request, folder: &Path, name: &str) -> std::io::Result<
     drop(file);
     if !complete {
         let _ = fs::remove_file(&part);
-        return Err(std::io::Error::other("передача оборвалась"));
+        return Err(std::io::Error::other(crate::i18n::tr("передача оборвалась", "The transfer was interrupted")));
     }
     fs::rename(&part, &path)?;
     Ok(path)
@@ -170,7 +170,9 @@ fn serve(mut request: Request, context: &Context) {
     let shared = context.shared.lock().map(|s| s.clone()).unwrap_or_default();
 
     match (request.method().clone(), route) {
-        (Method::Get, "" | "/") => reply(request, 200, "text/html; charset=utf-8", PAGE.into()),
+        (Method::Get, "" | "/") => reply(request, 200, "text/html; charset=utf-8", if crate::i18n::current() == crate::i18n::Locale::En {
+            PAGE.replacen("lang=\"ru\"", "lang=\"en\"", 1)
+        } else { PAGE.into() }),
         (Method::Get, "/list") => {
             let files: Vec<_> = shared
                 .iter()
@@ -245,11 +247,11 @@ pub fn phone_start(app: AppHandle, phone: State<'_, Phone>) -> Result<String, St
     }
     // Переменная нужна для проверок: слушать только этот компьютер.
     let host: IpAddr = match std::env::var("CORPAIS_PHONE_HOST") {
-        Ok(host) => host.parse().map_err(|_| "Неверный адрес".to_string())?,
+        Ok(host) => host.parse().map_err(|_| crate::i18n::tr("Неверный адрес", "Invalid address").to_string())?,
         Err(_) => local_address()?,
     };
     let server = Arc::new(Server::http((host, 0)).map_err(|e| e.to_string())?);
-    let port = server.server_addr().to_ip().ok_or("Нет порта")?.port();
+    let port = server.server_addr().to_ip().ok_or(crate::i18n::tr("Нет порта", "Port unavailable"))?.port();
     let prefix = format!("/{}", token()?);
     let url = format!("http://{host}:{port}{prefix}/");
     let context = Arc::new(Context {

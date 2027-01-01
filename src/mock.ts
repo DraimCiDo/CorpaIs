@@ -1,6 +1,10 @@
 import { manager } from "./taskmgr/mock";
 import { files } from "./files/mock";
 import { fileName } from "./platform";
+import type { Devices, Screen, Switches, Volume, AppVolume } from "./bridge";
+import type { Pin } from "./dock/groups";
+import type { DockSettings } from "./settings";
+import { pinIndex, pinKey, type PinOperation, type PinScope } from "./dock/pinModel";
 // Примеры данных для просмотра интерфейса в браузере.
 const minutes = (n: number) => Date.now() - n * 60_000;
 
@@ -16,13 +20,14 @@ export const answers: Record<string, unknown> = {
   media: { key: "demo", source: "demo.exe", title: "Название трека", artist: "Исполнитель", playing: true, position: 85, duration: 215, art: null },
   volume: { level: 62, muted: false, device: "Динамики" },
   shortcuts: ["Проводник", "Блокнот", "PowerShell"].map((name) => ({ name, target: name, icon: null })),
-  switches: { wifi: true, bluetooth: true, network: "Домашняя сеть", dark: true },
+  switches: { wifi: true, bluetooth: true, network: "Домашняя сеть", wifiName: "Домашняя сеть", energySaver: false, dark: true },
   bluetooth_devices: [{ name: "Наушники", connected: true, battery: 80 }],
   brightness: [{ name: "Монитор", level: 40 }],
   load_meter: { cpu: 39, memory: 61, gpu: 12, down: 2_300_000, up: 165_000 },
   qbit_port: null,
   qbit_download: null,
   settings_get: {
+    language: "ru", islandEnabled: true,
     autostart: false, hideFullscreen: true, autoHide: false, through: false, showInCapture: false,
     monitor: 0, offset: 0, scale: 100, theme: "dark", accent: "#8ea2ff", opacityClosed: 100,
     opacityOpen: 100, seconds: false, character: "cat", holiday: "off", hiddenTabs: [], pillTemperature: true, rainWarning: true, autoUpdate: true,
@@ -84,6 +89,7 @@ export const answers: Record<string, unknown> = {
   all_apps: ["Блокнот", "Браузер", "Калькулятор", "Почта", "Steam", "Telegram"].map((name) => ({ name, target: `shell:AppsFolder\\${name}` })),
   replay_state: null,
   system_24h: true,
+  glass_ready: true,
   audio_devices: { outputs: [{ id: "1", name: "Динамики", default: true }], inputs: [{ id: "2", name: "Микрофон", default: true }] },
   app_volumes: [],
   media_players: [],
@@ -124,6 +130,102 @@ const stored: Record<string, string> = {
 export function mock(command: string, payload?: unknown): Promise<unknown> {
   const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[]; service?: string; config?: object; key?: string; id?: string; shown?: boolean };
   switch (command) {
+    case "settings_set_language": {
+      const language = (payload as { language: unknown })?.language;
+      if (language !== "ru" && language !== "en") return Promise.reject("Unsupported language");
+      answers.settings_get = { ...(answers.settings_get as object), language };
+      return Promise.resolve();
+    }
+    case "settings_set_island_enabled": {
+      const enabled = (payload as { enabled: boolean }).enabled;
+      answers.settings_get = { ...(answers.settings_get as object), islandEnabled: enabled };
+      return Promise.resolve();
+    }
+    case "settings_save": {
+      const current = answers.settings_get as { language?: string; islandEnabled?: boolean; dock?: Partial<DockSettings> };
+      const next = (payload as { settings: { dock?: Partial<DockSettings> } }).settings;
+      answers.settings_get = {
+        ...next, language: current.language ?? "ru", islandEnabled: current.islandEnabled ?? true,
+        dock: {
+          ...next.dock, pins: current.dock?.pins ?? [], startPins: current.dock?.startPins ?? [], searchPins: current.dock?.searchPins ?? [],
+          imported: current.dock?.imported ?? false,
+          trayShown: current.dock?.trayShown ?? [], trayHidden: current.dock?.trayHidden ?? [],
+        },
+      };
+      return Promise.resolve([]);
+    }
+    case "dock_pin": {
+      const { name, target } = payload as { name: string; target: string };
+      const shell = /^shell:AppsFolder\\/i.test(target);
+      return Promise.resolve({ name, target, app: shell ? target.slice("shell:AppsFolder\\".length) : "", exe: shell ? "" : target });
+    }
+    case "dock_pins_update": {
+      const { scope, operation } = payload as { scope: PinScope; operation: PinOperation };
+      const current = answers.settings_get as { dock?: Partial<DockSettings> };
+      const dock = { ...current.dock };
+      const key = pinKey(scope);
+      let list = [...(dock[key] ?? [])];
+      switch (operation.kind) {
+        case "import":
+          if (scope !== "taskbar") return Promise.reject("Import is only available for the taskbar");
+          if (!dock.imported) {
+            if (!list.length) list = [...(answers.dock_windows_pins as Pin[] ?? [])].slice(0, 60);
+            dock.imported = true;
+          }
+          break;
+        case "add":
+          if (!operation.pin.target.trim()) return Promise.reject("Missing pin target");
+          if (pinIndex(list, operation.pin.target) < 0) {
+            if (list.length >= 60) return Promise.reject("Pin group is full");
+            list.push(operation.pin);
+          }
+          break;
+        case "remove": {
+          const at = pinIndex(list, operation.target);
+          if (at >= 0) list.splice(at, 1);
+          break;
+        }
+        case "move": {
+          const at = pinIndex(list, operation.target);
+          const before = operation.before === null ? list.length : pinIndex(list, operation.before);
+          if (at < 0 || before < 0) return Promise.reject("Missing pin or anchor");
+          if (at !== before) {
+            const [pin] = list.splice(at, 1);
+            list.splice(before > at ? before - 1 : before, 0, pin);
+          }
+          break;
+        }
+      }
+      dock[key] = list;
+      answers.settings_get = { ...current, dock };
+      return Promise.resolve();
+    }
+    // All changes here affect the in-memory browser preview only.
+    case "set_radio": {
+      const { kind, on } = args as unknown as { kind: "wifi" | "bluetooth"; on: boolean };
+      (answers.switches as Switches)[kind] = on;
+      return Promise.resolve();
+    }
+    case "set_dark":
+      (answers.switches as Switches).dark = (args as { on: boolean }).on;
+      return Promise.resolve();
+    case "set_volume":
+      Object.assign(answers.volume as Volume, args);
+      return Promise.resolve();
+    case "set_brightness": {
+      const { index, level } = args as unknown as { index: number | null; level: number };
+      (answers.brightness as Screen[]).forEach((s, i) => { if (index === null || i === index) s.level = level; });
+      return Promise.resolve();
+    }
+    case "set_default_output":
+      (answers.audio_devices as Devices).outputs.forEach((d) => { d.default = d.id === args.id; });
+      return Promise.resolve();
+    case "set_app_volume": {
+      const update = args as Partial<AppVolume>;
+      const app = (answers.app_volumes as AppVolume[]).find((a) => a.pid === update.pid);
+      if (app) Object.assign(app, update);
+      return Promise.resolve();
+    }
     // Браузерный предпросмотр не принимает и не сохраняет настоящие ключи.
     case "qbit_connect":
     case "qbit_forget":

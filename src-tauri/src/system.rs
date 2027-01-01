@@ -1,7 +1,7 @@
 //! Вкладка «Управление»: радио, тема, яркость, нагрузка и питание.
 
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::State;
@@ -10,7 +10,7 @@ use windows::Devices::Bluetooth::{
     BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice,
 };
 use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
-use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
 use windows::Foundation::IPropertyValue;
 use windows::Networking::Connectivity::NetworkInformation;
 use windows_collections::IIterable;
@@ -26,7 +26,7 @@ use windows::Win32::System::Performance::{
     PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
 };
-use windows::Win32::System::Power::SetSuspendState;
+use windows::Win32::System::Power::{GetSystemPowerStatus, SetSuspendState, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -34,6 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
 use winreg::RegKey;
+
+use crate::patience::Lane;
 
 const THEME_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
@@ -43,8 +45,23 @@ pub struct Switches {
     wifi: Option<bool>,
     bluetooth: Option<bool>,
     network: String,
+    #[serde(rename = "wifiName")]
+    wifi_name: Option<String>,
+    #[serde(rename = "energySaver")]
+    energy_saver: Option<bool>,
     dark: bool,
 }
+
+/// Столько ждём Windows. Радиомодули она опрашивает внутри самого вызова,
+/// поэтому ограничить можно только весь вызов целиком.
+const RADIO: Duration = Duration::from_secs(5);
+const NETWORK: Duration = Duration::from_secs(3);
+/// Устройств бывает много, и спящие отвечают не сразу.
+pub const DEVICES: Duration = Duration::from_secs(9);
+
+static RADIOS: Lane = Lane::new();
+static NETWORKS: Lane = Lane::new();
+static BLUETOOTH: Lane = Lane::new();
 
 fn radio(kind: RadioKind) -> windows::core::Result<Option<Radio>> {
     for radio in Radio::GetRadiosAsync()?.join()? {
@@ -55,9 +72,46 @@ fn radio(kind: RadioKind) -> windows::core::Result<Option<Radio>> {
     Ok(None)
 }
 
-fn radio_on(kind: RadioKind) -> Option<bool> {
-    let radio = radio(kind).ok()??;
-    Some(radio.State().ok()? == RadioState::On)
+/// Включены ли Wi-Fi и Bluetooth; `None`, если такого радио нет.
+type Radios = (Option<bool>, Option<bool>);
+
+fn read_radios() -> Radios {
+    let mut found = (None, None);
+    for radio in Radio::GetRadiosAsync().and_then(|all| all.join()).into_iter().flatten() {
+        let (Ok(kind), Ok(state)) = (radio.Kind(), radio.State()) else { continue };
+        let place = match kind {
+            RadioKind::WiFi => &mut found.0,
+            RadioKind::Bluetooth => &mut found.1,
+            _ => continue,
+        };
+        place.get_or_insert(state == RadioState::On);
+    }
+    found
+}
+
+/// Пока Windows молчит, показывается последнее известное.
+fn radios() -> Radios {
+    static LAST: Mutex<Radios> = Mutex::new((None, None));
+    let found = RADIOS.ask(RADIO, read_radios);
+    let Ok(mut last) = LAST.lock() else { return found.unwrap_or_default() };
+    if let Some(found) = found {
+        *last = found;
+    }
+    *last
+}
+
+fn network_profile() -> (String, Option<String>) {
+    let profile = NetworkInformation::GetInternetConnectionProfile().ok();
+    // Имя Ethernet/VPN и название профиля подключения — не SSID Wi-Fi.
+    let wifi_name = profile
+        .as_ref()
+        .filter(|p| p.IsWlanConnectionProfile().ok() == Some(true))
+        .and_then(|p| p.WlanConnectionProfileDetails().ok()?.GetConnectedSsid().ok())
+        .map(|ssid| ssid.to_string())
+        .filter(|ssid| !ssid.is_empty());
+    let network = profile.and_then(|p| p.ProfileName().ok())
+        .map(|name| name.to_string()).unwrap_or_default();
+    (network, wifi_name)
 }
 
 fn dark_theme() -> bool {
@@ -67,15 +121,31 @@ fn dark_theme() -> bool {
         .is_ok_and(|light| light == 0)
 }
 
+fn saver_flag(flag: u8) -> Option<bool> {
+    match flag {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+fn energy_saver() -> Option<bool> {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: буфер жив до возврата функции, при ошибке его не читаем.
+    unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
+    saver_flag(status.SystemStatusFlag)
+}
+
 #[tauri::command(async)]
 pub fn switches() -> Switches {
+    let (wifi, bluetooth) = radios();
+    let (network, wifi_name) = NETWORKS.ask(NETWORK, network_profile).unwrap_or_default();
     Switches {
-        wifi: radio_on(RadioKind::WiFi),
-        bluetooth: radio_on(RadioKind::Bluetooth),
-        network: NetworkInformation::GetInternetConnectionProfile()
-            .and_then(|profile| profile.ProfileName())
-            .map(|name| name.to_string())
-            .unwrap_or_default(),
+        wifi,
+        bluetooth,
+        wifi_name,
+        energy_saver: energy_saver(),
+        network,
         dark: dark_theme(),
     }
 }
@@ -85,21 +155,37 @@ pub fn set_radio(kind: String, on: bool) -> Result<(), String> {
     let kind = match kind.as_str() {
         "wifi" => RadioKind::WiFi,
         "bluetooth" => RadioKind::Bluetooth,
-        _ => return Err("Неизвестное радио".into()),
+        _ => return Err(crate::i18n::tr("Неизвестное радио", "Unknown radio").into()),
     };
-    let run = || -> windows::core::Result<bool> {
-        let Some(radio) = radio(kind)? else {
-            return Ok(false);
-        };
-        radio
-            .SetStateAsync(if on { RadioState::On } else { RadioState::Off })?
-            .join()?;
-        Ok(true)
-    };
-    match run() {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("Такого адаптера нет".into()),
-        Err(e) => Err(e.message()),
+    let deadline = Instant::now() + RADIO;
+    let timeout = || crate::i18n::tr("Windows не отвечает; изменение не подтверждено", "Windows is not responding; the change is not confirmed").to_string();
+    RADIOS.ask(RADIO, move || {
+        let adapter = radio(kind)
+            .map_err(|e| e.message())?
+            .ok_or(crate::i18n::tr("Такого адаптера нет", "Adapter not found"))?;
+        // Never start a new state change after the caller has timed out.
+        if Instant::now() >= deadline {
+            return Err(timeout());
+        }
+        let status = adapter
+            .SetStateAsync(if on { RadioState::On } else { RadioState::Off })
+            .and_then(|op| op.join())
+            .map_err(|e| e.message())?;
+        radio_result(status)
+    }).ok_or_else(timeout)?
+}
+
+fn radio_result(status: RadioAccessStatus) -> Result<(), String> {
+    // Завершённая WinRT-операция может содержать отказ, а не только Allowed.
+    match status {
+        RadioAccessStatus::Allowed => Ok(()),
+        RadioAccessStatus::DeniedByUser => {
+            Err(crate::i18n::tr("Доступ к радиомодулю не разрешён пользователем", "Radio access was denied by the user").into())
+        }
+        RadioAccessStatus::DeniedBySystem => {
+            Err(crate::i18n::tr("Windows не разрешила изменить состояние радиомодуля", "Windows did not permit changing the radio state").into())
+        }
+        _ => Err(crate::i18n::tr("Не удалось подтвердить переключение радиомодуля", "Could not confirm the radio switch").into()),
     }
 }
 
@@ -246,6 +332,10 @@ pub fn paired() -> windows::core::Result<Vec<Paired>> {
 
 #[tauri::command(async)]
 pub fn bluetooth_devices() -> Vec<Device> {
+    BLUETOOTH.ask(DEVICES, known_devices).unwrap_or_default()
+}
+
+fn known_devices() -> Vec<Device> {
     let levels = batteries();
     let mut devices: Vec<Device> = paired()
         .unwrap_or_default()
@@ -347,7 +437,7 @@ pub fn set_brightness(index: Option<usize>, level: u8) -> Result<(), String> {
     if changed {
         Ok(())
     } else {
-        Err("Монитор не даёт менять яркость".into())
+        Err(crate::i18n::tr("Монитор не даёт менять яркость", "The monitor does not support brightness control").into())
     }
 }
 
@@ -505,6 +595,30 @@ pub fn sleep_computer() -> Result<(), String> {
     if unsafe { SetSuspendState(false, false, false) } {
         Ok(())
     } else {
-        Err("Windows не разрешила сон".into())
+        Err(crate::i18n::tr("Windows не разрешила сон", "Windows did not permit sleep").into())
+    }
+}
+
+#[cfg(test)]
+mod quick_controls_tests {
+    use super::*;
+
+    #[test]
+    fn only_accepted_radio_requests_succeed() {
+        assert!(radio_result(RadioAccessStatus::Allowed).is_ok());
+        for status in [
+            RadioAccessStatus::DeniedBySystem,
+            RadioAccessStatus::DeniedByUser,
+            RadioAccessStatus::Unspecified,
+        ] {
+            assert!(radio_result(status).is_err());
+        }
+    }
+
+    #[test]
+    fn unknown_energy_saver_state_is_not_off() {
+        assert_eq!(saver_flag(0), Some(false));
+        assert_eq!(saver_flag(1), Some(true));
+        assert_eq!(saver_flag(255), None);
     }
 }

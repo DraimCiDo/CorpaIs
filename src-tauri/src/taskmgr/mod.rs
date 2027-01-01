@@ -20,7 +20,7 @@ pub fn open_window(app: &AppHandle) -> Result<(), String> {
         return window.set_focus().map_err(|e| e.to_string());
     }
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Диспетчер CorpaIs")
+        .title(crate::i18n::tr("Диспетчер CorpaIs", "CorpaIs Task Manager"))
         .inner_size(1120.0, 760.0)
         .min_inner_size(760.0, 480.0)
         .center()

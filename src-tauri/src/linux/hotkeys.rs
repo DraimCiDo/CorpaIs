@@ -15,26 +15,26 @@ use super::APP_ID;
 /// Подписи действий для системного окна и параметров клавиш.
 fn title(action: &str) -> &'static str {
     match action {
-        "toggle" => "Открыть или закрыть остров",
-        "command" => "Командная строка",
-        "history" => "История буфера",
-        "paste-plain" => "Вставить без форматирования",
-        "shot" => "Снимок области",
-        "screen" => "Снимок экрана",
-        "color" => "Пипетка",
-        "qr" => "QR-код с экрана",
-        "mic" => "Выключить и включить микрофон",
-        "ocr" => "Текст с экрана",
-        "voice" => "Голос в текст",
-        "record" => "Запись экрана",
-        "through" => "Сквозной режим",
-        "auto-hide" => "Автоскрытие",
-        "chat" => "Чат",
-        "voice-command" => "Голосовая команда",
-        "pill-style" => "Вид пилюли",
-        "theme" => "Тема острова",
-        "fullscreen-hide" => "Прятать в полноэкранных программах",
-        "web-ai" => "Сайт ИИ в браузере",
+        "toggle" => crate::i18n::tr("Открыть или закрыть остров", "Open or close island"),
+        "command" => crate::i18n::tr("Командная строка", "Command line"),
+        "history" => crate::i18n::tr("История буфера", "Clipboard history"),
+        "paste-plain" => crate::i18n::tr("Вставить без форматирования", "Paste without formatting"),
+        "shot" => crate::i18n::tr("Снимок области", "Capture region"),
+        "screen" => crate::i18n::tr("Снимок экрана", "Screenshot"),
+        "color" => crate::i18n::tr("Пипетка", "Color picker"),
+        "qr" => crate::i18n::tr("QR-код с экрана", "Read QR code from screen"),
+        "mic" => crate::i18n::tr("Выключить и включить микрофон", "Toggle microphone"),
+        "ocr" => crate::i18n::tr("Текст с экрана", "Read text from screen"),
+        "voice" => crate::i18n::tr("Голос в текст", "Speech to text"),
+        "record" => crate::i18n::tr("Запись экрана", "Screen recording"),
+        "through" => crate::i18n::tr("Сквозной режим", "Click-through mode"),
+        "auto-hide" => crate::i18n::tr("Автоскрытие", "Auto-hide"),
+        "chat" => crate::i18n::tr("Чат", "Chat"),
+        "voice-command" => crate::i18n::tr("Голосовая команда", "Voice command"),
+        "pill-style" => crate::i18n::tr("Вид пилюли", "Pill appearance"),
+        "theme" => crate::i18n::tr("Тема острова", "Island theme"),
+        "fullscreen-hide" => crate::i18n::tr("Прятать в полноэкранных программах", "Hide over fullscreen applications"),
+        "web-ai" => crate::i18n::tr("Сайт ИИ в браузере", "AI website in browser"),
         _ => "CorpaIs",
     }
 }
@@ -165,7 +165,7 @@ pub fn register(app: &AppHandle, hotkeys: &BTreeMap<String, String>, run: fn(&Ap
             eprintln!("глобальные клавиши: {error}");
             let _ = app.emit(
                 "failure",
-                "Система не дала занять клавиши. Назначьте их в её настройках: corpais --action toggle",
+                crate::i18n::tr("Система не дала занять клавиши. Назначьте их в её настройках: corpais --action toggle", "The system did not permit binding shortcuts. Configure them in its settings: corpais --action toggle"),
             );
         }
     });

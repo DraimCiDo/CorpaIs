@@ -538,19 +538,19 @@ pub fn views() -> Vec<View> {
 /// Confirm a live, unique durable identity. Re-registration/disappeared or
 /// ambiguous same-exe/UID icons do not silently change a different icon.
 pub fn placement_keys(id: &str, expected: &str) -> Result<Vec<String>, String> {
-    let shared = shared().ok_or("Значки не подключены")?;
-    let token: u64 = id.parse().map_err(|_| "Неверный значок")?;
+    let shared = shared().ok_or(crate::i18n::tr("Значки не подключены", "Tray icons are not connected"))?;
+    let token: u64 = id.parse().map_err(|_| crate::i18n::tr("Неверный значок", "Invalid tray icon"))?;
     let icons = shared.icons.lock().map_err(|e| e.to_string())?;
     let visible = |i: &&Icon| !i.hidden && !replaced(i.id);
     let icon = icons.0.iter().filter(visible)
-        .find(|i| i.token == token).ok_or("Значок изменился или исчез")?;
-    let key = icon.key().filter(|s| s == expected).ok_or("Значок изменился или не имеет постоянного идентификатора")?;
+        .find(|i| i.token == token).ok_or(crate::i18n::tr("Значок изменился или исчез", "The tray icon has changed or disappeared"))?;
+    let key = icon.key().filter(|s| s == expected).ok_or(crate::i18n::tr("Значок изменился или не имеет постоянного идентификатора", "The tray icon has changed or lacks a persistent identifier"))?;
     if checked_pid(icon).is_none() {
-        return Err("Значок изменился или исчез".into());
+        return Err(crate::i18n::tr("Значок изменился или исчез", "The tray icon has changed or disappeared").into());
     }
     if icons.0.iter().filter(visible).filter(|i| i.key().as_ref() == Some(&key) ||
         (matches!(icon.id, Id::Window(..)) && i.path_key().as_ref() == Some(&key))).count() != 1 {
-        return Err("У нескольких значков один идентификатор; их нельзя переместить отдельно".into());
+        return Err(crate::i18n::tr("У нескольких значков один идентификатор; их нельзя переместить отдельно", "Multiple icons share an identifier; they cannot be moved separately").into());
     }
     let mut keys = vec![key.clone()];
     if let Some(alias) = icon.path_key().filter(|p| p != &key) {
@@ -1143,7 +1143,7 @@ fn send_click(shared: &Shared, icon: &Icon, kind: &str, at: POINT) -> Result<boo
                 eprintln!("[tray] Windows rejected a later callback event; not replaying gesture");
                 return Ok(true);
             }
-            return Err("Windows не передала щелчок приложению (проверьте права доступа)".into());
+            return Err(crate::i18n::tr("Windows не передала щелчок приложению (проверьте права доступа)", "Windows did not send the click to the app (check access permissions)").into());
         }
         queued += 1;
     }
@@ -1165,22 +1165,22 @@ fn activate_icon(
     }
     if kind != "right" && restore(icon) { return Ok(()); }
     Err(if kind == "right" {
-        "Приложение не зарегистрировало правое меню в этой панели. Откройте его меню из приложения"
+        crate::i18n::tr("Приложение не зарегистрировало правое меню в этой панели. Откройте его меню из приложения", "The app has not registered a right-click menu on this bar. Open its menu from the app")
     } else {
-        "Не удалось восстановить значок и однозначно определить окно приложения"
+        crate::i18n::tr("Не удалось восстановить значок и однозначно определить окно приложения", "Could not recover the icon and uniquely identify the application window")
     }.into())
 }
 
 pub fn click(id: &str, kind: &str) -> Result<(), String> {
-    if !matches!(kind, "left" | "right" | "double") { return Err("Неизвестный щелчок".into()); }
-    let shared = shared().ok_or("Значки не подключены")?;
-    let token: u64 = id.parse().map_err(|_| "Неверный значок")?;
+    if !matches!(kind, "left" | "right" | "double") { return Err(crate::i18n::tr("Неизвестный щелчок", "Unknown click").into()); }
+    let shared = shared().ok_or(crate::i18n::tr("Значки не подключены", "Tray icons are not connected"))?;
+    let token: u64 = id.parse().map_err(|_| crate::i18n::tr("Неверный значок", "Invalid tray icon"))?;
     // Capture physical screen coordinates before recovery or another gesture.
     let mut at = POINT::default();
-    unsafe { GetCursorPos(&mut at) }.map_err(|_| "Не удалось получить координаты щелчка")?;
+    unsafe { GetCursorPos(&mut at) }.map_err(|_| crate::i18n::tr("Не удалось получить координаты щелчка", "Could not get the click coordinates"))?;
     let _gesture = shared.gestures.lock().map_err(|e| e.to_string())?;
     let icon = shared.icons.lock().map_err(|e| e.to_string())?.0.iter()
-        .find(|i| i.token == token && !i.hidden).cloned().ok_or("Значок больше не отображается")?;
+        .find(|i| i.token == token && !i.hidden).cloned().ok_or(crate::i18n::tr("Значок больше не отображается", "The tray icon is no longer visible"))?;
     if let Some(page) = privacy(icon.id) { return crate::launcher::open(page); }
     let is_single = shared.icons.lock().is_ok_and(|icons| icons.0.iter().filter(|i| i.same_process(&icon)).count() == 1);
     let since = Instant::now();

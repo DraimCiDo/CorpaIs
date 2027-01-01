@@ -11,10 +11,12 @@ pub mod pictures;
 mod region;
 pub mod shell;
 pub mod start;
+mod start_position;
 pub mod switcher;
 mod tray;
 pub mod windows;
 
+use crate::patience::aside;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::LazyLock;
@@ -23,7 +25,7 @@ use std::thread;
 use std::time::Duration;
 
 use ::windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use ::windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, HRGN, RGN_OR};
+use ::windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, MonitorFromWindow, MONITOR_DEFAULTTONEAREST, HRGN, RGN_OR};
 use ::windows::Win32::UI::HiDpi::GetDpiForWindow;
 use ::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON};
 use ::windows::Win32::UI::Shell::{
@@ -36,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 pub use config::{Dock, Pin};
+use config::{PinOperation, PinScope};
 
 use crate::data::DataDir;
 use crate::island::Rect;
@@ -217,7 +220,7 @@ fn arrange(app: &AppHandle, running: &mut Running, dock: &Dock) -> Result<(), St
         let window = match app.get_webview_window(&label(index)) {
             Some(window) => window,
             None => {
-                let window = overlay(app, &label(index), "CorpaIs — панель задач").map_err(|e| e.to_string())?;
+                let window = overlay(app, &label(index), crate::i18n::tr("CorpaIs — панель задач", "CorpaIs — Taskbar")).map_err(|e| e.to_string())?;
                 let own = handle(&window).map_or(0, |w| w.0 as isize);
                 // Занятая у края полоса сдвигает все окна, и своё тоже: оно возвращается.
                 let geometry = window.clone();
@@ -329,6 +332,7 @@ fn sync(app: &AppHandle) -> Result<(), String> {
 }
 
 fn halt(app: &AppHandle, running: &mut Option<Running>) -> Result<(), String> {
+    clear_start_owner();
     let Some(mut was) = running.take() else { return Ok(()) };
     was.watch = None;
     was.keys = None;
@@ -397,7 +401,7 @@ impl OwnedRegion {
     fn new([left, top, right, bottom]: [i32; 4]) -> Result<Self, String> {
         let handle = unsafe { CreateRectRgn(left, top, right, bottom) };
         if handle.is_invalid() {
-            Err("Не удалось создать область панели".into())
+            Err(crate::i18n::tr("Не удалось создать область панели", "Could not create the taskbar region").into())
         } else {
             Ok(Self(handle))
         }
@@ -419,7 +423,7 @@ pub struct DockViewport {
 /// Где окно панели принимает мышь: сама панель и открытые над ней списки.
 #[tauri::command(async)]
 pub fn dock_region(rects: Vec<Rect>, viewport: DockViewport, window: WebviewWindow) -> Result<(), String> {
-    let own = handle(&window).ok_or("Нет окна")?;
+    let own = handle(&window).ok_or(crate::i18n::tr("Нет окна", "Window unavailable"))?;
     let scale = f64::from(unsafe { GetDpiForWindow(own) }) / 96.0;
     // DOM rectangles use the client origin; Win32 regions use the outer window.
     let mut info = WINDOWINFO { cbSize: size_of::<WINDOWINFO>() as u32, ..Default::default() };
@@ -429,22 +433,22 @@ pub fn dock_region(rects: Vec<Rect>, viewport: DockViewport, window: WebviewWind
         i64::from(info.rcClient.bottom) - i64::from(info.rcClient.top),
     ];
     if !region::matches_viewport([viewport.width, viewport.height, viewport.scale], client, scale) {
-        return Err("Размеры панели ещё обновляются".into());
+        return Err(crate::i18n::tr("Размеры панели ещё обновляются", "The taskbar dimensions are still updating").into());
     }
     let origin = region::client_offset(
         [info.rcWindow.left, info.rcWindow.top], [info.rcClient.left, info.rcClient.top],
-    ).ok_or("Неверное положение панели")?;
+    ).ok_or(crate::i18n::tr("Неверное положение панели", "Invalid taskbar position"))?;
     let whole = OwnedRegion::new([0, 0, 0, 0])?;
     for r in rects {
         let coords = region::pixels([r.x, r.y, r.width, r.height], scale, origin)
-            .ok_or("Неверные размеры области панели")?;
+            .ok_or(crate::i18n::tr("Неверные размеры области панели", "Invalid taskbar region dimensions"))?;
         let part = OwnedRegion::new(coords)?;
         if unsafe { CombineRgn(Some(whole.0), Some(whole.0), Some(part.0), RGN_OR) }.0 == 0 {
-            return Err("Не удалось объединить области панели".into());
+            return Err(crate::i18n::tr("Не удалось объединить области панели", "Could not combine taskbar regions").into());
         }
     }
     if unsafe { SetWindowRgn(own, Some(whole.0), true) } == 0 {
-        return Err("Не удалось обновить область панели".into());
+        return Err(crate::i18n::tr("Не удалось обновить область панели", "Could not update the taskbar region").into());
     }
     // Windows забирает HRGN только после успеха; при отказе Drop освобождает его.
     std::mem::forget(whole);
@@ -453,22 +457,28 @@ pub fn dock_region(rects: Vec<Rect>, viewport: DockViewport, window: WebviewWind
 
 #[tauri::command(async)]
 pub fn dock_icon(app: String, exe: String, window: isize) -> Option<String> {
-    icons::app_icon(&app, &exe, window)
+    aside(|| {
+        icons::app_icon(&app, &exe, window)
+    })
 }
 
 #[tauri::command(async)]
 pub fn dock_window(id: isize, action: String) {
-    let window = HWND(id as *mut _);
-    match action.as_str() {
-        "minimize" => windows::minimize(window),
-        "close" => windows::close(window),
-        _ => windows::activate(window),
-    }
+    aside(|| {
+        let window = HWND(id as *mut _);
+        match action.as_str() {
+            "minimize" => windows::minimize(window),
+            "close" => windows::close(window),
+            _ => windows::activate(window),
+        }
+    })
 }
 
 #[tauri::command(async)]
 pub fn dock_end_task(targets: Vec<windows::TaskTarget>) -> Result<(), String> {
-    windows::end_tasks(targets)
+    aside(|| {
+        windows::end_tasks(targets)
+    })
 }
 
 #[tauri::command(async)]
@@ -483,35 +493,60 @@ pub fn dock_tray_place(id: String, key: String, shown: bool, app: AppHandle) -> 
 
 #[tauri::command(async)]
 pub fn dock_tray_click(id: String, kind: String) -> Result<(), String> {
-    tray::click(&id, &kind)
+    aside(|| {
+        tray::click(&id, &kind)
+    })
 }
 
 /// Чем узнаётся программа, которую закрепляют.
 #[tauri::command(async)]
 pub fn dock_pin(name: String, target: String) -> Pin {
-    let (app, exe) = icons::identify(&target);
-    Pin { name, target, app, exe }
+    aside(|| {
+        let (app, exe) = icons::identify(&target);
+        Pin { name, target, app, exe, game_url: None }
+    })
 }
 
 #[tauri::command(async)]
 pub fn dock_windows_pins() -> Vec<Pin> {
-    start::windows_pins()
+    aside(|| {
+        start::windows_pins()
+    })
+}
+
+/// One scoped pin operation. Resolve native imports before holding the settings
+/// lock; a slow Shell service must not block other windows' settings writes.
+#[tauri::command(async)]
+pub fn dock_pins_update(scope: PinScope, operation: PinOperation, app: AppHandle) -> Result<(), String> {
+    aside(|| {
+        let native = if scope == PinScope::Taskbar
+            && matches!(operation, PinOperation::Import)
+            && dock(&app).is_some_and(|dock| !dock.imported && dock.pins.is_empty())
+        {
+            Some(start::windows_pins_checked())
+        } else {
+            None
+        };
+        crate::settings::save_pin_edit(&app, scope, operation, native)
+    })
 }
 
 /// Системное: «start», «search», «desktop», «network», «quick», «taskmgr».
 #[tauri::command(async)]
 pub fn dock_system(what: String) -> Result<(), String> {
-    match what.as_str() {
-        "start" => keys::win(),
-        "search" => keys::with_win(u16::from(b'S')),
-        "desktop" => keys::with_win(u16::from(b'D')),
-        "network" => return crate::launcher::open("ms-availablenetworks:"),
-        "sound" => return crate::launcher::open("ms-settings:sound"),
-        "clock" => keys::with_win(u16::from(b'N')),
-        "taskmgr" => return crate::launcher::open("taskmgr.exe"),
-        _ => return Err("Неизвестная команда".into()),
-    }
-    Ok(())
+    aside(|| {
+        match what.as_str() {
+            "start" => keys::win(),
+            "search" => keys::with_win(u16::from(b'S')),
+            "desktop" => keys::with_win(u16::from(b'D')),
+            "network" => return crate::launcher::open("ms-availablenetworks:"),
+            "sound" => return crate::launcher::open("ms-settings:sound"),
+            "clock" => keys::with_win(u16::from(b'N')),
+            "taskmgr" => return crate::launcher::open("taskmgr.exe"),
+            _ => return Err(crate::i18n::tr("Неизвестная команда", "Unknown command").into()),
+        }
+        Ok(())
+    })
 }
 
 // A panel is unfocusable, so its existing short-lived poll also handles
@@ -565,79 +600,148 @@ fn under_cursor(window: &WebviewWindow) -> bool {
 }
 
 static VIEW: Mutex<String> = Mutex::new(String::new());
+/// Which real dock opened Start. Other monitors must not move this window.
+static START_DOCK: Mutex<String> = Mutex::new(String::new());
+fn clear_start_owner() {
+    if let Ok(mut owner) = START_DOCK.lock() { owner.clear(); }
+}
 
-/// Открывает или закрывает свой Пуск («start») или Поиск («search»). `x` — середина
-/// кнопки в окне панели, `inset` — сколько от края занимает панель.
-#[tauri::command(async)]
-pub fn start_toggle(view: String, x: f64, inset: f64, window: WebviewWindow) -> Result<(), String> {
-    let app = window.app_handle().clone();
-    let settings = dock(&app).ok_or("Нет настроек")?;
-    if let Ok(mut wanted) = VIEW.lock() {
-        wanted.clone_from(&view);
+fn start_place(view: &str, x: f64, inset: f64, viewport: &DockViewport, window: &WebviewWindow, settings: &Dock) -> Result<[i32; 4], String> {
+    let own = handle(window).ok_or(crate::i18n::tr("Нет окна", "Window unavailable"))?;
+    // The calling HWND, not the old monitor enumeration index, determines
+    // both the desktop monitor and the live client origin at mixed DPI.
+    let monitor = unsafe { MonitorFromWindow(own, MONITOR_DEFAULTTONEAREST) };
+    let screens = windows::screens();
+    let screen = screens.iter().find(|s| s.handle == monitor.0 as isize)
+        .ok_or(crate::i18n::tr("Нет монитора", "Monitor unavailable"))?;
+    let area = screen.rect;
+    let size;
+    let mode;
+    if view == "search" {
+        let row = 44.0 * (f64::from(settings.search_icon) / 100.0).max(1.0);
+        size = [f64::from(settings.search_width) + 24.0, 96.0 + row * f64::from(settings.search_count)];
+        mode = start_position::View::Search { percent: settings.search_top };
+    } else {
+        let zoom = f64::from(settings.start_size) / 100.0;
+        size = [780.0 * zoom + 24.0, 578.0 * zoom + 24.0];
+        let dpi = f64::from(unsafe { GetDpiForWindow(own) }) / 96.0;
+        let mut info = WINDOWINFO { cbSize: size_of::<WINDOWINFO>() as u32, ..Default::default() };
+        let center = if unsafe { GetWindowInfo(own, &mut info) }.is_ok()
+            && region::matches_viewport(
+                [viewport.width, viewport.height, viewport.scale],
+                [i64::from(info.rcClient.right) - i64::from(info.rcClient.left),
+                 i64::from(info.rcClient.bottom) - i64::from(info.rcClient.top)],
+                dpi,
+            )
+            && x.is_finite()
+            && (0.0..=viewport.width).contains(&x)
+        {
+            f64::from(info.rcClient.left) + x * dpi
+        } else {
+            // A DPI transition can race a click. Open safely on the correct
+            // monitor; the dock's geometry refresh reanchors to the measured bar.
+            (f64::from(area.left) + f64::from(area.right)) / 2.0
+        };
+        mode = start_position::View::Start { top: settings.edge == "top", center };
     }
-    let panel = match app.get_webview_window("start") {
-        Some(panel) => {
+    start_position::place([area.left, area.top, area.right, area.bottom], screen.scale, size, inset, mode)
+        .ok_or_else(|| crate::i18n::tr("Неверные размеры области панели", "Invalid taskbar region dimensions").into())
+}
+
+fn move_start(own: HWND, [left, top, width, height]: [i32; 4]) -> Result<(), String> {
+    // The first move can trigger WM_DPICHANGED on another monitor.
+    for _ in 0..2 {
+        unsafe { SetWindowPos(own, Some(HWND_TOPMOST), left, top, width, height, SWP_NOACTIVATE) }
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Open Start centered on the measured bar, Search centered on its monitor.
+#[tauri::command(async)]
+pub fn start_toggle(view: String, x: f64, inset: f64, viewport: DockViewport, window: WebviewWindow) -> Result<(), String> {
+    aside(|| {
+        let app = window.app_handle().clone();
+        let settings = dock(&app).ok_or(crate::i18n::tr("Нет настроек", "Settings unavailable"))?;
+        // Stop queued reanchors as soon as the old menu starts closing or changes view.
+        clear_start_owner();
+        if let Some(panel) = app.get_webview_window("start") {
             if panel.is_visible().unwrap_or(false) {
                 return panel.emit_to("start", "start-hide", &view).map_err(|e| e.to_string());
             }
-            panel
         }
-        None => {
-            let panel = overlay(&app, "start", "CorpaIs — пуск").map_err(|e| e.to_string())?;
-            let own = panel.clone();
-            panel.on_window_event(move |event| {
-                if let WindowEvent::Focused(false) = event {
-                    let _ = own.emit_to("start", "start-hide", "");
-                }
-            });
-            panel
+        let place = start_place(&view, x, inset, &viewport, &window, &settings)?;
+        if let Ok(mut wanted) = VIEW.lock() {
+            wanted.clone_from(&view);
         }
-    };
-    let index: usize = window.label().trim_start_matches("dock-").parse().unwrap_or(0);
-    let screens = windows::screens();
-    let screen = screens.get(index).or(screens.first()).ok_or("Нет монитора")?;
-    // Поля в 12 точек вокруг плиток прозрачные.
-    let (width, height) = if view == "search" {
-        let row = 44.0 * (f64::from(settings.search_icon) / 100.0).max(1.0);
-        (f64::from(settings.search_width) + 24.0, 96.0 + row * f64::from(settings.search_count))
-    } else {
-        let size = f64::from(settings.start_size) / 100.0;
-        (780.0 * size + 24.0, 578.0 * size + 24.0)
-    };
-    let px = |v: f64| (v * screen.scale).round() as i32;
-    let area = screen.rect;
-    let above = if view == "search" { (area.bottom - area.top) * settings.search_top as i32 / 100 } else { 0 };
-    let height = px(height).min(area.bottom - area.top - px(inset).max(above));
-    let left = if view == "search" {
-        (area.left + area.right - px(width)) / 2
-    } else {
-        (area.left + px(x) - px(width) / 2).clamp(area.left, (area.right - px(width)).max(area.left))
-    };
-    let top = if view == "search" {
-        // Поиск — в верхней части экрана, где бы ни стояла панель.
-        area.top + (area.bottom - area.top) * settings.search_top as i32 / 100
-    } else if settings.edge == "top" { area.top + px(inset) } else { area.bottom - px(inset) - height };
-    let own = handle(&panel).ok_or("Нет окна")?;
-    panel.emit_to("start", "start-show", &view).map_err(|e| e.to_string())?;
-    for _ in 0..2 {
+        let panel = match app.get_webview_window("start") {
+            Some(panel) => panel,
+            None => {
+                let panel = overlay(&app, "start", crate::i18n::tr("CorpaIs — пуск", "CorpaIs — Start")).map_err(|e| e.to_string())?;
+                let own = panel.clone();
+                panel.on_window_event(move |event| {
+                    if let WindowEvent::Focused(false) = event {
+                        clear_start_owner();
+                        let _ = own.emit_to("start", "start-hide", "");
+                    }
+                });
+                panel
+            }
+        };
+        let own = handle(&panel).ok_or(crate::i18n::tr("Нет окна", "Window unavailable"))?;
+        panel.emit_to("start", "start-show", &view).map_err(|e| e.to_string())?;
+        move_start(own, place)?;
+        panel.show().map_err(|e| e.to_string())?;
+        if let Ok(mut owner) = START_DOCK.lock() {
+            *owner = if view == "start" { window.label().to_string() } else { String::new() };
+        }
+        let _ = app.emit("dock-start", true);
+        windows::claim_foreground();
         unsafe {
-            let _ = SetWindowPos(own, Some(HWND_TOPMOST), left, top, px(width), height, SWP_NOACTIVATE);
+            let _ = SetForegroundWindow(own);
         }
-    }
-    panel.show().map_err(|e| e.to_string())?;
-    let _ = app.emit("dock-start", true);
-    windows::claim_foreground();
-    unsafe {
-        let _ = SetForegroundWindow(own);
-    }
-    panel.set_focus().map_err(|e| e.to_string())
+        panel.set_focus().map_err(|e| e.to_string())
+    })
+}
+
+/// Keep an already-open Start aligned if the owning bar changes width or monitor.
+/// Never reveal or focus a hidden menu, move Search, or respond to another dock.
+#[tauri::command(async)]
+pub fn start_reposition(x: f64, inset: f64, viewport: DockViewport, window: WebviewWindow) -> Result<(), String> {
+    aside(|| {
+        let app = window.app_handle().clone();
+        if !START_DOCK.lock().is_ok_and(|owner| owner.as_str() == window.label()) {
+            return Ok(());
+        }
+        let Some(panel) = app.get_webview_window("start").filter(|p| p.is_visible().unwrap_or(false)) else {
+            return Ok(());
+        };
+        let settings = dock(&app).ok_or(crate::i18n::tr("Нет настроек", "Settings unavailable"))?;
+        let place = start_place("start", x, inset, &viewport, &window, &settings)?;
+        let own = handle(&panel).ok_or(crate::i18n::tr("Нет окна", "Window unavailable"))?;
+        // The panel may have closed while its new geometry was being calculated.
+        if !START_DOCK.lock().is_ok_and(|owner| owner.as_str() == window.label()) || !panel.is_visible().unwrap_or(false) {
+            return Ok(());
+        }
+        let mut existing = RECT::default();
+        let [l, t, w, h] = place;
+        if unsafe { GetWindowRect(own, &mut existing) }.is_ok()
+            && existing == (RECT { left: l, top: t, right: l + w, bottom: t + h })
+        {
+            return Ok(());
+        }
+        move_start(own, place)
+    })
 }
 
 /// Страница доиграла закрытие: окно можно убрать.
 #[tauri::command(async)]
 pub fn start_hidden(window: WebviewWindow) -> Result<(), String> {
-    let _ = window.emit("dock-start", false);
-    window.hide().map_err(|e| e.to_string())
+    aside(|| {
+        clear_start_owner();
+        let _ = window.emit("dock-start", false);
+        window.hide().map_err(|e| e.to_string())
+    })
 }
 
 /// Что открыть странице, которая только загрузилась и события ещё не слышала.

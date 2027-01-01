@@ -1,3 +1,4 @@
+import { tr, language } from "../islandI18n";
 // Экранное время: сегодня, неделя и программы за выбранный день.
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
@@ -15,7 +16,7 @@ type Props = {
   onError: (message: string) => void;
 };
 
-const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "short" });
+const weekday = () => new Intl.DateTimeFormat(language(), { weekday: "short" });
 const date = (day: string) => new Date(`${day}T12:00:00`);
 
 export function ScreenTime({ active, settings, save, onError }: Props) {
@@ -28,8 +29,8 @@ export function ScreenTime({ active, settings, save, onError }: Props) {
   if (!settings.screenTime) {
     return (
       <div className="tool-empty">
-        <p>Остров может считать, сколько времени вы проводите в каждой программе. Записываются только имя программы и минуты, и только на этом компьютере.</p>
-        <button className="tool-main" onClick={() => save({ screenTime: true })}>Включить</button>
+        <p>{tr("Остров может считать, сколько времени вы проводите в каждой программе. Записываются только имя программы и минуты, и только на этом компьютере.", "The island can track time spent in each app. Only the app name and minutes are recorded, on this computer only.")}</p>
+        <button className="tool-main" onClick={() => save({ screenTime: true })}>{tr("Включить", "Enable")}</button>
       </div>
     );
   }
@@ -47,23 +48,23 @@ export function ScreenTime({ active, settings, save, onError }: Props) {
   return (
     <div className="time-page">
       <section className="card time-summary">
-        <span className="dim">{picked === 6 ? "Сегодня" : date(day.day).toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</span>
+        <span className="dim">{picked === 6 ? tr("Сегодня", "Today") : date(day.day).toLocaleDateString(language(), { weekday: "long", day: "numeric", month: "long" })}</span>
         <strong>{duration(total)}</strong>
         <span className="dim">{picked === 6 ? change(total, totalOf(week[5])) : ""}</span>
         <div className="time-week">
           {week.map((d, i) => (
             <button key={d.day} aria-pressed={i === picked} aria-label={`${d.day}: ${duration(totalOf(d))}`} title={duration(totalOf(d))} onClick={() => setPicked(i)}>
               <i style={{ height: `${Math.max(3, (totalOf(d) / longest) * 100)}%` }} />
-              <small>{weekday.format(date(d.day))}</small>
+              <small>{weekday().format(date(d.day))}</small>
             </button>
           ))}
         </div>
         <footer>
-          <button onClick={() => save({ screenTime: false })}>Не считать</button>
-          <button onClick={clear} onPointerLeave={() => setArmed(false)}><Trash2 size={14} />{armed ? "Точно стереть?" : "Стереть"}</button>
+          <button onClick={() => save({ screenTime: false })}>{tr("Не считать", "Exclude")}</button>
+          <button onClick={clear} onPointerLeave={() => setArmed(false)}><Trash2 size={14} />{armed ? tr("Точно стереть?", "Delete history?") : tr("Стереть", "Erase")}</button>
         </footer>
       </section>
-      {!day.programs.length ? <div className="tool-empty"><p>За этот день записей нет</p></div> : (
+      {!day.programs.length ? <div className="tool-empty"><p>{tr("За этот день записей нет", "No records for this day")}</p></div> : (
         <ul className="tool-scroll time-list">
           {day.programs.map((p) => (
             <li key={p.name + p.path}>

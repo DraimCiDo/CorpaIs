@@ -70,7 +70,7 @@ pub fn put_back(all: &Binned) -> (Option<String>, Vec<PathBuf>) {
     refresh_icon();
     let why = failed.first().map(|(was, why)| {
         let name = was.file_name().unwrap_or_default().to_string_lossy();
-        if failed.len() == 1 { format!("«{name}» остался в корзине: {why}") } else { format!("Осталось в корзине: {}. Первый — «{name}»: {why}", failed.len()) }
+        if failed.len() == 1 { crate::trf!("«{name}» остался в корзине: {why}", "“{name}” remains in the recycle bin: {why}") } else { crate::trf!("Осталось в корзине: {}. Первый — «{name}»: {why}", "Remaining in recycle bin: {}. First: “{name}”: {why}", failed.len()) }
     });
     (why, back)
 }

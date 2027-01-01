@@ -1,29 +1,30 @@
-// Страница «Панель задач»: вид, место и состав своей панели, Пуск и Поиск.
+import { tr } from "../i18n";
+// Разделы Windows: вид, место и состав панели, Пуск, Поиск и Alt+Tab.
 import { ChangeEvent, useEffect, useState } from "react";
-import { Pin as PinIcon, X } from "lucide-react";
-import { Found, TrayView, call, subscribe } from "../bridge";
-import { AppIcon, iconSource } from "../dock/AppIcon";
-import { isShown, move } from "../dock/groups";
+import { Pin as PinIcon } from "lucide-react";
+import { TrayView, call, subscribe } from "../bridge";
+import { isShown } from "../dock/groups";
+import { updatePins } from "../dock/pins";
 import { StartLogo } from "../dock/StartLogo";
 import { linux } from "../platform";
-import Select from "../Select";
+import { PinnedAppsEditor } from "./PinnedAppsEditor";
 import type { DockSettings, Settings } from "../settings";
 import "./dock-page.css";
 import { Card, Choice, Colors, Picks, Row, Slider, Switch, Toggle } from "./controls";
 
-type Props = { settings: Settings; save: (change: Partial<Settings>) => unknown; peek: (change: Partial<Settings>) => void; onError: (message: string) => void };
+type Props = { settings: Settings; save: (change: Partial<Settings>) => unknown; peek: (change: Partial<Settings>) => void; onError: (message: string) => void; go: (page: string) => void };
 
 /** Своя картинка для кнопки: ужимается до размера значка. */
 async function shrink(file: File): Promise<string> {
   const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(new Error("Не удалось прочитать картинку"));
+    reader.onerror = () => reject(new Error(tr("Не удалось прочитать картинку", "Could not read the image")));
     reader.readAsDataURL(file);
   });
   const image = new Image();
   image.src = url;
-  await image.decode().catch(() => Promise.reject(new Error("Это не картинка")));
+  await image.decode().catch(() => Promise.reject(new Error(tr("Это не картинка", "Not an image"))));
   const canvas = document.createElement("canvas");
   const scale = 96 / Math.max(image.width || 96, image.height || 96);
   canvas.width = Math.round((image.width || 96) * scale);
@@ -32,29 +33,12 @@ async function shrink(file: File): Promise<string> {
   return canvas.toDataURL("image/png");
 }
 
-const LOOKS: [DockSettings["startLook"], string][] = [["windows", "Windows"], ["accent", "Цвет выделения"], ["island", "Остров"], ["dots", "Точки"], ["custom", "Своя картинка"]];
+const LOOKS = (): [DockSettings["startLook"], string][] => [["windows", "Windows"], ["accent", tr("Цвет выделения", "Accent color")], ["island", tr("Остров", "Island")], ["dots", tr("Точки", "Dots")], ["custom", tr("Своя картинка", "Custom image")]];
 
-export function DockPage({ settings, save, peek, onError }: Props) {
+/** Общие операции с вложенными настройками панели; исходные ключи сохраняются. */
+function dockControls({ settings, save, peek }: Pick<Props, "settings" | "save" | "peek">) {
   const dock = settings.dock;
   const change = (next: Partial<DockSettings>) => void save({ dock: { ...dock, ...next } });
-  const [rival, setRival] = useState("");
-  const [icons, setIcons] = useState<TrayView[]>([]);
-  const [apps, setApps] = useState<Found[]>([]);
-  useEffect(() => {
-    if (linux) return;
-    void call("dock_status").then((s) => setRival(s.rival));
-    void call("dock_tray").then(setIcons);
-    void call("all_apps").then(setApps);
-    const stops = [subscribe<string>("dock-rival", setRival), subscribe<TrayView[]>("dock-tray", setIcons)];
-    return () => stops.forEach((stop) => stop());
-  }, []);
-
-  /** При первом включении на панель переходит закреплённое в Windows. */
-  const enable = async (enabled: boolean) => {
-    const pins = enabled && !dock.imported && !dock.pins.length ? await call("dock_windows_pins").catch(() => []) : dock.pins;
-    change({ enabled, pins, imported: dock.imported || enabled });
-  };
-
   const flag = (title: string, key: { [K in keyof DockSettings]: DockSettings[K] extends boolean ? K : never }[keyof DockSettings], note?: string) => (
     <Switch title={title} note={note} on={dock[key]} change={(on) => change({ [key]: on })} />
   );
@@ -66,6 +50,109 @@ export function DockPage({ settings, save, peek, onError }: Props) {
   const color = (title: string, key: "startTint" | "searchTint" | "startColor" | "searchColor", note?: string) => (
     <Row title={title} note={note} wide><Colors value={dock[key]} change={(v) => change({ [key]: v })} /></Row>
   );
+  return { change, flag, slide, color };
+}
+
+export function DockPage({ settings, save, peek, onError }: Props) {
+  const dock = settings.dock;
+  const { change, flag, slide } = dockControls({ settings, save, peek });
+  const [rival, setRival] = useState("");
+  const [icons, setIcons] = useState<TrayView[]>([]);
+  const [importing, setImporting] = useState(false);
+  useEffect(() => {
+    if (linux) return;
+    void call("dock_status").then((s) => setRival(s.rival));
+    void call("dock_tray").then(setIcons);
+    const stops = [subscribe<string>("dock-rival", setRival), subscribe<TrayView[]>("dock-tray", setIcons)];
+    return () => stops.forEach((stop) => stop());
+  }, []);
+
+  /** Import Windows taskbar pins once into the taskbar group only. */
+  const enable = async (enabled: boolean) => {
+    if (enabled && !dock.imported) {
+      setImporting(true);
+      try { await updatePins("taskbar", { kind: "import" }); }
+      catch (e) { onError(String(e)); }
+      finally { setImporting(false); }
+    }
+    change({ enabled });
+  };
+
+  return (
+    <>
+      <Card>
+        <Switch title={tr("Своя панель задач", "Custom taskbar")} note={tr("Панель Windows прячется, пока работает эта, и возвращается, когда её выключают или CorpaIs закрывается", "Hides the Windows taskbar while this one is running, and restores it when disabled or CorpaIS exits")} on={dock.enabled} disabled={importing} change={(enabled) => void enable(enabled)} />
+      </Card>
+      {rival && (
+        <p className="dock-warning">{tr("Панель задач уже заменяет ", "The taskbar is already replaced by ")}{rival}{tr(". Пока её замена включена, CorpaIs не прячет панель Windows и не видит значков рядом с часами. Выключите её в той программе: здесь всё подхватится само. ", ". While that replacement is enabled, CorpaIS does not hide the Windows taskbar or see its tray icons. Turn the replacement off in that app; CorpaIS will detect the change automatically. ")}</p>
+      )}
+
+      <Picks title={tr("Форма", "Shape")} value={dock.shape} change={(shape) => change({ shape })}
+        options={[["island", tr("Остров", "Island"), <span className="dock-pick is-island" />], ["edge", tr("У края", "Docked"), <span className="dock-pick is-edge" />]]} />
+      <Card title={tr("Место и размер", "Position and size")}>
+        <Row title={tr("Край экрана", "Screen edge")}>
+          <Choice value={dock.edge} options={[["bottom", tr("Снизу", "Bottom")], ["top", tr("Сверху", "Top")]]} change={(edge) => change({ edge })} />
+        </Row>
+        <Row title={tr("Ширина", "Width")}>
+          <Choice value={dock.width} options={[["fit", tr("По содержимому", "Fit content")], ["full", tr("Во весь экран", "Full width")]]} change={(width) => change({ width })} />
+        </Row>
+        {dock.width === "fit" && slide(tr("Положение вдоль края", "Position along edge"), "offset", -50, 50, "%", tr("0 — посередине, минус — левее, плюс — правее", "0 — centered; negative — left; positive — right"))}
+        {dock.shape === "island" && slide(tr("Отступ от края", "Edge gap"), "gap", 0, 40, tr("пкс", "px"))}
+        {slide(tr("Высота", "Height"), "size", 32, 72, tr("пкс", "px"))}
+        {slide(tr("Размер значков", "Icon size"), "icon", 50, 150, "%", tr("Все сразу: программы, «Пуск», поиск и значки у часов", "All icons: apps, Start, Search and tray"))}
+        <Row title={tr("Прозрачность", "Opacity")}>
+          <Slider label={tr("Прозрачность панели", "Taskbar opacity")} value={100 - dock.opacity} min={0} max={80} unit="%" change={(v) => change({ opacity: 100 - v })} peek={(v) => peek({ dock: { ...dock, opacity: 100 - v } })} />
+        </Row>
+      </Card>
+
+      <Card title={tr("Поведение", "Behavior")}>
+        <Row title={tr("Автоскрытие", "Auto-hide")} note={tr("Спрятанная панель выходит, когда курсор касается края экрана. Над играми её нет совсем", "The hidden taskbar appears when the pointer touches the screen edge. It stays hidden over games")} wide>
+          <Choice value={dock.autoHide} options={[["off", tr("Нет", "No")], ["maximized", tr("Над развёрнутыми окнами", "Above maximized windows")], ["always", tr("Всегда", "Always")]]} change={(autoHide) => change({ autoHide })} />
+        </Row>
+        <Row title={tr("Мониторы", "Monitors")}>
+          <Choice value={dock.screens} options={[["primary", tr("Основной", "Primary")], ["all", tr("Все", "All")]]} change={(screens) => change({ screens })} />
+        </Row>
+        {dock.screens === "all" && flag(tr("Только окна своего монитора", "Only windows on this monitor"), "ownWindows", tr("Иначе на каждой панели видны все программы", "Otherwise all apps appear on every taskbar"))}
+        {flag(tr("Увеличивать значок под курсором", "Enlarge icon on hover"), "zoom")}
+        <Row title={tr("Окна программы", "App windows")} note={tr("Когда их несколько. Колесо выбирает окно, нажатие колеса или щелчок открывает", "For multiple windows: scroll to select a window, click or middle-click to open it")}>
+          <Choice value={dock.groupLook} options={[["pictures", tr("Живые картинки", "Live thumbnails")], ["list", tr("Списком", "List")]]} change={(groupLook) => change({ groupLook })} />
+        </Row>
+        {flag(tr("Показывать окна по наведению", "Show windows on hover"), "groupHover", tr("Иначе — по щелчку, если окон несколько", "Otherwise open the window list on click if there are multiple windows"))}
+        {flag(tr("Средняя кнопка закрывает окно", "Middle-click closes window"), "middleCloses", tr("Иначе открывает ещё одно", "Otherwise opens another window"))}
+      </Card>
+
+      <PinnedAppsEditor dock={dock} scope="taskbar" onError={onError} />
+
+      <Card title={tr("Значки рядом с часами", "Tray icons")}>
+        <Row title={tr("Где показывать", "Where to show")}>
+          <Choice value={dock.tray} options={[["off", tr("Нигде", "Nowhere")], ["primary", tr("Основной", "Primary")], ["all", tr("Все мониторы", "All monitors")]]} change={(tray) => change({ tray })} />
+        </Row>
+        {dock.tray !== "off" && icons.map((icon) => (
+          <Row key={icon.id} title={icon.tip || icon.key}>
+            <span className="links dock-pinned">
+              {icon.picture ? <img src={icon.picture} alt="" width={18} height={18} /> : <PinIcon size={16} />}
+              <Toggle label={icon.tip || icon.key} on={isShown(icon, dock.trayShown, dock.trayHidden)} disabled={!icon.movable} change={(shown) => void call("dock_tray_place", { id: icon.id, key: icon.key, shown }).catch((error) => onError(String(error)))} />
+            </span>
+          </Row>
+        ))}
+        {dock.tray !== "off" && <p className="dock-note">{icons.length ? tr("Включённые стоят рядом с часами, остальные — под стрелкой. Значки можно перетаскивать между панелью и списком под стрелкой.", "Enabled icons appear by the clock; the rest are under the arrow. Drag icons between the taskbar and the overflow menu.") : tr("Список появится, когда панель включена и программы пришлют ей свои значки.", "Icons appear once the taskbar is enabled and apps register their tray icons.")}</p>}
+      </Card>
+      <Card title={tr("Что ещё на панели", "Other taskbar items")}>
+        {flag(tr("Раскладка", "Keyboard layout"), "layout", tr("Щелчок меняет язык", "Click to switch layout"))}
+        {flag(tr("Сеть", "Network"), "network")}
+        {flag(tr("Звук", "Audio"), "sound", tr("Щелчок — громкость и выбор устройства, колесо меняет громкость", "Click — volume and output device; scroll to adjust volume"))}
+        {flag(tr("Батарея", "Battery"), "battery", tr("Только если она есть", "Only when available"))}
+        {flag(tr("Часы и календарь", "Clock and calendar"), "clock")}
+        {flag(tr("Показать рабочий стол", "Show desktop"), "showDesktop", tr("Узкая полоска в конце панели", "Narrow strip at the end of the taskbar"))}
+      </Card>
+    </>
+  );
+}
+
+export function DockStartPage(props: Props) {
+  const { settings, onError } = props;
+  const dock = settings.dock;
+  const { change, flag, color } = dockControls(props);
   const pick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -80,176 +167,121 @@ export function DockPage({ settings, save, peek, onError }: Props) {
   return (
     <>
       <Card>
-        <Switch title="Своя панель задач" note="Панель Windows прячется, пока работает эта, и возвращается, когда её выключают или CorpaIs закрывается" on={dock.enabled} change={(enabled) => void enable(enabled)} />
-      </Card>
-      {rival && (
-        <p className="dock-warning">
-          Панель задач уже заменяет {rival}. Пока её замена включена, CorpaIs не прячет панель Windows и не видит значков рядом с часами. Выключите её в той программе: здесь всё подхватится само.
-        </p>
-      )}
-
-      <Picks title="Форма" value={dock.shape} change={(shape) => change({ shape })}
-        options={[["island", "Остров", <span className="dock-pick is-island" />], ["edge", "У края", <span className="dock-pick is-edge" />]]} />
-      <Card title="Место и размер">
-        <Row title="Край экрана">
-          <Choice value={dock.edge} options={[["bottom", "Снизу"], ["top", "Сверху"]]} change={(edge) => change({ edge })} />
-        </Row>
-        <Row title="Ширина">
-          <Choice value={dock.width} options={[["fit", "По содержимому"], ["full", "Во весь экран"]]} change={(width) => change({ width })} />
-        </Row>
-        {dock.width === "fit" && slide("Положение вдоль края", "offset", -50, 50, "%", "0 — посередине, минус — левее, плюс — правее")}
-        {dock.shape === "island" && slide("Отступ от края", "gap", 0, 40, "пкс")}
-        {slide("Высота", "size", 32, 72, "пкс")}
-        {slide("Размер значков", "icon", 50, 150, "%", "Все сразу: программы, «Пуск», поиск и значки у часов")}
-        <Row title="Прозрачность">
-          <Slider label="Прозрачность панели" value={100 - dock.opacity} min={0} max={80} unit="%" change={(v) => change({ opacity: 100 - v })} peek={(v) => peek({ dock: { ...dock, opacity: 100 - v } })} />
-        </Row>
-      </Card>
-
-      <Card title="Поведение">
-        <Row title="Автоскрытие" note="Спрятанная панель выходит, когда курсор касается края экрана. Над играми её нет совсем" wide>
-          <Choice value={dock.autoHide} options={[["off", "Нет"], ["maximized", "Над развёрнутыми окнами"], ["always", "Всегда"]]} change={(autoHide) => change({ autoHide })} />
-        </Row>
-        <Row title="Мониторы">
-          <Choice value={dock.screens} options={[["primary", "Основной"], ["all", "Все"]]} change={(screens) => change({ screens })} />
-        </Row>
-        {dock.screens === "all" && flag("Только окна своего монитора", "ownWindows", "Иначе на каждой панели видны все программы")}
-        {flag("Увеличивать значок под курсором", "zoom")}
-        <Row title="Окна программы" note="Когда их несколько. Колесо выбирает окно, нажатие колеса или щелчок открывает">
-          <Choice value={dock.groupLook} options={[["pictures", "Живые картинки"], ["list", "Списком"]]} change={(groupLook) => change({ groupLook })} />
-        </Row>
-        {flag("Показывать окна по наведению", "groupHover", "Иначе — по щелчку, если окон несколько")}
-        {flag("Средняя кнопка закрывает окно", "middleCloses", "Иначе открывает ещё одно")}
-      </Card>
-
-      <Card title="Пуск">
-        {flag("Кнопка «Пуск»", "start")}
+        {flag(tr("Кнопка «Пуск»", "Start button"), "start")}
         {dock.start && (
-          <Row title="Вид кнопки" note="Свою картинку лучше взять квадратную, с прозрачным фоном" below={
+          <Row title={tr("Вид кнопки", "Button style")} note={tr("Свою картинку лучше взять квадратную, с прозрачным фоном", "A square image with transparent background works best")} below={
             <div className="dock-looks">
-              {LOOKS.filter(([id]) => id !== "custom" || dock.startImage).map(([id, name]) => (
+              {LOOKS().filter(([id]) => id !== "custom" || dock.startImage).map(([id, name]) => (
                 <button key={id} aria-pressed={dock.startLook === id} onClick={() => change({ startLook: id })}>
                   <StartLogo look={id} image={dock.startImage} size={26} />{name}
                 </button>
               ))}
-              <label className="plain">Выбрать картинку…<input type="file" accept="image/*" hidden onChange={(e) => void pick(e)} /></label>
+              <label className="plain">{tr("Выбрать картинку…", "Choose image…")}<input type="file" accept="image/*" hidden onChange={(e) => void pick(e)} /></label>
             </div>
           } />
         )}
-        {dock.start && dock.startLook !== "custom" && color("Цвет кнопки «Пуск»", "startTint", "Первый кружок — обычный цвет")}
-        <Row title="«Пуск» открывает">
-          <Choice value={dock.startOpens} options={[["own", "Пуск CorpaIs"], ["windows", "Пуск Windows"]]} change={(startOpens) => change({ startOpens })} />
+        {dock.start && dock.startLook !== "custom" && color(tr("Цвет кнопки «Пуск»", "Start button color"), "startTint", tr("Первый кружок — обычный цвет", "First circle — default color"))}
+        <Row title={tr("«Пуск» открывает", "Open Start with")}>
+          <Choice value={dock.startOpens} options={[["own", tr("Пуск CorpaIs", "CorpaIS Start")], ["windows", tr("Пуск Windows", "Windows Start")]]} change={(startOpens) => change({ startOpens })} />
         </Row>
-        {flag("Клавиша Windows открывает то же самое", "winKey", "Win — Пуск, Win+S — Поиск, Win+1…9 — программы на панели. Остальные сочетания работают как раньше")}
+        {flag(tr("Клавиша Windows открывает то же самое", "Windows key opens the same menu"), "winKey", tr("Win — Пуск, Win+S — Поиск, Win+1…9 — программы на панели. Остальные сочетания работают как раньше", "Win — Start, Win+S — Search, Win+1…9 — apps on the taskbar. Other shortcuts work as before"))}
       </Card>
-      {dock.startOpens === "own" && (
-        <Card title="Вид Пуска">
-          {color("Цвет Пуска", "startColor")}
-          {slide("Размер окна Пуска", "startSize", 80, 130, "%")}
-          {slide("Размер значков в Пуске", "startIcon", 60, 150, "%")}
-          {slide("Программ в ряду", "startColumns", 3, 8, "")}
-          {flag("Названия под значками", "startNames")}
-          <Switch title="Цветные плитки под значками" on={!dock.startPlain} change={(on) => change({ startPlain: !on })} />
-          <Row title="Открывать с">
-            <Choice value={dock.startFirst} options={[["pins", "Закреплённых"], ["all", "Всех программ"]]} change={(startFirst) => change({ startFirst })} />
-          </Row>
-          <Row title="Все программы">
-            <Choice value={dock.startApps} options={[["list", "Списком"], ["grid", "Плитками"]]} change={(startApps) => change({ startApps })} />
-          </Row>
-          {flag("Обои с часами", "startHero")}
-          {flag("Плеер в Пуске", "startPlayer")}
-          {flag("Недавно добавленные программы", "startFresh")}
-          {flag("Недавние файлы и папки", "startAside", "Правая колонка Пуска")}
-          {flag("Помнить недавние файлы", "recent", "В Пуске и в Поиске")}
-          <p className="dock-note">Порядок программ меняется в самом Пуске: правая кнопка по значку, «Левее» и «Правее».</p>
-        </Card>
-      )}
+      <PinnedAppsEditor dock={dock} scope="start" onError={onError} />
+    </>
+  );
+}
 
-      <Card title="Поиск">
-        {flag("Кнопка «Поиск»", "search")}
-        {dock.search && color("Цвет кнопки «Поиск»", "searchTint", "Первый кружок — обычный цвет")}
-        <Row title="«Поиск» открывает">
-          <Choice value={dock.searchOpens} options={[["own", "Поиск CorpaIs"], ["windows", "Поиск Windows"]]} change={(searchOpens) => change({ searchOpens })} />
+export function DockStartLayoutPage(props: Props) {
+  const { settings, go } = props;
+  const dock = settings.dock;
+  const { change, flag, slide, color } = dockControls(props);
+  if (dock.startOpens !== "own") return (
+    <Card>
+      <Row title={tr("Выбран Пуск Windows", "Windows Start is selected")} note={tr("Вид Пуска настраивается, только когда используется Пуск CorpaIs", "Layout can only be customized when using CorpaIS Start")}>
+        <button className="plain" onClick={() => go("dock-start")}>{tr("Настроить Пуск", "Start settings")}</button>
+      </Row>
+    </Card>
+  );
+  return (
+    <Card>
+      {color(tr("Цвет Пуска", "Start color"), "startColor")}
+      {slide(tr("Размер окна Пуска", "Start menu size"), "startSize", 80, 130, "%")}
+      {slide(tr("Размер значков в Пуске", "Start icon size"), "startIcon", 60, 150, "%")}
+      {slide(tr("Программ в ряду", "Apps per row"), "startColumns", 3, 8, "")}
+      {flag(tr("Названия под значками", "Names under icons"), "startNames")}
+      <Switch title={tr("Цветные плитки под значками", "Colored tiles under icons")} on={!dock.startPlain} change={(on) => change({ startPlain: !on })} />
+      <Row title={tr("Открывать с", "Open with")}>
+        <Choice value={dock.startFirst} options={[["pins", tr("Закреплённых", "Pinned")], ["all", tr("Всех программ", "All apps")]]} change={(startFirst) => change({ startFirst })} />
+      </Row>
+      <Row title={tr("Все программы", "All apps")}>
+        <Choice value={dock.startApps} options={[["list", tr("Списком", "List")], ["grid", tr("Плитками", "Tiles")]]} change={(startApps) => change({ startApps })} />
+      </Row>
+      {flag(tr("Обои с часами", "Wallpaper with clock"), "startHero")}
+      {flag(tr("Плеер в Пуске", "Player in Start"), "startPlayer")}
+      {flag(tr("Недавно добавленные программы", "Recently added apps"), "startFresh")}
+      {flag(tr("Недавние файлы и папки", "Recent files and folders"), "startAside", tr("Правая колонка Пуска", "Right column of Start"))}
+      {flag(tr("Помнить недавние файлы", "Remember recent files"), "recent", tr("В Пуске и в Поиске", "In Start and Search"))}
+      <p className="dock-note">{tr("Порядок программ меняется в самом Пуске: правая кнопка по значку, «Левее» и «Правее».", "Rearrange apps in Start by right-clicking an icon and choosing Move left or Move right.")}</p>
+    </Card>
+  );
+}
+
+export function DockSearchPage(props: Props) {
+  const dock = props.settings.dock;
+  const { change, flag, slide, color } = dockControls(props);
+  return (
+    <>
+      <Card>
+        {flag(tr("Кнопка «Поиск»", "Search button"), "search")}
+        {dock.search && color(tr("Цвет кнопки «Поиск»", "Search button color"), "searchTint", tr("Первый кружок — обычный цвет", "First circle — default color"))}
+        <Row title={tr("«Поиск» открывает", "Open Search with")}>
+          <Choice value={dock.searchOpens} options={[["own", tr("Поиск CorpaIs", "CorpaIS Search")], ["windows", tr("Поиск Windows", "Windows Search")]]} change={(searchOpens) => change({ searchOpens })} />
         </Row>
         {dock.searchOpens === "own" && (
           <>
-            {color("Цвет Поиска", "searchColor")}
-            {slide("Ширина Поиска", "searchWidth", 420, 900, "пкс")}
-            {slide("Отступ от верха экрана", "searchTop", 3, 60, "%")}
-            {slide("Находок сразу", "searchCount", 4, 14, "")}
-            {slide("Размер значков в Поиске", "searchIcon", 70, 160, "%")}
-            {flag("Кнопки «Программы», «Файлы», «Команды»", "searchButtons")}
-            {flag("Недавнее под строкой", "searchStrip", "Пока ничего не набрано")}
+            {color(tr("Цвет Поиска", "Search color"), "searchColor")}
+            {slide(tr("Ширина Поиска", "Search width"), "searchWidth", 420, 900, tr("пкс", "px"))}
+            {slide(tr("Отступ от верха экрана", "Gap from top of screen"), "searchTop", 3, 60, "%")}
+            {slide(tr("Находок сразу", "Results shown at once"), "searchCount", 4, 14, "")}
+            {slide(tr("Размер значков в Поиске", "Search icon size"), "searchIcon", 70, 160, "%")}
+            {flag(tr("Кнопки «Программы», «Файлы», «Команды»", "Apps, Files, and Commands buttons"), "searchButtons")}
+            {flag(tr("Недавнее под строкой", "Recent items under search"), "searchStrip", tr("Пока ничего не набрано", "While the search box is empty"))}
           </>
         )}
       </Card>
+      <PinnedAppsEditor dock={dock} scope="search" onError={props.onError} />
+    </>
+  );
+}
 
-      <Card title="Переключение окон">
-        {flag("Свой Alt+Tab", "altTab", "Стрелки и колесо листают, Delete закрывает окно, Esc оставляет всё как было. Работает и без своей панели задач")}
+export function DockSwitcherPage(props: Props) {
+  const dock = props.settings.dock;
+  const { change, flag, slide } = dockControls(props);
+  return (
+    <>
+      <Card title={tr("Переключение окон", "Window switching")}>
+        {flag(tr("Свой Alt+Tab", "Custom Alt+Tab"), "altTab", tr("Стрелки и колесо листают, Delete закрывает окно, Esc оставляет всё как было. Работает и без своей панели задач", "Use arrow keys or scroll to browse, Delete closes a window, and Esc leaves everything unchanged. Works without the custom taskbar"))}
       </Card>
       {dock.altTab && (
         <>
-          <Picks title="Вид Alt+Tab" value={dock.altLook} change={(altLook) => change({ altLook })} options={[
-            ["row", "Ряд", <span className="alt-pick is-row"><i /><i /><i /></span>],
-            ["grid", "Сетка", <span className="alt-pick is-grid"><i /><i /><i /><i /><i /><i /></span>],
-            ["list", "Список с картинкой", <span className="alt-pick is-list"><i /><i /><i /><b /></span>],
-            ["icons", "Одни значки", <span className="alt-pick is-icons"><i /><i /><i /><i /></span>],
+          <Picks title={tr("Вид Alt+Tab", "Alt+Tab style")} value={dock.altLook} change={(altLook) => change({ altLook })} options={[
+            ["row", tr("Ряд", "Row"), <span className="alt-pick is-row"><i /><i /><i /></span>],
+            ["grid", tr("Сетка", "Grid"), <span className="alt-pick is-grid"><i /><i /><i /><i /><i /><i /></span>],
+            ["list", tr("Список с картинкой", "List with preview"), <span className="alt-pick is-list"><i /><i /><i /><b /></span>],
+            ["icons", tr("Одни значки", "Icons only"), <span className="alt-pick is-icons"><i /><i /><i /><i /></span>],
           ]} />
-          <Card title="Настройка Alt+Tab">
-            {slide("Размер Alt+Tab", "altSize", 60, 130, "%")}
-            {slide("Затемнение экрана", "altDim", 0, 95, "%")}
-            <Row title="Цвет выбранного окна">
-              <Choice value={dock.altTone} options={[["app", "От значка"], ["accent", "Цвет выделения"]]} change={(altTone) => change({ altTone })} />
+          <Card title={tr("Настройка Alt+Tab", "Alt+Tab settings")}>
+            {slide(tr("Размер Alt+Tab", "Alt+Tab size"), "altSize", 60, 130, "%")}
+            {slide(tr("Затемнение экрана", "Screen dimming"), "altDim", 0, 95, "%")}
+            <Row title={tr("Цвет выбранного окна", "Selected window color")}>
+              <Choice value={dock.altTone} options={[["app", tr("От значка", "From icon")], ["accent", tr("Цвет выделения", "Accent color")]]} change={(altTone) => change({ altTone })} />
             </Row>
-            {slide("Задержка появления", "altDelay", 0, 500, "мс", "Быстрое нажатие меняет окна, не показывая переключатель")}
-            {flag("Свёрнутые окна", "altMinimized")}
-            {flag("Только окна этого монитора", "altOwnScreen", "Того, на котором сейчас работаете")}
+            {slide(tr("Задержка появления", "Show delay"), "altDelay", 0, 500, tr("мс", "ms"), tr("Быстрое нажатие меняет окна, не показывая переключатель", "Quickly tapping switches windows without showing the switcher"))}
+            {flag(tr("Свёрнутые окна", "Minimized windows"), "altMinimized")}
+            {flag(tr("Только окна этого монитора", "Only windows on this monitor"), "altOwnScreen", tr("Того, на котором сейчас работаете", "The monitor you are working on"))}
           </Card>
         </>
       )}
-
-      <Card title="Закреплённые программы">
-        {dock.pins.map((pin, i) => (
-          <Row key={pin.target + i} title={pin.name}>
-            <span className="links dock-pinned">
-              <AppIcon app={pin.app || iconSource(pin.target)[0]} exe={pin.exe || iconSource(pin.target)[1]} size={22} />
-              <button className="plain" disabled={i === 0} aria-label={`Левее: ${pin.name}`} onClick={() => change({ pins: move(dock.pins, i, i - 1) })}>←</button>
-              <button className="plain" disabled={i === dock.pins.length - 1} aria-label={`Правее: ${pin.name}`} onClick={() => change({ pins: move(dock.pins, i, i + 1) })}>→</button>
-              <button className="plain" aria-label={`Открепить: ${pin.name}`} onClick={() => change({ pins: dock.pins.filter((p) => p !== pin) })}><X size={14} /></button>
-            </span>
-          </Row>
-        ))}
-        <Row title="Закрепить программу" note="То же самое — правой кнопкой по значку на панели; там же значки переставляются мышью" wide>
-          <Select label="Программа" value="" options={[["", "Выберите…"], ...apps.filter((a) => !dock.pins.some((p) => p.target === a.target)).map((a) => [a.target, a.name] as const)]}
-            onChange={(target) => {
-              const app = apps.find((a) => a.target === target);
-              if (app) void call("dock_pin", { ...app }).then((pin) => change({ pins: [...dock.pins, pin] }), (e) => onError(String(e)));
-            }} />
-        </Row>
-      </Card>
-
-      <Card title="Значки рядом с часами">
-        <Row title="Где показывать">
-          <Choice value={dock.tray} options={[["off", "Нигде"], ["primary", "Основной"], ["all", "Все мониторы"]]} change={(tray) => change({ tray })} />
-        </Row>
-        {dock.tray !== "off" && icons.map((icon) => (
-          <Row key={icon.id} title={icon.tip || icon.key}>
-            <span className="links dock-pinned">
-              {icon.picture ? <img src={icon.picture} alt="" width={18} height={18} /> : <PinIcon size={16} />}
-              <Toggle label={icon.tip || icon.key} on={isShown(icon, dock.trayShown, dock.trayHidden)} disabled={!icon.movable} change={(shown) => void call("dock_tray_place", { id: icon.id, key: icon.key, shown }).catch((error) => onError(String(error)))} />
-            </span>
-          </Row>
-        ))}
-        {dock.tray !== "off" && <p className="dock-note">{icons.length ? "Включённые стоят рядом с часами, остальные — под стрелкой. Значки можно перетаскивать между панелью и списком под стрелкой." : "Список появится, когда панель включена и программы пришлют ей свои значки."}</p>}
-      </Card>
-      <Card title="Что ещё на панели">
-        {flag("Раскладка", "layout", "Щелчок меняет язык")}
-        {flag("Сеть", "network")}
-        {flag("Звук", "sound", "Щелчок — громкость и выбор устройства, колесо меняет громкость")}
-        {flag("Батарея", "battery", "Только если она есть")}
-        {flag("Часы и календарь", "clock")}
-        {flag("Показать рабочий стол", "showDesktop", "Узкая полоска в конце панели")}
-      </Card>
     </>
   );
 }

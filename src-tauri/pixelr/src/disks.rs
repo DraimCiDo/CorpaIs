@@ -228,12 +228,12 @@ fn disk(number: u32, letters: String) -> Option<Disk> {
     let health = own.or_else(|| smart(told.as_deref()?.get(4..)?, turns == Some(0)));
     Some(Disk {
         number,
-        name: if name.is_empty() { format!("Диск {number}") } else { name },
+        name: if name.is_empty() { crate::trf!("Диск {number}", "Disk {number}") } else { name },
         kind: match (way == USB, way == NVME || own.is_some(), turns) {
             (true, ..) => "USB",
             (_, true, _) => "NVMe SSD",
             (.., Some(0)) => "SSD",
-            (.., Some(_)) => "Жёсткий диск",
+            (.., Some(_)) => crate::i18n::tr("Жёсткий диск", "Hard disk drive"),
             _ => "",
         },
         size: d.ask(GEOMETRY, &[], 256).and_then(|g| u64_at(&g, 24)).unwrap_or(0),
@@ -259,10 +259,10 @@ impl Disk {
     /// How it is, in a word or two.
     pub fn state(&self) -> String {
         match (self.failing, self.health) {
-            (true, _) => "Скоро откажет: скопируйте файлы".into(),
-            (_, Some(h)) if h.bad > 0 => words::count(h.bad, "сбойный сектор", "сбойных сектора", "сбойных секторов"),
-            (_, Some(Health { left: Some(left), .. })) => format!("Ресурс {left} %"),
-            _ => "Без замечаний".into(),
+            (true, _) => crate::i18n::tr("Скоро откажет: скопируйте файлы", "Failure predicted: back up your files").into(),
+            (_, Some(h)) if h.bad > 0 => words::count_local(h.bad, "сбойный сектор", "сбойных сектора", "сбойных секторов", "bad sector", "bad sectors"),
+            (_, Some(Health { left: Some(left), .. })) => crate::trf!("Ресурс {left} %", "Remaining life {left}%"),
+            _ => crate::i18n::tr("Без замечаний", "Healthy").into(),
         }
     }
 
@@ -270,17 +270,17 @@ impl Disk {
     pub fn about(&self) -> String {
         const DAY: u64 = 24;
         let h = self.health.unwrap_or_default();
-        let hours = h.hours.map(|n| if n >= 2 * DAY { format!("Работал {n} ч ({} дн.)", n / DAY) } else { format!("Работал {n} ч") });
+        let hours = h.hours.map(|n| if n >= 2 * DAY { crate::trf!("Работал {n} ч ({} дн.)", "Powered on for {n} h ({} d)", n / DAY) } else { crate::trf!("Работал {n} ч", "Powered on for {n} h") });
         let all: Vec<String> = [
             hours,
-            h.written.map(|b| format!("записано {}", words::size(b))),
-            h.cut_off.map(|n| format!("питание пропадало {n} раз")),
-            (h.errors > 0).then(|| words::count(h.errors, "ошибка", "ошибки", "ошибок")),
+            h.written.map(|b| crate::trf!("записано {}", "written {}", words::size(b))),
+            h.cut_off.map(|n| crate::trf!("питание пропадало {n} раз", "power loss count: {n}")),
+            (h.errors > 0).then(|| words::count_local(h.errors, "ошибка", "ошибки", "ошибок", "error", "errors")),
         ]
         .into_iter()
         .flatten()
         .collect();
-        if all.is_empty() { "Диск не сообщает, сколько он работал и насколько изношен".into() } else { all.join(" · ") }
+        if all.is_empty() { crate::i18n::tr("Диск не сообщает, сколько он работал и насколько изношен", "The disk does not report its powered-on time or wear").into() } else { all.join(" · ") }
     }
 }
 

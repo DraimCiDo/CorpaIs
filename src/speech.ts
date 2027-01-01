@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // Готовность диктовки. Модель речи скачивается один раз, при первом нажатии на микрофон.
 import { useSyncExternalStore } from "react";
 import { call, subscribe } from "./bridge";
@@ -37,7 +38,7 @@ export const cancelSpeechDownload = () => void call("speech_cancel");
  * после этого сам не включается, человек мог уже отойти.
  */
 export async function prepareSpeech(): Promise<boolean> {
-  if (percent !== null) throw "Модель для голоса ещё скачивается";
+  if (percent !== null) throw tr("Модель для голоса ещё скачивается", "The voice model is still downloading");
   if ((await call("speech_status")).ready) return true;
   await downloadSpeech();
   return false;

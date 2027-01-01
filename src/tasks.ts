@@ -1,3 +1,4 @@
+import { localizeLabels } from "./islandI18n";
 // Порядок и разделы своего диспетчера задач.
 import type { Task } from "./bridge";
 
@@ -10,7 +11,7 @@ export function sortTasks(tasks: Task[], sort: Sort, query: string): Task[] {
     .sort((a, b) => b[sort] - a[sort] || b.memory - a.memory);
 }
 
-const GROUPS: [Task["kind"], string][] = [["app", "Программы"], ["background", "Работают в фоне"], ["system", "Windows"]];
+const GROUPS: [Task["kind"], string][] = [localizeLabels(["app", "Программы"], [[1,"Программы","Apps"]]), localizeLabels(["background", "Работают в фоне"], [[1,"Работают в фоне","Background processes"]]), ["system", "Windows"]];
 
 /** Сначала программы, которыми пользуются, потом фоновые и сама система. */
 export function groupTasks(tasks: Task[]): { id: Task["kind"]; title: string; tasks: Task[] }[] {

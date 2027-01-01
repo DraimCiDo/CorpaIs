@@ -1,3 +1,4 @@
+import { tr, language } from "../i18n";
 // Одинаковые файлы: группы, из которых один файл всегда остаётся.
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../bridge";
@@ -40,10 +41,10 @@ export function Twins({ folder, gone, tick, show, remove, onError }: Props) {
   return (
     <div className="fx-tool">
       <div className="fx-bar">
-        <span>{!same ? broken || "Сравниваю файлы…" : `${groups.length ? `Групп: ${groups.length.toLocaleString("ru")}, лишнее занимает ${bytes(waste)}` : "Одинаковых файлов нет"}${same.part ? " · поиск остановлен, найдено не всё" : ""}`}</span>
-        <button className="tm-button" disabled={!groups.length} title="В каждой группе останется самый старый файл" onClick={() => setTicked(new Set(extra(groups)))}>Отметить лишние</button>
-        <button className="tm-button" disabled={!chosen.length} onClick={() => setTicked(new Set())}>Снять отметки</button>
-        <button className="tm-button is-main" disabled={!chosen.length} onClick={() => remove(chosen.map((c) => c.path))}>Удалить{chosen.length > 0 && `: ${chosen.length} (${bytes(chosen.reduce((s, c) => s + c.size, 0))})`}</button>
+        <span>{!same ? broken || tr("Сравниваю файлы…", "Comparing files…") : `${groups.length ? tr(`Групп: ${groups.length.toLocaleString(language())}, лишнее занимает ${bytes(waste)}`, `Groups: ${groups.length.toLocaleString(language())}, duplicates take up ${bytes(waste)}`) : tr("Одинаковых файлов нет", "No duplicate files")}${same.part ? tr(" · поиск остановлен, найдено не всё", " · search stopped, partial results") : ""}`}</span>
+        <button className="tm-button" disabled={!groups.length} title={tr("В каждой группе останется самый старый файл", "The oldest file in each group will remain")} onClick={() => setTicked(new Set(extra(groups)))}>{tr("Отметить лишние", "Select duplicates")}</button>
+        <button className="tm-button" disabled={!chosen.length} onClick={() => setTicked(new Set())}>{tr("Снять отметки", "Clear selection")}</button>
+        <button className="tm-button is-main" disabled={!chosen.length} onClick={() => remove(chosen.map((c) => c.path))}>{tr("Удалить", "Delete")}{chosen.length > 0 && `: ${chosen.length} (${bytes(chosen.reduce((s, c) => s + c.size, 0))})`}</button>
       </div>
       <div className="tm-scroll fx-twins">
         {groups.slice(0, most).map((g) => {
@@ -57,15 +58,15 @@ export function Twins({ folder, gone, tick, show, remove, onError }: Props) {
                   <input type="checkbox" checked={ticked.has(path)} disabled={!ticked.has(path) && free < 2} onChange={() => toggle(path)} />
                   <span title={path}>{nameOf(path)}<small>{parentOf(path)}</small></span>
                   <small>{when(modified)}</small>
-                  <button className="link" onClick={(e) => { e.preventDefault(); show(path); }}>Показать</button>
+                  <button className="link" onClick={(e) => { e.preventDefault(); show(path); }}>{tr("Показать", "Show")}</button>
                 </label>
               ))}
-              {g.files.length > FILES && <small>и ещё {g.files.length - FILES}</small>}
+              {g.files.length > FILES && <small>{tr(`и ещё ${g.files.length - FILES}`, `and ${g.files.length - FILES} more`)}</small>}
             </section>
           );
         })}
-        {groups.length > most && <button className="tm-button" onClick={() => setMost(most + PAGE)}>Показать ещё</button>}
-        {same && !groups.length && <p className="tm-empty">Сравниваются файлы от 100 КБ, кроме папок Windows и программ</p>}
+        {groups.length > most && <button className="tm-button" onClick={() => setMost(most + PAGE)}>{tr("Показать ещё", "Show more")}</button>}
+        {same && !groups.length && <p className="tm-empty">{tr("Сравниваются файлы от 100 КБ, кроме папок Windows и программ", "Files of at least 100 KB are compared, excluding Windows and program folders")}</p>}
       </div>
     </div>
   );

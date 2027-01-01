@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -17,6 +17,7 @@ use crate::linux::{hotkeys, settings as os};
 
 use crate::data::DataDir;
 use crate::island;
+use crate::i18n::{self, Locale};
 use crate::taskbar::{self, Dock};
 
 #[cfg(windows)]
@@ -51,6 +52,8 @@ const HOTKEYS: [(&str, &str); 20] = [
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    pub language: Locale,
+    pub island_enabled: bool,
     pub autostart: bool,
     pub hide_fullscreen: bool,
     pub auto_hide: bool,
@@ -148,6 +151,8 @@ pub struct Settings {
     /// Свой цвет острова «#rrggbb»; пусто — цвет темы.
     pub island_color: String,
     pub through_opacity: u32,
+    /// Размытый фон острова, панели задач и больших окон.
+    pub blur: bool,
     pub open_delay: u32,
     pub close_delay: u32,
     pub show_clock: bool,
@@ -202,6 +207,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Locale::Ru,
+            island_enabled: true,
             autostart: false,
             hide_fullscreen: true,
             auto_hide: false,
@@ -275,6 +282,7 @@ impl Default for Settings {
             shape: "notch".into(),
             island_color: String::new(),
             through_opacity: 45,
+            blur: false,
             open_delay: 150,
             close_delay: 350,
             show_clock: true,
@@ -373,10 +381,41 @@ impl Settings {
 
 /// По нему своя панель задач узнаёт единственное окно программы, которому нужна кнопка.
 pub const WINDOW_TITLE: &str = "CorpaIs — настройки";
+pub const WINDOW_TITLE_EN: &str = "CorpaIs — Settings";
+#[cfg(windows)]
+pub fn is_settings_title(title: &str) -> bool {
+    title == WINDOW_TITLE || title == WINDOW_TITLE_EN
+}
 
 pub struct Current(pub Mutex<Settings>);
+
+/// The native gate is authoritative even when a hidden webview still has an old snapshot.
+pub fn island_enabled(app: &AppHandle) -> bool {
+    app.try_state::<Current>()
+        .and_then(|state| state.0.lock().ok().map(|settings| settings.island_enabled))
+        .unwrap_or(false)
+}
+
+/// Shortcuts whose only purpose is manipulating or opening the island.
+/// Recording, dictation, clipboard paste, capture and system actions remain usable.
+pub fn island_only_action(action: &str) -> bool {
+    matches!(action, "toggle" | "command" | "history" | "chat" | "voice-command"
+        | "through" | "auto-hide" | "pill-style" | "fullscreen-hide" | "theme")
+}
+
+fn available_hotkeys(hotkeys: &BTreeMap<String, String>, enabled: bool) -> BTreeMap<String, String> {
+    hotkeys.iter().filter(|(action, _)| enabled || !island_only_action(action))
+        .map(|(action, keys)| (action.clone(), keys.clone())).collect()
+}
 // Serialize file writes and settings events across the taskbar and settings windows.
 static SETTINGS_WRITES: Mutex<()> = Mutex::new(());
+// A preference edit must not seize keys already yielded to a full-screen app
+// or paused while the user is assigning a shortcut in Settings.
+static HOTKEYS_PAUSED: AtomicBool = AtomicBool::new(false);
+static HOTKEYS_YIELDED: AtomicBool = AtomicBool::new(false);
+// Startup calls this before watchers exist; subsequent registration/release runs
+// off the UI thread, so one binding update cannot interleave with another.
+static HOTKEY_BINDINGS: Mutex<()> = Mutex::new(());
 
 pub fn load(dir: &DataDir) -> Settings {
     fs::read(dir.0.join("settings.json"))
@@ -412,15 +451,21 @@ fn register_hotkeys(
     hotkeys: &BTreeMap<String, String>,
     run: fn(&AppHandle, String),
 ) -> Vec<String> {
+    let _bindings = HOTKEY_BINDINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if !hotkeys_allowed(HOTKEYS_PAUSED.load(Ordering::Acquire), HOTKEYS_YIELDED.load(Ordering::Acquire)) {
+        let _ = release_hotkeys_unlocked(app);
+        return Vec::new();
+    }
+    let hotkeys = available_hotkeys(hotkeys, island_enabled(app));
     #[cfg(target_os = "linux")]
     if crate::linux::wayland() {
-        hotkeys::register(app, hotkeys, run);
+        hotkeys::register(app, &hotkeys, run);
         return Vec::new();
     }
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
     let mut failed = Vec::new();
-    for (action, keys) in hotkeys {
+    for (action, keys) in &hotkeys {
         if keys.is_empty() {
             continue;
         }
@@ -465,6 +510,11 @@ pub fn yields_hotkeys(app: &AppHandle) -> bool {
 }
 
 fn release_hotkeys(app: &AppHandle) -> Result<(), String> {
+    let _bindings = HOTKEY_BINDINGS.lock().unwrap_or_else(|e| e.into_inner());
+    release_hotkeys_unlocked(app)
+}
+
+fn release_hotkeys_unlocked(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if crate::linux::wayland() {
         hotkeys::unregister();
@@ -474,7 +524,10 @@ fn release_hotkeys(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Отдаёт клавиши программе на весь экран и забирает их обратно.
+fn hotkeys_allowed(paused: bool, yielded: bool) -> bool { !paused && !yielded }
+
 pub fn set_hotkeys_active(app: &AppHandle, active: bool) {
+    HOTKEYS_YIELDED.store(!active, Ordering::Release);
     if !active {
         let _ = release_hotkeys(app);
     } else if let Some(settings) = current(app) {
@@ -522,7 +575,7 @@ fn sync_snow(app: &AppHandle, on: bool) {
                 return Ok(());
             };
             let window = WebviewWindowBuilder::new(&app, "snow", WebviewUrl::App("index.html".into()))
-                .title("CorpaIs — снег")
+                .title(i18n::tr("CorpaIs — снег", "CorpaIs — Snow"))
                 .decorations(false)
                 .transparent(true)
                 .shadow(false)
@@ -565,9 +618,9 @@ pub fn screen_snow(app: &AppHandle, on: bool) {
 pub fn apply(app: &AppHandle, settings: &Settings) -> Result<Vec<String>, String> {
     let window = app
         .get_webview_window("island")
-        .ok_or("окно острова не создано")?;
+        .ok_or(i18n::tr("окно острова не создано", "The island window has not been created"))?;
     place(&window, settings)?;
-    crate::volkeys::set_enabled(settings.popups && settings.ev_volume && settings.volume_only_island);
+    refresh_volume_hook(app);
     window
         .set_content_protected(!settings.show_in_capture)
         .map_err(|e| e.to_string())?;
@@ -590,6 +643,10 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
         // snapshot from another monitor cannot undo a completed move.
         settings.dock.tray_shown.clone_from(&current.dock.tray_shown);
         settings.dock.tray_hidden.clone_from(&current.dock.tray_hidden);
+        settings.dock.keep_pin_groups(&current.dock);
+        // Язык также меняется отдельной командой; старый снимок не отменяет выбор.
+        settings.language = current.language;
+        settings.island_enabled = current.island_enabled;
         let changed = current.autostart != settings.autostart;
         *current = settings.clone();
         changed
@@ -603,6 +660,141 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
     drop(write);
     taskbar::changed(&app);
     apply(&app, &settings)
+}
+
+/// Narrow, atomic language edit; safe when another open window has an older
+/// full Settings snapshot. No shell, window-placement or hotkey changes.
+#[tauri::command(async)]
+pub fn settings_set_language(language: String, app: AppHandle) -> Result<(), String> {
+    let language = Locale::from_code(&language)
+        .ok_or_else(|| i18n::tr("Неизвестный язык", "Unknown language").to_string())?;
+    let _write = SETTINGS_WRITES.lock().map_err(|e| e.to_string())?;
+    let state = app.state::<Current>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    if current.language != language {
+        let mut next = current.clone();
+        next.language = language;
+        let path = app.state::<DataDir>().0.join("settings.json");
+        let temporary = path.with_extension("language.tmp");
+        let data = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
+        let result = fs::write(&temporary, data).and_then(|_| fs::rename(&temporary, &path));
+        if let Err(error) = result {
+            let _ = fs::remove_file(&temporary);
+            return Err(error.to_string());
+        }
+        *current = next;
+    }
+    let next = current.clone();
+    i18n::set(language);
+    drop(current);
+    // Keep write serialization through emit; other settings cannot be published
+    // out of order. Native menu methods dispatch to the main event thread.
+    app.emit("settings", &next).map_err(|e| e.to_string())?;
+    drop(_write);
+    crate::refresh_native_language(&app);
+    Ok(())
+}
+
+/// Independent island switch, durable and immune to older full-setting snapshots.
+#[tauri::command(async)]
+pub fn settings_set_island_enabled(enabled: bool, app: AppHandle) -> Result<(), String> {
+    let _write = SETTINGS_WRITES.lock().map_err(|e| e.to_string())?;
+    let state = app.state::<Current>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    if current.island_enabled != enabled {
+        let mut next = current.clone();
+        next.island_enabled = enabled;
+        let path = app.state::<DataDir>().0.join("settings.json");
+        let temporary = path.with_extension("island.tmp");
+        let data = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
+        let result = fs::write(&temporary, data).and_then(|_| fs::rename(&temporary, &path));
+        if let Err(error) = result {
+            let _ = fs::remove_file(&temporary);
+            return Err(error.to_string());
+        }
+        *current = next;
+    }
+    let next = current.clone();
+    drop(current);
+    app.emit("settings", &next).map_err(|e| e.to_string())?;
+    drop(_write);
+
+    // Re-read authoritative state; a delayed application of another window's
+    // snapshot must neither re-enable the volume hook nor reveal the island.
+    refresh_volume_hook(&app);
+    if let Some(settings) = current_settings(&app) {
+        if !settings.island_enabled {
+            crate::agents::release_waiters(&app.state::<DataDir>());
+            if let Some(window) = app.get_webview_window("island") {
+                island::deactivate(&window)?;
+            }
+        }
+        register_hotkeys(&app, &settings.hotkeys, crate::run_hotkey);
+    }
+    crate::refresh_island_menu(&app);
+    Ok(())
+}
+
+fn current_settings(app: &AppHandle) -> Option<Settings> { current(app) }
+
+fn refresh_volume_hook(app: &AppHandle) {
+    if let Ok(settings) = app.state::<Current>().0.lock() {
+        crate::volkeys::set_enabled(settings.island_enabled && settings.popups && settings.ev_volume && settings.volume_only_island);
+    }
+}
+
+#[cfg(any(windows, test))]
+fn persist_pin_settings(path: &std::path::Path, next: &Settings) -> Result<(), String> {
+    let temporary = path.with_extension("pins.tmp");
+    let data = serde_json::to_vec_pretty(next).map_err(|e| e.to_string())?;
+    let result = fs::write(&temporary, data).and_then(|_| fs::rename(&temporary, path));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+/// Persist one pin mutation against the latest state under the same ordered
+/// write lock used by settings, language, island and tray edits.
+#[cfg(windows)]
+pub fn save_pin_edit(
+    app: &AppHandle,
+    scope: taskbar::config::PinScope,
+    operation: taskbar::config::PinOperation,
+    native: Option<Result<Vec<taskbar::Pin>, String>>,
+) -> Result<(), String> {
+    use taskbar::config::{PinError, PinOperation, PinScope};
+    let _write = SETTINGS_WRITES.lock().map_err(|e| e.to_string())?;
+    let state = app.state::<Current>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    // Another window may have imported or explicitly added pins while the
+    // native read ran. Only surface its error if we still require that read.
+    let native = if scope == PinScope::Taskbar && matches!(operation, PinOperation::Import)
+        && !current.dock.imported && current.dock.pins.is_empty()
+    {
+        native.transpose()?
+    } else {
+        None
+    };
+    let mut next = current.clone();
+    let changed = next.dock.edit_pins(scope, operation, native).map_err(|e| match e {
+        PinError::InvalidTarget => i18n::tr("Неверная цель ярлыка", "Invalid shortcut target"),
+        PinError::Full => i18n::tr("В этой группе уже 60 закреплений", "This group already contains 60 pins"),
+        PinError::Missing => i18n::tr("Список закреплений изменился. Повторите действие", "The pin list changed. Try again"),
+        PinError::Ambiguous => i18n::tr("Несколько совпадающих закреплений. Выберите точный ярлык", "Several pins match. Choose the exact shortcut"),
+        PinError::ImportScope => i18n::tr("Закрепления Windows можно импортировать только в панель задач", "Windows taskbar pins can only be imported to the taskbar"),
+        PinError::ImportUnavailable => i18n::tr("Не удалось прочитать закрепления Windows. Повторите импорт", "Could not read Windows taskbar pins. Retry import"),
+    }.to_string())?;
+    if changed {
+        let path = app.state::<DataDir>().0.join("settings.json");
+        persist_pin_settings(&path, &next)?;
+        *current = next.clone();
+    }
+    drop(current);
+    // Emit even on idempotent no-op so stale renderers receive the actual lists.
+    // Pin-only edits don't need to reconfigure taskbar, island or hotkeys.
+    app.emit("settings", &next).map_err(|e| e.to_string())
 }
 
 /// Placement is a narrow edit to the current settings (not a stale copy of
@@ -624,6 +816,7 @@ pub fn save_tray_choice(app: &AppHandle, keys: Vec<String>, shown: bool) -> Resu
 /// Пока окно настроек ждёт новое сочетание, старые не должны срабатывать.
 #[tauri::command(async)]
 pub fn hotkeys_pause(paused: bool, app: AppHandle) -> Result<(), String> {
+    HOTKEYS_PAUSED.store(paused, Ordering::Release);
     if paused {
         return release_hotkeys(&app);
     }
@@ -658,7 +851,7 @@ pub fn open_window(app: &AppHandle) -> Result<(), String> {
         return window.set_focus().map_err(|e| e.to_string());
     }
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
-        .title(WINDOW_TITLE)
+        .title(i18n::tr(WINDOW_TITLE, WINDOW_TITLE_EN))
         // В Windows заголовок рисует само окно настроек. Системное
         // изменение размера, тень и ограничения размеров сохраняются.
         .decorations(!cfg!(windows))
@@ -705,7 +898,47 @@ pub fn quit(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pin_settings_write_atomically_and_keep_legacy_preferences() {
+        use crate::taskbar::config::{Pin, PinOperation, PinScope};
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let folder = std::env::temp_dir().join(format!("corpais-pins-test-{}-{stamp}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("settings.json");
+        fs::write(&path, r#"{"language":"en","scale":140,"dock":{"pins":[{"target":"old"}],"startPins":[]}}"#).unwrap();
+        let mut saved: Settings = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        saved.dock.edit_pins(PinScope::Search, PinOperation::Add { pin: Pin { target: "new".into(), ..Pin::default() } }, None).unwrap();
+        persist_pin_settings(&path, &saved).unwrap();
+        let restored: Settings = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(restored.language, Locale::En);
+        assert_eq!(restored.scale, 140);
+        assert_eq!(restored.dock.pins[0].target, "old");
+        assert!(restored.dock.start_pins.is_empty());
+        assert_eq!(restored.dock.search_pins[0].target, "new");
+        let blocked = folder.join("blocked.json");
+        fs::create_dir(&blocked).unwrap();
+        assert!(persist_pin_settings(&blocked, &saved).is_err());
+        assert!(blocked.is_dir());
+        assert!(!blocked.with_extension("pins.tmp").exists());
+        fs::remove_dir(blocked).unwrap();
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(folder).unwrap();
+    }
+
     use super::*;
+
+    #[test]
+    fn unknown_language_does_not_discard_other_preferences() {
+        let loaded: Settings = serde_json::from_str(r#"{"language":null,"scale":120,"autostart":true}"#).unwrap();
+        assert_eq!(loaded.language, Locale::Ru);
+        assert_eq!(loaded.scale, 120);
+        assert!(loaded.autostart);
+        let english: Settings = serde_json::from_str(r#"{"language":"en","scale":140}"#).unwrap();
+        let data = serde_json::to_string(&english).unwrap();
+        let restored: Settings = serde_json::from_str(&data).unwrap();
+        assert_eq!(restored.language, Locale::En);
+        assert_eq!(restored.scale, 140);
+    }
 
     #[test]
     fn old_files_get_new_defaults_and_bad_values_are_fixed() {
@@ -713,9 +946,47 @@ mod tests {
             serde_json::from_str(r#"{"scale": 900, "hotkeys": {"toggle": "ctrl+shift+x", "gone": "f1"}}"#)
                 .unwrap();
         let fixed = saved.sanitize();
+        assert_eq!(fixed.language, Locale::Ru);
         assert_eq!(fixed.scale, 200);
         assert_eq!(fixed.hotkeys["toggle"], "ctrl+shift+x");
         assert_eq!(fixed.hotkeys["command"], "alt+space");
         assert!(!fixed.hotkeys.contains_key("gone"));
+    }
+}
+
+#[cfg(test)]
+mod island_switch_tests {
+    use super::*;
+    #[test]
+    fn legacy_defaults_and_disabled_setting_round_trip() {
+        let legacy: Settings = serde_json::from_str(r#"{"autostart":true,"language":"en","dock":{"enabled":true}}"#).unwrap();
+        assert!(legacy.island_enabled);
+        let mut changed = legacy.clone();
+        changed.island_enabled = false;
+        let saved = serde_json::to_string(&changed).unwrap();
+        let restored: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!restored.island_enabled);
+        assert!(restored.autostart);
+        assert!(restored.dock.enabled);
+        assert_eq!(restored.language, Locale::En);
+    }
+    #[test]
+    fn reapplying_preferences_does_not_override_fullscreen_or_capture_pause() {
+        assert!(hotkeys_allowed(false, false));
+        assert!(!hotkeys_allowed(true, false));
+        assert!(!hotkeys_allowed(false, true));
+        assert!(!hotkeys_allowed(true, true));
+    }
+    #[test]
+    fn disabled_island_releases_visual_hotkeys_only() {
+        let settings = Settings::default();
+        let active = available_hotkeys(&settings.hotkeys, false);
+        for action in ["command", "toggle", "history", "chat", "voice-command"] {
+            assert!(!active.contains_key(action));
+        }
+        for action in ["shot", "screen", "record", "voice", "paste-plain", "mic", "web-ai"] {
+            assert_eq!(active.get(action), settings.hotkeys.get(action));
+        }
+        assert_eq!(available_hotkeys(&settings.hotkeys, true), settings.hotkeys);
     }
 }

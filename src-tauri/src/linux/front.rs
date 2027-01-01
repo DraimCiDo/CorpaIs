@@ -152,7 +152,7 @@ fn start_kwin() -> Result<(), Box<dyn std::error::Error>> {
     let _: Result<bool, _> = scripting.call("unloadScript", &(PLUGIN,));
     let id: i32 = scripting.call("loadScript", &(path.to_string_lossy().as_ref(), PLUGIN))?;
     if id < 0 {
-        return Err("KWin не загрузил сценарий".into());
+        return Err(crate::i18n::tr("KWin не загрузил сценарий", "KWin did not load the script").into());
     }
     scripting.call::<_, _, ()>("start", &())?;
     Ok(())

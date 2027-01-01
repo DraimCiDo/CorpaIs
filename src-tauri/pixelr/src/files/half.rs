@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
 use super::archive::{self, Fail};
-use super::away::{FILES_AT_ONCE, Item, MOST_FILES, NOT_RIGHT, PIECE, Part, millis, read_at};
+use super::away::{FILES_AT_ONCE, Item, MOST_FILES, not_right as not_right_text, PIECE, Part, millis, read_at};
 use super::folder::long;
 
 /// What tells some bytes from others.
@@ -57,7 +57,7 @@ fn other(e: io::Error) -> Fail {
 }
 
 fn not_right() -> Fail {
-    Fail::Other(NOT_RIGHT.into())
+    Fail::Other(not_right_text().into())
 }
 
 /// How many parts a file comes in. An empty one has one, too.
@@ -98,7 +98,7 @@ fn leads_away<'a>(half: &Path, paths: impl Iterator<Item = (&'a PathBuf, &'a Ite
 
 /// Something else lies there than what had come.
 fn strange() -> Fail {
-    Fail::Other("То, что уже пришло, тем временем изменили: продолжить нельзя".into())
+    Fail::Other(crate::i18n::tr("То, что уже пришло, тем временем изменили: продолжить нельзя", "The downloaded data has since been changed: cannot resume").into())
 }
 
 /// Deletes one file of what came.

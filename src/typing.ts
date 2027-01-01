@@ -13,7 +13,7 @@ export async function startTyping(field: HTMLElement): Promise<void> {
     active = true;
     await call("set_typing", { on: true, giveBack: true });
   }
-  field.focus();
+  if (!island || active) field.focus();
 }
 
 /** `giveBack: false` — не возвращать фокус прежнему окну (запущена программа). */

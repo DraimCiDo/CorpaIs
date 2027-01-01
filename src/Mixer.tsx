@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // Строка громкости на «Главной»: громкость, устройство вывода, программы.
 import { useState } from "react";
 import { SlidersVertical, Volume2, VolumeX } from "lucide-react";
@@ -16,7 +17,7 @@ export function VolumeRow({ active, onError }: Props) {
   usePoll(async () => setDevices(await call("audio_devices")), 5000, active);
   usePoll(async () => setApps(await call("app_volumes")), 1500, active && apps !== null);
 
-  if (!volume) return <section className="card volume dim">Нет устройства вывода</section>;
+  if (!volume) return <section className="card volume dim">{tr("Нет устройства вывода", "No output device")}</section>;
 
   const change = (next: { level?: number; muted?: boolean }) => {
     setVolume({ ...volume, ...next });
@@ -32,26 +33,26 @@ export function VolumeRow({ active, onError }: Props) {
       className="card volume"
       onWheel={(e) => change({ level: Math.max(0, Math.min(100, volume.level - Math.sign(e.deltaY) * 2)) })}
     >
-      <button aria-label={volume.muted ? "Включить звук" : "Выключить звук"} onClick={() => change({ muted: !volume.muted })}>
+      <button aria-label={volume.muted ? tr("Включить звук", "Unmute") : tr("Выключить звук", "Mute")} onClick={() => change({ muted: !volume.muted })}>
         {volume.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
       </button>
       <input
         type="range"
-        aria-label="Громкость"
+        aria-label={tr("Громкость", "Volume")}
         min={0}
         max={100}
         value={volume.level}
         onChange={(e) => change({ level: Number(e.target.value), muted: false })}
       />
       <span className="dim">{volume.level}</span>
-      <button title="Громкость программ" aria-pressed={apps !== null} onClick={() => setApps(apps ? null : [])}>
+      <button title={tr("Громкость программ", "App volumes")} aria-pressed={apps !== null} onClick={() => setApps(apps ? null : [])}>
         <SlidersVertical size={16} />
       </button>
       {devices && devices.outputs.length > 0 ? (
         <Select
           enabled={active}
           className="device"
-          label="Куда идёт звук"
+          label={tr("Куда идёт звук", "Audio output")}
           title={volume.device}
           value={devices.outputs.find((d) => d.default)?.id ?? ""}
           options={devices.outputs.map((d) => [d.id, d.name] as const)}
@@ -67,14 +68,14 @@ export function VolumeRow({ active, onError }: Props) {
 
       {apps !== null && (
         <div className="app-mixer" onWheel={(e) => e.stopPropagation()}>
-          {apps.length === 0 && <p className="dim">Никто сейчас не звучит</p>}
+          {apps.length === 0 && <p className="dim">{tr("Никто сейчас не звучит", "No apps playing audio")}</p>}
           {apps.map((a) => (
             <div key={a.pid}>
-              <button aria-label={`Звук: ${a.name}`} onClick={() => app(a.pid, { muted: !a.muted })}>
+              <button aria-label={tr(`Звук: ${a.name}`, `Sound: ${a.name}`)} onClick={() => app(a.pid, { muted: !a.muted })}>
                 {a.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
               </button>
               <span className="line">{a.name}</span>
-              <input type="range" aria-label={`Громкость: ${a.name}`} min={0} max={100} value={a.level} onChange={(e) => app(a.pid, { level: Number(e.target.value) })} />
+              <input type="range" aria-label={tr(`Громкость: ${a.name}`, `Volume: ${a.name}`)} min={0} max={100} value={a.level} onChange={(e) => app(a.pid, { level: Number(e.target.value) })} />
               <span className="dim">{a.level}</span>
             </div>
           ))}

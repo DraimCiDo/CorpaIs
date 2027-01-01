@@ -26,7 +26,7 @@ pub fn open_window(app: &AppHandle, folder: Option<String>) -> Result<(), String
         *first = folder;
     }
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Файлы CorpaIs")
+        .title(crate::i18n::tr("Файлы CorpaIs", "CorpaIs Files"))
         .inner_size(1180.0, 760.0)
         .min_inner_size(760.0, 480.0)
         .center()

@@ -29,14 +29,14 @@ pub fn replay_state() -> Option<ReplayState> {
 #[tauri::command]
 pub fn replay_control(action: String) -> Result<(), String> {
     if !COMMANDS.contains(&action.as_str()) {
-        return Err("Неизвестная команда".into());
+        return Err(crate::i18n::tr("Неизвестная команда", "Unknown command").into());
     }
     send(&action)
 }
 
 #[cfg(not(windows))]
 fn send(_: &str) -> Result<(), String> {
-    Err("ReplayLite работает только в Windows".into())
+    Err(crate::i18n::tr("ReplayLite работает только в Windows", "ReplayLite is available only on Windows").into())
 }
 
 #[cfg(not(windows))]
@@ -111,7 +111,7 @@ mod windows_pipe {
             .ok()
             .and_then(|out| out.as_ref().map(|out| out.try_send(format!("{{\"do\":\"{action}\"}}\n"))))
             .and_then(Result::ok)
-            .ok_or_else(|| "ReplayLite не запущен".into())
+            .ok_or_else(|| crate::i18n::tr("ReplayLite не запущен", "ReplayLite is not running").into())
     }
 
     fn wanted(app: &AppHandle) -> bool {

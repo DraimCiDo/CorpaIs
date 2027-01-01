@@ -110,7 +110,7 @@ fn plan(app: &AppHandle, wishes: &Wishes, path: &Path) -> Result<(&'static str, 
         let monitor = app
             .primary_monitor()
             .map_err(|e| e.to_string())?
-            .ok_or("Монитор не найден")?;
+            .ok_or(crate::i18n::tr("Монитор не найден", "Monitor not found"))?;
         // Кодировщику нужны чётные стороны.
         let size = format!("{}x{}", monitor.size().width & !1, monitor.size().height & !1);
         let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
@@ -123,7 +123,7 @@ fn plan(app: &AppHandle, wishes: &Wishes, path: &Path) -> Result<(&'static str, 
         args.extend(text(&["-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p", &file]));
         return Ok(("ffmpeg", args));
     }
-    Err("Для записи экрана установите gpu-screen-recorder".into())
+    Err(crate::i18n::tr("Для записи экрана установите gpu-screen-recorder", "Install gpu-screen-recorder for screen recording").into())
 }
 
 #[tauri::command(async)]
@@ -163,8 +163,8 @@ pub fn record_start(app: AppHandle, recorder: State<'_, Recorder>) -> Result<(),
     thread::sleep(Duration::from_millis(800));
     if child.try_wait().map_err(|e| e.to_string())?.is_some() {
         let text = errors.lock().map(|t| t.clone()).unwrap_or_default();
-        let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("причина неизвестна");
-        return Err(format!("{program} не начал запись: {last}"));
+        let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(crate::i18n::tr("причина неизвестна", "unknown reason"));
+        return Err(crate::trf!("{program} не начал запись: {last}", "{program} did not start recording: {last}"));
     }
     *active = Some(Active { program, child, path });
     Ok(())
@@ -184,16 +184,17 @@ fn stop(mut active: Active) -> Result<PathBuf, String> {
         if Instant::now() > until {
             let _ = active.child.kill();
             let _ = active.child.wait();
-            return Err("Запись не завершилась вовремя".into());
+            return Err(crate::i18n::tr("Запись не завершилась вовремя", "Recording did not finish in time").into());
         }
         thread::sleep(Duration::from_millis(100));
     };
     if std::fs::metadata(&active.path).map_or(0, |m| m.len()) == 0 {
-        return Err("Файл записи не появился".into());
+        return Err(crate::i18n::tr("Файл записи не появился", "Recording file was not created").into());
     }
     if !finished_well(active.program, status) {
-        return Err(format!(
+        return Err(crate::trf!(
             "{} завершился с ошибкой, запись может быть повреждена: {}",
+            "{} exited with an error; the recording may be corrupted: {}",
             active.program,
             active.path.display()
         ));
@@ -205,7 +206,7 @@ fn stop(mut active: Active) -> Result<PathBuf, String> {
 #[tauri::command(async)]
 pub fn record_stop(recorder: State<'_, Recorder>) -> Result<String, String> {
     let active = recorder.0.lock().map_err(|e| e.to_string())?.take();
-    let path = stop(active.ok_or("Запись не идёт")?)?;
+    let path = stop(active.ok_or(crate::i18n::tr("Запись не идёт", "No recording in progress"))?)?;
     Ok(path.to_string_lossy().into_owned())
 }
 

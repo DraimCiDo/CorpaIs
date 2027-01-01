@@ -31,14 +31,14 @@ fn recognize(png: &[u8]) -> Result<String, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut input = child.stdin.take().ok_or("Не удалось передать картинку")?;
+    let mut input = child.stdin.take().ok_or(crate::i18n::tr("Не удалось передать картинку", "Could not pass the image"))?;
     let data = png.to_vec();
     // Пишет отдельный поток: иначе полные буферы остановят обе программы.
     let writer = thread::spawn(move || input.write_all(&data));
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let _ = writer.join();
     if !out.status.success() {
-        return Err("Tesseract не смог прочитать картинку".into());
+        return Err(crate::i18n::tr("Tesseract не смог прочитать картинку", "Tesseract could not read the image").into());
     }
     Ok(String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -52,7 +52,7 @@ fn recognize(png: &[u8]) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn ocr(request: Request<'_>) -> Result<String, String> {
     let InvokeBody::Raw(png) = request.body() else {
-        return Err("Ожидалась картинка".into());
+        return Err(crate::i18n::tr("Ожидалась картинка", "An image was expected").into());
     };
     recognize(png)
 }

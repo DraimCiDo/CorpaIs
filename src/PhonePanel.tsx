@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 import { useEffect, useState } from "react";
 import { QrCode } from "lucide-react";
 import QRCode from "qrcode";
@@ -32,15 +33,15 @@ export function PhonePanel({ onError }: { onError: (message: string) => void }) 
 
   return (
     <aside className={url ? "card phone is-on" : "card phone"}>
-      {url && qr ? <img src={qr} alt="QR-код с адресом для телефона" /> : <span className="phone-badge"><QrCode size={18} /></span>}
+      {url && qr ? <img src={qr} alt={tr("QR-код с адресом для телефона", "QR code for the phone")} /> : <span className="phone-badge"><QrCode size={18} /></span>}
       <span className="body-text">
-        <strong>{url ? "Наведите камеру телефона" : "Передать по Wi-Fi"}</strong>
+        <strong>{url ? tr("Наведите камеру телефона", "Scan with your phone camera") : tr("Передать по Wi-Fi", "Transfer over Wi-Fi")}</strong>
         <span className="dim">
-          {url ? "Файлы с полки можно скачать, фото и текст — прислать сюда. Только домашняя сеть: связь не шифруется" : "Фото, файлы и текст по QR-коду, без приложений"}
+          {url ? tr("Файлы с полки можно скачать, фото и текст — прислать сюда. Только домашняя сеть: связь не шифруется", "Download files from the shelf or send photos and text here. Home network only: connection is not encrypted") : tr("Фото, файлы и текст по QR-коду, без приложений", "Photos, files and text by QR code, no app needed")}
         </span>
-        {url && <button className="link" title={url} onClick={() => void call("copy_text", { text: url })}>Копировать адрес</button>}
+        {url && <button className="link" title={url} onClick={() => void call("copy_text", { text: url })}>{tr("Копировать адрес", "Copy address")}</button>}
       </span>
-      <button className={url ? "phone-open" : "phone-main"} onClick={() => void toggle()}>{url ? "Отключить" : "Включить"}</button>
+      <button className={url ? "phone-open" : "phone-main"} onClick={() => void toggle()}>{url ? tr("Отключить", "Disable") : tr("Включить", "Enable")}</button>
     </aside>
   );
 }

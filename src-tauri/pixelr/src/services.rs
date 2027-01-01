@@ -140,7 +140,7 @@ pub fn is_needed(name: &str) -> bool {
 /// From now on it starts like this. Takes an administrator.
 pub fn set_start(name: &str, start: Start) -> Result<()> {
     if is_needed(name) && start != Start::Automatic {
-        return Err(windows::core::Error::new(E_ACCESSDENIED, "Без этой службы Windows не запустится"));
+        return Err(windows::core::Error::new(E_ACCESSDENIED, crate::i18n::tr("Без этой службы Windows не запустится", "Windows cannot start without this service")));
     }
     let scm = manager(SC_MANAGER_CONNECT)?;
     let service = Handle(unsafe { OpenServiceW(scm.0, &HSTRING::from(name), SERVICE_CHANGE_CONFIG)? });
@@ -166,7 +166,7 @@ pub fn restart(name: &str) -> Result<()> {
     let end = std::time::Instant::now() + LONGEST;
     while all().iter().any(|s| s.name == name && s.state != State::Stopped) {
         if std::time::Instant::now() > end {
-            return Err(windows::core::Error::new(E_FAIL, "Служба ещё не остановилась, поэтому не запущена снова"));
+            return Err(windows::core::Error::new(E_FAIL, crate::i18n::tr("Служба ещё не остановилась, поэтому не запущена снова", "The service has not yet stopped, so it was not restarted")));
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }

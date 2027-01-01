@@ -10,11 +10,13 @@ import type { Front } from "./behavior";
 import type { Day } from "./screenTime";
 import type { ServiceId } from "./services";
 import type { DockState, TaskTarget, Pin } from "./dock/groups";
+import type { PinScope, PinOperation } from "./dock/pinModel";
 import type * as Manager from "./taskmgr/model";
 import type * as Past from "./taskmgr/history";
 import type * as Explorer from "./files/model";
 import type { Same } from "./files/groups";
 import type * as Pairs from "./files/pairs";
+import type * as Glass from "./glass";
 import type * as Transfers from "./files/transfer";
 import type { SpaceMap } from "./files/treemap";
 
@@ -61,7 +63,7 @@ export type ReplayState = {
 export type Found = { name: string; target: string; game_url?: string };
 export type SearchHit = Found & { rank: number };
 export type DeepSearchStatus = { supported: boolean; ready: boolean; phase: "off" | "loading" | "building" | "ready" | "error" | "cancelling"; roots: string[]; rows: number; examined: number; skipped: number; partial: boolean; revision: number; error: string | null };
-export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; dark: boolean };
+export type Switches = { wifi: boolean | null; bluetooth: boolean | null; network: string; wifiName?: string | null; energySaver?: boolean | null; dark: boolean };
 export type Device = { name: string; connected: boolean; battery: number | null };
 export type Screen = { name: string; level: number };
 export type Load = { cpu: number; memory: number; gpu: number | null; down: number; up: number };
@@ -206,9 +208,11 @@ type Commands = {
   dock_tray_place: [{ id: string; key: string; shown: boolean }, void];
   dock_pin: [{ name: string; target: string }, Pin];
   dock_windows_pins: [undefined, Pin[]];
+  dock_pins_update: [{ scope: PinScope; operation: PinOperation }, void];
   dock_system: [{ what: "start" | "search" | "desktop" | "network" | "sound" | "clock" | "taskmgr" }, void];
   dock_watch_outside: [{ on: boolean; dragging?: boolean; revision?: number }, void];
-  start_toggle: [{ view: "start" | "search"; x: number; inset: number }, void];
+  start_toggle: [{ view: "start" | "search"; x: number; inset: number; viewport: DockViewport }, void];
+  start_reposition: [{ x: number; inset: number; viewport: DockViewport }, void];
   start_view: [undefined, "start" | "search"];
   start_hidden: [undefined, void];
   recent_files: [undefined, Recent[]];
@@ -221,6 +225,8 @@ type Commands = {
   switcher_mouse: [{ action: "pick" | "close" | "next" | "back" | "cancel"; id: number }, void];
   all_apps: [undefined, Found[]];
   set_hit_area: [{ area: Rect }, void];
+  glass_ready: [undefined, boolean];
+  glass_set: [{ shapes: Glass.GlassShape[]; fill: boolean }, void];
   set_typing: [{ on: boolean; giveBack: boolean }, void];
   load: [{ name: string }, string | null];
   save: [{ name: string; data: string }, void];
@@ -273,6 +279,8 @@ type Commands = {
   qbit_download: [undefined, TorrentDownload | null];
   settings_get: [undefined, Settings];
   settings_save: [{ settings: Settings }, string[]];
+  settings_set_language: [{ language: Settings["language"] }, void];
+  settings_set_island_enabled: [{ enabled: boolean }, void];
   settings_open: [undefined, void];
   hotkeys_pause: [{ paused: boolean }, void];
   monitors: [undefined, string[]];
@@ -335,7 +343,7 @@ export function call<K extends keyof Commands>(
 ): Promise<Commands[K][1]> {
   const payload = args[0] as Record<string, unknown> | undefined;
   return (inTauri ? invoke(command, payload) : mock(command, payload).then((value) => {
-    if (command === "dock_tray_place") announce("settings", answers.settings_get);
+    if (command === "dock_pins_update" || command === "dock_tray_place" || command === "settings_set_language" || command === "settings_set_island_enabled" || command === "settings_save") announce("settings", answers.settings_get);
     return value;
   })) as Promise<Commands[K][1]>;
 }

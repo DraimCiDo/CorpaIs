@@ -446,7 +446,7 @@ static SWITCHER: Mutex<Option<Switcher>> = Mutex::new(None);
 fn start(app: &AppHandle) -> Result<Switcher, String> {
     // Окно готовится заранее: по нажатию оно должно появиться сразу.
     if app.get_webview_window("switcher").is_none() {
-        super::overlay(app, "switcher", "CorpaIs — окна").map_err(|e| e.to_string())?;
+        super::overlay(app, "switcher", crate::i18n::tr("CorpaIs — окна", "CorpaIs — Windows")).map_err(|e| e.to_string())?;
     }
     let (sender, said) = mpsc::channel();
     *SAYS.lock().map_err(|e| e.to_string())? = Some(sender);
@@ -467,7 +467,7 @@ fn start(app: &AppHandle) -> Result<Switcher, String> {
         while GetMessageW(&mut message, None, 0, 0).as_bool() {}
         let _ = UnhookWindowsHookEx(installed);
     });
-    started.recv().ok().flatten().map(Switcher).ok_or("Windows не отдала Alt+Tab".into())
+    started.recv().ok().flatten().map(Switcher).ok_or(crate::i18n::tr("Windows не отдала Alt+Tab", "Windows did not pass through Alt+Tab").into())
 }
 
 /// Приводит переключатель к настройке.

@@ -63,7 +63,7 @@ pub fn input_stream(
         SampleFormat::I16 => build::<i16>(device, config, move |d| take(d)),
         SampleFormat::I32 => build::<i32>(device, config, move |d| take(d)),
         SampleFormat::U16 => build::<u16>(device, config, move |d| take(d)),
-        other => return Err(format!("Неподдерживаемый формат звука: {other}")),
+        other => return Err(crate::trf!("Неподдерживаемый формат звука: {other}", "Unsupported audio format: {other}")),
     }
     .map_err(|e| e.to_string())
 }
@@ -80,7 +80,7 @@ fn record(
     let open = || -> Result<cpal::Stream, String> {
         let device = cpal::default_host()
             .default_input_device()
-            .ok_or("Микрофон не найден")?;
+            .ok_or(crate::i18n::tr("Микрофон не найден", "Microphone not found"))?;
         let config = device.default_input_config().map_err(|e| e.to_string())?;
         let channels = usize::from(config.channels());
         let mut resampler = Resampler::new(config.sample_rate(), RATE, 1);
@@ -151,7 +151,7 @@ pub fn voice_start(app: AppHandle, voice: State<'_, Voice>) -> Result<(), String
 
 fn finish(voice: &Voice) -> Result<Vec<i16>, String> {
     let active = voice.0.lock().map_err(|e| e.to_string())?.take();
-    let active = active.ok_or("Запись не идёт")?;
+    let active = active.ok_or(crate::i18n::tr("Запись не идёт", "No recording in progress"))?;
     let _ = active.stop.send(());
     active.done.recv().map_err(|e| e.to_string())
 }
@@ -172,7 +172,7 @@ pub async fn voice_stop(
     let auto_insert = ai::read_config(&dir, ai::ISLAND)?.auto_insert;
     let samples = finish(&voice)?;
     if samples.len() < RATE as usize / 2 {
-        return Err("Слишком короткая запись".into());
+        return Err(crate::i18n::tr("Слишком короткая запись", "Recording is too short").into());
     }
     let config = ai::read_config(&dir, ai::ISLAND)?;
     let text = if ai::speaks_locally(&dir) {
@@ -184,7 +184,7 @@ pub async fn voice_stop(
         ai::transcribe(&dir, wav(&samples)?).await?
     };
     if text.is_empty() {
-        return Err("Речь не распознана".into());
+        return Err(crate::i18n::tr("Речь не распознана", "Speech was not recognized").into());
     }
     crate::clipboard::with_clipboard(|c| c.set_text(text.clone()))?;
     if auto_insert {

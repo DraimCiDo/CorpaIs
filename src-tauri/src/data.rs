@@ -11,7 +11,7 @@ pub struct DataDir(pub PathBuf);
 fn file(dir: &DataDir, name: &str) -> Result<PathBuf, String> {
     match name {
         "shelf" | "notes" | "schedule" | "weather" | "chat" => Ok(dir.0.join(format!("{name}.json"))),
-        _ => Err(format!("Неизвестные данные: {name}")),
+        _ => Err(crate::trf!("Неизвестные данные: {name}", "Unknown data: {name}")),
     }
 }
 

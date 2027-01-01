@@ -441,7 +441,7 @@ pub fn offer_again(book: &Book, note: &Note, tell: impl Fn(News) + Send + Sync +
 
 fn offer_in(net: Net, book: Book, files: Vec<PathBuf>, was: Option<&Note>, tell: impl Fn(News) + Send + Sync + 'static) -> io::Result<Offer> {
     let code = match was {
-        Some(note) => note.code().ok_or_else(|| io::Error::other("Код больше не прочитать"))?,
+        Some(note) => note.code().ok_or_else(|| io::Error::other(crate::i18n::tr("Код больше не прочитать", "The code can no longer be read")))?,
         None => Code::new()?,
     };
     let progress = Arc::new(Progress::default());
@@ -502,7 +502,7 @@ async fn serve(net: &Net, code: &Code, files: Vec<PathBuf>, sent: Sent, tell: Te
             // Without the internet it goes on trying: one may only have to wait.
             tokio::select! {
                 () = door.online() => {}
-                () = async { sleep(PATIENCE).await; (shop.tell)(News::Trouble("Этот компьютер не в сети".into())); door.online().await } => {}
+                () = async { sleep(PATIENCE).await; (shop.tell)(News::Trouble(crate::i18n::tr("Этот компьютер не в сети", "This computer is offline").into())); door.online().await } => {}
                 () = stopped(&shop.progress) => {}
             }
         }
@@ -571,7 +571,7 @@ fn list(files: &[PathBuf]) -> Result<Stock, String> {
     }
     let sent = serde_json::to_vec(&items).map_err(|e| e.to_string())?;
     if items.len() > MOST_FILES || sent.len() > LONGEST_LIST {
-        return Err("Слишком много файлов за один раз. Сначала упакуйте их в архив".into());
+        return Err(crate::i18n::tr("Слишком много файлов за один раз. Сначала упакуйте их в архив", "Too many files at once. Pack them into an archive first").into());
     }
     Ok(Stock { items, files, mark: mark(&sent), sent: shrunk(sent) })
 }
@@ -958,7 +958,9 @@ fn never(why: &str) -> Miss {
     Miss::Never(Fail::Other(why.into()))
 }
 
-pub(super) const NOT_RIGHT: &str = "Другой компьютер прислал что-то не то";
+pub(super) fn not_right() -> &'static str {
+    crate::i18n::tr("Другой компьютер прислал что-то не то", "The other computer returned an unexpected response")
+}
 
 /// Takes what waits behind the code into `dir`, and says what came. Nothing
 /// that is there is written over. What isn't whole waits in a folder of its own,
@@ -969,7 +971,7 @@ pub fn fetch(book: &Book, code: &Code, dir: &Path, progress: &Arc<Progress>, tel
 
 /// Goes on with one that was cut off.
 pub fn fetch_again(book: &Book, note: &Note, progress: &Arc<Progress>, tell: impl Fn(News) + Send + Sync + 'static) -> Result<Vec<PathBuf>, Fail> {
-    let code = note.code().ok_or_else(|| Fail::Other("Код больше не прочитать".into()))?;
+    let code = note.code().ok_or_else(|| Fail::Other(crate::i18n::tr("Код больше не прочитать", "The code can no longer be read").into()))?;
     fetch_in(Net::World, book.clone(), &code, &note.into, Some(note), progress, tell)
 }
 
@@ -977,7 +979,7 @@ fn fetch_in(net: Net, book: Book, code: &Code, dir: &Path, was: Option<&Note>, p
     let own = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("away").enable_all().build().map_err(|e| Fail::Other(e.to_string()))?;
     if was.is_some_and(|n| !n.is_here() && !n.into.is_dir()) {
         // Its drive is away: it can go on once that is back.
-        return Err(Fail::Other("Папки, куда это приходило, сейчас нет".into()));
+        return Err(Fail::Other(crate::i18n::tr("Папки, куда это приходило, сейчас нет", "The destination folder is currently missing").into()));
     }
     // Somebody may have thrown away what was here: then it begins anew.
     let was = was.filter(|n| if n.is_here() { true } else { book.forget(n.id); false });
@@ -1040,7 +1042,7 @@ fn fetch_in(net: Net, book: Book, code: &Code, dir: &Path, was: Option<&Note>, p
             }
             Err(match why {
                 Miss::Never(why) | Miss::Over(why) => why,
-                Miss::Line | Miss::OtherList => Fail::Other("Связь с другим компьютером прервалась".into()),
+                Miss::Line | Miss::OtherList => Fail::Other(crate::i18n::tr("Связь с другим компьютером прервалась", "The connection to the other computer was interrupted").into()),
             })
         }
     }
@@ -1126,7 +1128,7 @@ impl Taker {
                 Err(Miss::OtherList) => {
                     in_a_row += 1;
                     if in_a_row > CHANGES {
-                        return Err(never("Один из файлов там всё время меняется. Закройте там то, что им пользуется, и продолжите"));
+                        return Err(never(crate::i18n::tr("Один из файлов там всё время меняется. Закройте там то, что им пользуется, и продолжите", "One of the remote files keeps changing. Close the program using it on the other computer, then resume")));
                     }
                     if in_a_row > 1 {
                         sleep(LASTS).await;
@@ -1143,7 +1145,7 @@ impl Taker {
         let until = Instant::now() + LOOKS_FOR;
         loop {
             match self.reach().await {
-                Err(Miss::Line) if !waits && Instant::now() > until => return Err(never("С этим кодом сейчас никто ничего не передаёт. Открыт ли там CorpaIs?")),
+                Err(Miss::Line) if !waits && Instant::now() > until => return Err(never(crate::i18n::tr("С этим кодом сейчас никто ничего не передаёт. Открыт ли там CorpaIs?", "No transfer is currently using this code. Is CorpaIs open on the other computer?"))),
                 Err(Miss::Line) => sleep(TRIES_AGAIN).await,
                 line => return line,
             }
@@ -1170,7 +1172,7 @@ impl Taker {
     /// that lie here and may be as they are there.
     async fn ask_what(&self, line: &Connection, old: Option<Arc<Plan>>) -> Result<(Arc<Plan>, Vec<Part>), Miss> {
         let list = asked_for(line, &[LIST], LONGEST_LIST).await?;
-        let items = serde_json::from_slice::<Vec<Item>>(&list).map_err(|_| never(NOT_RIGHT))?;
+        let items = serde_json::from_slice::<Vec<Item>>(&list).map_err(|_| never(not_right()))?;
         let (noted, code, dir) = (self.noted.clone(), self.code.clone(), self.dir.clone());
         let made = blocking(move || {
             let of = mark(&list);
@@ -1257,7 +1259,7 @@ async fn compare_some(line: Connection, plan: Arc<Plan>, some: Vec<Part>, progre
     let asks: Vec<Part> = some.iter().zip(&mine).filter(|(_, m)| m.is_some()).map(|(p, _)| *p).collect();
     let theirs = if asks.is_empty() { Vec::new() } else { asked_for(&line, &Part::write(MARKS, &plan.mark, &asks), asks.len() * ONE).await? };
     if theirs.len() != asks.len() * ONE {
-        return Err(never(NOT_RIGHT));
+        return Err(never(not_right()));
     }
     blocking(move || {
         let mut theirs = theirs.chunks_exact(ONE);
@@ -1293,9 +1295,9 @@ async fn reach(net: &Net, me: &Endpoint, code: &Code) -> Result<Connection, Miss
 fn why(line: &Connection) -> Miss {
     match line.close_reason() {
         Some(ConnectionError::ApplicationClosed(c)) => match u32::try_from(c.error_code.into_inner()).unwrap_or(DONE) {
-            STOPPED => Miss::Over(Fail::Other("Там остановили передачу".into())),
-            WRONG_CODE => Miss::Over(Fail::Other("Код неверный".into())),
-            FULL => never("Эти файлы уже забирают слишком многие. Попробуйте позже"),
+            STOPPED => Miss::Over(Fail::Other(crate::i18n::tr("Там остановили передачу", "The transfer was stopped on the other computer").into())),
+            WRONG_CODE => Miss::Over(Fail::Other(crate::i18n::tr("Код неверный", "Invalid code").into())),
+            FULL => never(crate::i18n::tr("Эти файлы уже забирают слишком многие. Попробуйте позже", "Too many recipients are downloading these files. Try again later")),
             _ => Miss::Line,
         },
         _ => Miss::Line,
@@ -1322,9 +1324,9 @@ async fn asked_for(line: &Connection, what: &[u8], most: usize) -> Result<Vec<u8
         return Err(Miss::OtherList);
     }
     if kind == TROUBLE {
-        return Err(Miss::Never(Fail::Other(if all.is_empty() { NOT_RIGHT.into() } else { String::from_utf8_lossy(&all).chars().take(400).collect() })));
+        return Err(Miss::Never(Fail::Other(if all.is_empty() { not_right().into() } else { String::from_utf8_lossy(&all).chars().take(400).collect() })));
     }
-    grown(kind, all, most).ok_or_else(|| never(NOT_RIGHT))
+    grown(kind, all, most).ok_or_else(|| never(not_right()))
 }
 
 /// How many pieces are asked for at once: more as long as they come quickly,
@@ -1404,7 +1406,7 @@ impl Taker {
                     let size: usize = batch.iter().map(|p| p.len as usize).sum();
                     let data = asked_for(&line, &Part::write(PIECES, &plan.mark, &batch), size).await?;
                     if data.len() != size {
-                        return Err(never(NOT_RIGHT));
+                        return Err(never(not_right()));
                     }
                     gate.came_in(begun.elapsed());
                     let (own, count) = (plan.clone(), progress.clone());

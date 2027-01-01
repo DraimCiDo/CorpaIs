@@ -1,3 +1,4 @@
+import { tr } from "./islandI18n";
 // Экранное время: сводка по дням и подписи.
 export type Used = { name: string; path: string; seconds: number };
 export type Day = { day: string; programs: Used[] };
@@ -6,9 +7,9 @@ export const totalOf = (day?: Day) => day?.programs.reduce((sum, p) => sum + p.s
 
 export function duration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 1) return "меньше минуты";
+  if (minutes < 1) return tr("меньше минуты", "less than a minute");
   const hours = Math.floor(minutes / 60);
-  return [hours && `${hours} ч`, minutes % 60 && `${minutes % 60} мин`].filter(Boolean).join(" ");
+  return [hours && tr(`${hours} ч`, `${hours} h`), minutes % 60 && tr(`${minutes % 60} мин`, `${minutes % 60} min`)].filter(Boolean).join(" ");
 }
 
 const key = (date: Date) =>
@@ -26,5 +27,5 @@ export function lastWeek(days: Day[], today: Date): Day[] {
 export function change(now: number, before: number): string {
   if (before < 600) return "";
   const percent = Math.round((now / before - 1) * 100);
-  return percent === 0 ? "как вчера" : `${Math.abs(percent)} % ${percent > 0 ? "больше" : "меньше"}, чем вчера`;
+  return percent === 0 ? tr("как вчера", "same as yesterday") : tr(`${Math.abs(percent)} % ${percent > 0 ? tr("больше", "more") : tr("меньше", "less")}, чем вчера`, `${Math.abs(percent)}% ${percent > 0 ? tr("больше", "more") : tr("меньше", "less")} than yesterday`);
 }
