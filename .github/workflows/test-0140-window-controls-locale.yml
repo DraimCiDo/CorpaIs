@@ -1,0 +1,69 @@
+# Test build only. No signing key, release, upload to Releases or main writes.
+name: CorpaIs 0.14.0 controls language island and settings Windows TEST
+on:
+  push:
+    branches: ["dot/test-0140-window-controls-locale"]
+permissions:
+  contents: read
+jobs:
+  windows-test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Configure isolated test installation
+        shell: pwsh
+        run: |
+          @{
+            productName = "CorpaIs Test"
+            identifier = "dev.corpais.island.test"
+            bundle = @{ createUpdaterArtifacts = $false }
+          } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 src-tauri/tauri.test.conf.json
+      - name: Build unsigned Windows test installer
+        run: npm run tauri -- build --bundles nsis --config src-tauri/tauri.test.conf.json
+      - name: Collect test binaries and SHA-256
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force test-artifacts | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe test-artifacts/
+          Get-ChildItem src-tauri/target/release -Filter *.exe -File | Copy-Item -Destination test-artifacts/
+          Get-ChildItem test-artifacts -Filter *.exe | ForEach-Object {
+            (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $_.Name
+          } | Set-Content -Encoding utf8 test-artifacts/SHA256SUMS.txt
+          @"
+          Combined 0.14.0 TEST source: fb0b09ac0f3415c1ec34a449fbc95f9e77509f30.
+          Main: 78b567061fc9cdc49b2ece0b8db1c5dfdd3db526.
+          PR #29 upper island Quick Settings: e858a348355497b8da908aebb14f19f4a403488b.
+          PR #31 Russian / English: 018e050bef3096be0f05df20628fbe17fa3a02ed.
+          PR #33 Dynamic Island option: a1c6d2de63aa81700a9cdf7f3564fb542de6f502.
+          PR #34 Windows settings tabs: fb0b09ac0f3415c1ec34a449fbc95f9e77509f30.
+          PR #28 (Shift+right click) was canceled, not included. Other PRs #30/#32 not included.
+          Exit the regular CorpaIs before launching TEST; keep autostart off.
+          Open TOP island pill and Control/Management. Check volume, mute, speakers/output, brightness including multiple monitors, Wi-Fi/Bluetooth if hardware is available.
+          Check unsupported hardware shows a truthful unavailable state; Windows settings tiles open their corresponding settings; do not activate airplane mode during remote sessions.
+          Check theme, 100/125/150/200 percent scale, pointer and keyboard, dynamic resizing, auto-hide after slider drag/release and switching tabs. Cancel the power dialog without shutting down.
+          Settings > Language: switch English and Russian; check island, Start, taskbar, Search, Alt+Tab, settings, Files, Task Manager, and restart to verify persistence; filenames and app names remain unchanged.
+          Settings > Pill > Dynamic Island: disable, check no top pill, mouse hover or visual shortcut reopens it. Verify taskbar, Start standard search, Files, Task Manager and Settings remain available. Restart and re-enable from Settings; ordinary Windows volume OSD and independent dictation should work.
+          Windows settings category after Taskbar: Start, Start layout, Search, Alt+Tab, Files, Task Manager. Check search navigates to correct pages and saved values stay unchanged. Windows replacement toggles may request admin; exercise only if desired.
+          Shift+LEFT-click File Explorer on taskbar should request another window; repeat for a grouped/pinned app. Shift+RIGHT-click and ordinary right-click open normal menu; Shift+F10, left-click and tray menus work as before. Single-instance applications may focus existing windows.
+          This is an unsigned TEST build, not an update or a release. Separate test identifier; do not enable autostart.
+          "@ | Set-Content -Encoding utf8 test-artifacts/TEST-README.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CorpaIs-0.14.0-Controls-Language-Island-Settings-Windows-TEST
+          path: test-artifacts/
+          if-no-files-found: error
+          retention-days: 7
