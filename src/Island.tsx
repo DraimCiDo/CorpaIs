@@ -4,6 +4,7 @@ import { observe } from "./startup";
 import { coverColor, normalize, wavePath } from "./wave";
 import { AudioLines, Pin, Settings2, TriangleAlert } from "lucide-react";
 import { TABS } from "./tabs/list";
+import { quickPanelSize } from "./tabs/quickControls";
 import { Battery, Cursor, Rect, call, onCommand, onCursor, onFileDrag, onToggle, subscribe } from "./bridge";
 import { ASK_WIDTH, AskCard } from "./AskCard";
 import { Card } from "./Card";
@@ -205,12 +206,15 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
   const [waveColor, setWaveColor] = useState("");
   const waving = Boolean(track?.playing) && (settings.edgeSpectrum || settings.character === "liquid" || settings.liquidUnder);
 
-  const openHeight = tab === "home" && settings.homePlayer === "compact" && !settings.hiddenBlocks.includes("player") ? COMPACT_HOME : SIZES.open.height;
+  const quick = tab === "controls";
+  const quickSize = quickPanelSize(window.screen.availWidth || window.screen.width, window.screen.availHeight || window.screen.height, settings.scale);
+  const openWidth = quick ? quickSize.width : SIZES.open.width;
+  const openHeight = quick ? quickSize.height : tab === "home" && settings.homePlayer === "compact" && !settings.hiddenBlocks.includes("player") ? COMPACT_HOME : SIZES.open.height;
   const playerWidth = lines.length ? PLAYER_WIDE : PLAYER.width;
   const size = view === "closed" ? { ...SIZES.closed, width: closedWidth, height: closedHeight }
     : view === "ask" ? { ...SIZES.ask, height: askHeight }
     : view === "player" ? { ...PLAYER, width: playerWidth, height: PLAYER.height + (pillHeight && pillHeight + 8) }
-    : view === "open" ? { ...SIZES.open, height: openHeight }
+    : view === "open" ? { ...SIZES.open, width: openWidth, height: openHeight }
     : SIZES[view];
   // Прячется только свёрнутый остров: карточки, команды и запись выходят сами.
   const reason = resting ? hideReason(settings, front, Boolean(track?.playing)) : null;
@@ -474,6 +478,21 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
       );
     };
 
+    // A clicked range can take keyboard focus for arrow keys. This isn't a text
+    // editor and must not pin the island after the pointer leaves.
+    const planOpen = (inside: boolean) => {
+      const { tab, pinned } = state.current;
+      const holding = tab === "controls" && !!document.querySelector(".quick-controls [data-dragging]");
+      plan(!inside && !pinned && !holding && (tab === "controls" || !isTyping()) ? false : null);
+    };
+    const afterDrag = (e: PointerEvent) => {
+      if (state.current.view === "open" && state.current.tab === "controls" &&
+          e.target instanceof Element && e.target.closest(".quick-level")) {
+        planOpen(contains(state.current.area, { x: e.clientX, y: e.clientY }));
+      }
+    };
+    window.addEventListener("pointerup", afterDrag);
+    window.addEventListener("pointercancel", afterDrag);
     let reveal = 0;
     let hide = 0;
     const stops = [
@@ -482,7 +501,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         const pull = state.current.liquid && !state.current.hidden;
         if (cursorPull(c, m, pull) || cursorPull(cursor.current, m, pull)) animate();
         cursor.current = c;
-        const { view, resting, pinned, area, passing, hidden, revealable, size } = state.current;
+        const { view, resting, area, passing, hidden, revealable, size } = state.current;
         const inside = contains(area, c);
         setLook((old) => {
           const next = {
@@ -512,7 +531,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         if (view === "closed") plan(byHover && inside && !passing && !holding ? true : null);
         // Плеер под курсором не раскрывается: в нём нажимают кнопки.
         // Пока человек печатает, уход курсора остров не закрывает.
-        else if (view === "open") plan(!inside && !pinned && !isTyping() ? false : null);
+        else if (view === "open") planOpen(inside);
         else plan(null);
       }),
       onToggle(() => {
@@ -588,6 +607,8 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
 
     return () => {
       clearTimeout(timer);
+      window.removeEventListener("pointerup", afterDrag);
+      window.removeEventListener("pointercancel", afterDrag);
       stops.forEach((stop) => stop());
     };
   }, [animate, recorders.toggleDictation, recorders.toggleVoiceCommand, recorders.toggleRecording]);
@@ -620,12 +641,16 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         height={460}
       >
         <defs>
+          <linearGradient id="quick-tint" x1="0" x2="0.35" y1="0" y2="1">
+            <stop offset="0" stopColor="color-mix(in srgb, var(--bg) 78%, var(--accent))" />
+            <stop offset="1" stopColor="color-mix(in srgb, var(--bg) 74%, color-mix(in srgb, var(--accent), #b87897))" />
+          </linearGradient>
           <linearGradient id="player-tint" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={size.height * 0.45} y2={size.height}>
             <stop offset="0" stopColor="var(--bg)" />
             <stop offset="1" stopColor={`color-mix(in srgb, var(--bg), ${waveColor || "var(--accent)"} 24%)`} />
           </linearGradient>
         </defs>
-        <path ref={pathRef} style={view === "player" ? { fill: "url(#player-tint)" } : undefined} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, gap })} />
+        <path ref={pathRef} style={view === "player" ? { fill: "url(#player-tint)" } : isOpen && quick ? { fill: "url(#quick-tint)" } : undefined} d={islandPath({ center: CENTER, ...SIZES.closed, pullX: 0, pull: 0, gap })} />
       </svg>
       <svg className="shape" width={WINDOW_WIDTH} height={460}>
         <path ref={waveRef} className={view !== "ask" && (hidden || !waving) ? "wave-line is-hidden" : "wave-line"} style={{ stroke: view === "ask" ? ASK_COLOR : waveColor || "var(--accent)" }} />
@@ -726,7 +751,7 @@ export function Island({ initialSettings, initialFront, waitForPolicy = false }:
         {view === "strip" && <RecordStrip recorders={recorders} />}
         {view === "command" && <CommandBar initial={spoken} close={closeCommand} openTab={openTab} onError={setError} />}
 
-        {(isOpen || panelVisited) && <div className="panel" style={{ height: openHeight }} inert={!isOpen}>
+        {(isOpen || panelVisited) && <div className={quick ? "panel quick-panel" : "panel"} style={{ width: openWidth, height: openHeight }} inert={!isOpen}>
           <header className={tabs.length > 8 ? "bar is-crowded" : "bar"}>
             <nav className="tabs">
               {tabs.map(({ id, label, icon: Icon }) => (

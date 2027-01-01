@@ -19,7 +19,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::island::{Cursor, HitArea, Shell, HEIGHT, SPAN, WIDTH};
+use crate::island::{horizontal_origin, Cursor, HitArea, Shell, HEIGHT, WIDTH};
 
 /// Куда встал остров, в логических пикселях всего рабочего стола.
 #[derive(Clone, Copy, Default, Debug)]
@@ -84,11 +84,6 @@ pub fn gdk_monitor(index: usize) -> Option<gtk::gdk::Monitor> {
     gtk::gdk::Display::default()?.monitor(index as i32)
 }
 
-/// Тот же расчёт, что и на Windows: центр плюс доля свободного места.
-pub fn shift(free: i32, offset: f64) -> i32 {
-    (f64::from(free.max(0)) * (0.5 + offset.clamp(-50.0, 50.0) / 100.0)).round() as i32
-}
-
 pub fn place(
     window: &WebviewWindow,
     monitor: usize,
@@ -118,12 +113,16 @@ pub fn place(
         logical(chosen.size().height as i32),
     );
     let (width, height) = ((WIDTH * zoom).round() as i32, (HEIGHT * zoom).round() as i32);
-    // Прозрачные бока окна при сдвиге не считаются.
-    let (span, side) = ((SPAN * zoom).round() as i32, ((WIDTH - SPAN) / 2.0 * zoom).round() as i32);
     window.set_zoom(zoom)?;
 
     if layered() {
-        let left = shift(area.2 - span, offset) - side;
+        let work = chosen.work_area();
+        let (origin, available) = if at_edge {
+            (area.0, area.2)
+        } else {
+            (logical(work.position.x), logical(work.size.width as i32))
+        };
+        let left = horizontal_origin(available, zoom, offset);
         let target = window.clone();
         super::on_main(window.app_handle(), move || -> tauri::Result<()> {
             let gtk = target.gtk_window()?;
@@ -140,16 +139,13 @@ pub fn place(
         .map_err(|e| tauri::Error::Io(std::io::Error::other(e)))??;
         if let Ok(mut spot) = SPOT.lock() {
             let top = if at_edge { 0 } else { logical(chosen.work_area().position.y) - area.1 };
-            *spot = Spot { monitor: area, x: area.0 + left, y: area.1 + top, zoom };
+            *spot = Spot { monitor: area, x: origin + left, y: area.1 + top, zoom };
         }
     } else {
         let work = chosen.work_area();
         let top = if at_edge { chosen.position().y } else { work.position.y };
         window.set_size(LogicalSize::new(WIDTH * zoom, HEIGHT * zoom))?;
-        let left = shift(
-            work.size.width as i32 - (SPAN * zoom * scale).round() as i32,
-            offset,
-        ) - ((WIDTH - SPAN) / 2.0 * zoom * scale).round() as i32;
+        let left = horizontal_origin(work.size.width as i32, zoom * scale, offset);
         window.set_position(PhysicalPosition::new(work.position.x + left, top))?;
         if let Ok(mut spot) = SPOT.lock() {
             *spot = Spot { monitor: area, x: logical(work.position.x + left), y: logical(top), zoom };
@@ -323,17 +319,4 @@ pub fn set_keyboard(window: &WebviewWindow, on: bool) -> Result<(), String> {
         });
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::shift;
-
-    #[test]
-    fn offset_moves_between_the_edges() {
-        assert_eq!(shift(1000, 0.0), 500);
-        assert_eq!(shift(1000, -50.0), 0);
-        assert_eq!(shift(1000, 90.0), 1000);
-        assert_eq!(shift(-10, 0.0), 0);
-    }
 }
