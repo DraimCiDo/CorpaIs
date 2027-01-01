@@ -32,6 +32,7 @@ use windows::Win32::System::Com::{
 #[cfg(windows)]
 use windows_core::{interface, IUnknown, IUnknown_Vtbl, GUID, HRESULT};
 
+use crate::patience::aside;
 #[cfg(windows)]
 use crate::island;
 #[cfg(windows)]
@@ -155,28 +156,32 @@ fn describe(flow: EDataFlow) -> Vec<Device> {
 #[cfg(windows)]
 #[tauri::command(async)]
 pub fn audio_devices() -> Devices {
-    Devices {
-        outputs: describe(eRender),
-        inputs: describe(eCapture),
-    }
+    aside(|| {
+        Devices {
+            outputs: describe(eRender),
+            inputs: describe(eCapture),
+        }
+    })
 }
 
 #[cfg(windows)]
 /// `None`, если в системе нет устройства вывода.
 #[tauri::command(async)]
 pub fn volume(app: AppHandle) -> Option<Volume> {
-    let read = || -> windows::core::Result<Volume> {
-        let device = chosen(&app, eRender, eMultimedia)?;
-        let endpoint = endpoint(&device)?;
-        unsafe {
-            Ok(Volume {
-                level: (endpoint.GetMasterVolumeLevelScalar()? * 100.0).round() as u8,
-                muted: endpoint.GetMute()?.as_bool(),
-                device: name_of(&device),
-            })
-        }
-    };
-    read().ok()
+    aside(|| {
+        let read = || -> windows::core::Result<Volume> {
+            let device = chosen(&app, eRender, eMultimedia)?;
+            let endpoint = endpoint(&device)?;
+            unsafe {
+                Ok(Volume {
+                    level: (endpoint.GetMasterVolumeLevelScalar()? * 100.0).round() as u8,
+                    muted: endpoint.GetMute()?.as_bool(),
+                    device: name_of(&device),
+                })
+            }
+        };
+        read().ok()
+    })
 }
 
 #[cfg(windows)]
@@ -306,7 +311,9 @@ fn sessions(
 #[cfg(windows)]
 #[tauri::command(async)]
 pub fn app_volumes(app: AppHandle) -> Vec<AppVolume> {
-    sessions(&app, None).unwrap_or_default()
+    aside(|| {
+        sessions(&app, None).unwrap_or_default()
+    })
 }
 
 #[cfg(windows)]
@@ -461,13 +468,17 @@ pub fn spectrum_set(on: bool, app: AppHandle, state: State<'_, Spectrum>) {
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn audio_devices() -> Devices {
-    os::devices()
+    aside(|| {
+        os::devices()
+    })
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn volume(app: AppHandle) -> Option<Volume> {
-    os::volume(&app)
+    aside(|| {
+        os::volume(&app)
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -489,7 +500,9 @@ pub fn set_default_output(id: String) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn app_volumes(app: AppHandle) -> Vec<AppVolume> {
-    os::app_volumes(&app)
+    aside(|| {
+        os::app_volumes(&app)
+    })
 }
 
 #[cfg(target_os = "linux")]

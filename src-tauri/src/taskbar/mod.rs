@@ -37,6 +37,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindo
 
 pub use config::{Dock, Pin};
 
+use crate::patience::aside;
 use crate::data::DataDir;
 use crate::island::Rect;
 use crate::settings::Current;
@@ -453,22 +454,28 @@ pub fn dock_region(rects: Vec<Rect>, viewport: DockViewport, window: WebviewWind
 
 #[tauri::command(async)]
 pub fn dock_icon(app: String, exe: String, window: isize) -> Option<String> {
-    icons::app_icon(&app, &exe, window)
+    aside(|| {
+        icons::app_icon(&app, &exe, window)
+    })
 }
 
 #[tauri::command(async)]
 pub fn dock_window(id: isize, action: String) {
-    let window = HWND(id as *mut _);
-    match action.as_str() {
-        "minimize" => windows::minimize(window),
-        "close" => windows::close(window),
-        _ => windows::activate(window),
-    }
+    aside(|| {
+        let window = HWND(id as *mut _);
+        match action.as_str() {
+            "minimize" => windows::minimize(window),
+            "close" => windows::close(window),
+            _ => windows::activate(window),
+        }
+    })
 }
 
 #[tauri::command(async)]
 pub fn dock_end_task(targets: Vec<windows::TaskTarget>) -> Result<(), String> {
-    windows::end_tasks(targets)
+    aside(|| {
+        windows::end_tasks(targets)
+    })
 }
 
 #[tauri::command(async)]
@@ -483,35 +490,43 @@ pub fn dock_tray_place(id: String, key: String, shown: bool, app: AppHandle) -> 
 
 #[tauri::command(async)]
 pub fn dock_tray_click(id: String, kind: String) -> Result<(), String> {
-    tray::click(&id, &kind)
+    aside(|| {
+        tray::click(&id, &kind)
+    })
 }
 
 /// Чем узнаётся программа, которую закрепляют.
 #[tauri::command(async)]
 pub fn dock_pin(name: String, target: String) -> Pin {
-    let (app, exe) = icons::identify(&target);
-    Pin { name, target, app, exe }
+    aside(|| {
+        let (app, exe) = icons::identify(&target);
+        Pin { name, target, app, exe }
+    })
 }
 
 #[tauri::command(async)]
 pub fn dock_windows_pins() -> Vec<Pin> {
-    start::windows_pins()
+    aside(|| {
+        start::windows_pins()
+    })
 }
 
 /// Системное: «start», «search», «desktop», «network», «quick», «taskmgr».
 #[tauri::command(async)]
 pub fn dock_system(what: String) -> Result<(), String> {
-    match what.as_str() {
-        "start" => keys::win(),
-        "search" => keys::with_win(u16::from(b'S')),
-        "desktop" => keys::with_win(u16::from(b'D')),
-        "network" => return crate::launcher::open("ms-availablenetworks:"),
-        "sound" => return crate::launcher::open("ms-settings:sound"),
-        "clock" => keys::with_win(u16::from(b'N')),
-        "taskmgr" => return crate::launcher::open("taskmgr.exe"),
-        _ => return Err("Неизвестная команда".into()),
-    }
-    Ok(())
+    aside(|| {
+        match what.as_str() {
+            "start" => keys::win(),
+            "search" => keys::with_win(u16::from(b'S')),
+            "desktop" => keys::with_win(u16::from(b'D')),
+            "network" => return crate::launcher::open("ms-availablenetworks:"),
+            "sound" => return crate::launcher::open("ms-settings:sound"),
+            "clock" => keys::with_win(u16::from(b'N')),
+            "taskmgr" => return crate::launcher::open("taskmgr.exe"),
+            _ => return Err("Неизвестная команда".into()),
+        }
+        Ok(())
+    })
 }
 
 // A panel is unfocusable, so its existing short-lived poll also handles
@@ -570,74 +585,78 @@ static VIEW: Mutex<String> = Mutex::new(String::new());
 /// кнопки в окне панели, `inset` — сколько от края занимает панель.
 #[tauri::command(async)]
 pub fn start_toggle(view: String, x: f64, inset: f64, window: WebviewWindow) -> Result<(), String> {
-    let app = window.app_handle().clone();
-    let settings = dock(&app).ok_or("Нет настроек")?;
-    if let Ok(mut wanted) = VIEW.lock() {
-        wanted.clone_from(&view);
-    }
-    let panel = match app.get_webview_window("start") {
-        Some(panel) => {
-            if panel.is_visible().unwrap_or(false) {
-                return panel.emit_to("start", "start-hide", &view).map_err(|e| e.to_string());
-            }
-            panel
+    aside(|| {
+        let app = window.app_handle().clone();
+        let settings = dock(&app).ok_or("Нет настроек")?;
+        if let Ok(mut wanted) = VIEW.lock() {
+            wanted.clone_from(&view);
         }
-        None => {
-            let panel = overlay(&app, "start", "CorpaIs — пуск").map_err(|e| e.to_string())?;
-            let own = panel.clone();
-            panel.on_window_event(move |event| {
-                if let WindowEvent::Focused(false) = event {
-                    let _ = own.emit_to("start", "start-hide", "");
+        let panel = match app.get_webview_window("start") {
+            Some(panel) => {
+                if panel.is_visible().unwrap_or(false) {
+                    return panel.emit_to("start", "start-hide", &view).map_err(|e| e.to_string());
                 }
-            });
-            panel
+                panel
+            }
+            None => {
+                let panel = overlay(&app, "start", "CorpaIs — пуск").map_err(|e| e.to_string())?;
+                let own = panel.clone();
+                panel.on_window_event(move |event| {
+                    if let WindowEvent::Focused(false) = event {
+                        let _ = own.emit_to("start", "start-hide", "");
+                    }
+                });
+                panel
+            }
+        };
+        let index: usize = window.label().trim_start_matches("dock-").parse().unwrap_or(0);
+        let screens = windows::screens();
+        let screen = screens.get(index).or(screens.first()).ok_or("Нет монитора")?;
+        // Поля в 12 точек вокруг плиток прозрачные.
+        let (width, height) = if view == "search" {
+            let row = 44.0 * (f64::from(settings.search_icon) / 100.0).max(1.0);
+            (f64::from(settings.search_width) + 24.0, 96.0 + row * f64::from(settings.search_count))
+        } else {
+            let size = f64::from(settings.start_size) / 100.0;
+            (780.0 * size + 24.0, 578.0 * size + 24.0)
+        };
+        let px = |v: f64| (v * screen.scale).round() as i32;
+        let area = screen.rect;
+        let above = if view == "search" { (area.bottom - area.top) * settings.search_top as i32 / 100 } else { 0 };
+        let height = px(height).min(area.bottom - area.top - px(inset).max(above));
+        let left = if view == "search" {
+            (area.left + area.right - px(width)) / 2
+        } else {
+            (area.left + px(x) - px(width) / 2).clamp(area.left, (area.right - px(width)).max(area.left))
+        };
+        let top = if view == "search" {
+            // Поиск — в верхней части экрана, где бы ни стояла панель.
+            area.top + (area.bottom - area.top) * settings.search_top as i32 / 100
+        } else if settings.edge == "top" { area.top + px(inset) } else { area.bottom - px(inset) - height };
+        let own = handle(&panel).ok_or("Нет окна")?;
+        panel.emit_to("start", "start-show", &view).map_err(|e| e.to_string())?;
+        for _ in 0..2 {
+            unsafe {
+                let _ = SetWindowPos(own, Some(HWND_TOPMOST), left, top, px(width), height, SWP_NOACTIVATE);
+            }
         }
-    };
-    let index: usize = window.label().trim_start_matches("dock-").parse().unwrap_or(0);
-    let screens = windows::screens();
-    let screen = screens.get(index).or(screens.first()).ok_or("Нет монитора")?;
-    // Поля в 12 точек вокруг плиток прозрачные.
-    let (width, height) = if view == "search" {
-        let row = 44.0 * (f64::from(settings.search_icon) / 100.0).max(1.0);
-        (f64::from(settings.search_width) + 24.0, 96.0 + row * f64::from(settings.search_count))
-    } else {
-        let size = f64::from(settings.start_size) / 100.0;
-        (780.0 * size + 24.0, 578.0 * size + 24.0)
-    };
-    let px = |v: f64| (v * screen.scale).round() as i32;
-    let area = screen.rect;
-    let above = if view == "search" { (area.bottom - area.top) * settings.search_top as i32 / 100 } else { 0 };
-    let height = px(height).min(area.bottom - area.top - px(inset).max(above));
-    let left = if view == "search" {
-        (area.left + area.right - px(width)) / 2
-    } else {
-        (area.left + px(x) - px(width) / 2).clamp(area.left, (area.right - px(width)).max(area.left))
-    };
-    let top = if view == "search" {
-        // Поиск — в верхней части экрана, где бы ни стояла панель.
-        area.top + (area.bottom - area.top) * settings.search_top as i32 / 100
-    } else if settings.edge == "top" { area.top + px(inset) } else { area.bottom - px(inset) - height };
-    let own = handle(&panel).ok_or("Нет окна")?;
-    panel.emit_to("start", "start-show", &view).map_err(|e| e.to_string())?;
-    for _ in 0..2 {
+        panel.show().map_err(|e| e.to_string())?;
+        let _ = app.emit("dock-start", true);
+        windows::claim_foreground();
         unsafe {
-            let _ = SetWindowPos(own, Some(HWND_TOPMOST), left, top, px(width), height, SWP_NOACTIVATE);
+            let _ = SetForegroundWindow(own);
         }
-    }
-    panel.show().map_err(|e| e.to_string())?;
-    let _ = app.emit("dock-start", true);
-    windows::claim_foreground();
-    unsafe {
-        let _ = SetForegroundWindow(own);
-    }
-    panel.set_focus().map_err(|e| e.to_string())
+        panel.set_focus().map_err(|e| e.to_string())
+    })
 }
 
 /// Страница доиграла закрытие: окно можно убрать.
 #[tauri::command(async)]
 pub fn start_hidden(window: WebviewWindow) -> Result<(), String> {
-    let _ = window.emit("dock-start", false);
-    window.hide().map_err(|e| e.to_string())
+    aside(|| {
+        let _ = window.emit("dock-start", false);
+        window.hide().map_err(|e| e.to_string())
+    })
 }
 
 /// Что открыть странице, которая только загрузилась и события ещё не слышала.

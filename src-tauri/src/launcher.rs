@@ -26,6 +26,7 @@ use windows::Win32::UI::Shell::{
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+use crate::patience::aside;
 #[cfg(windows)]
 use crate::image;
 #[cfg(target_os = "linux")]
@@ -126,9 +127,32 @@ pub fn file_image(path: &str, size: i32, content: bool) -> Option<String> {
 
 #[cfg(windows)]
 fn shell_image(path: &str, size: i32, flags: SIIGBF) -> Option<String> {
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    /// Картинки, которых оболочка так и не отдала: её расширения бывают и такими.
+    static LATE: AtomicIsize = AtomicIsize::new(0);
+    if LATE.load(Ordering::Relaxed) >= 8 {
+        return None;
+    }
     // Свой поток: в общем другая команда могла включить режим COM, в котором
     // оболочка вместо значка игры отдаёт пустой лист.
-    std::thread::scope(|scope| scope.spawn(|| read_image(path, size, flags)).join().ok().flatten())
+    let (answer, wait) = std::sync::mpsc::sync_channel(0);
+    let path = path.to_string();
+    std::thread::Builder::new()
+        .spawn(move || {
+            // Не дождались: поток считался застрявшим и только что освободился.
+            if answer.send(read_image(&path, size, flags)).is_err() {
+                LATE.fetch_sub(1, Ordering::Relaxed);
+            }
+        })
+        .ok()?;
+    match wait.recv_timeout(std::time::Duration::from_secs(8)) {
+        Ok(image) => image,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            LATE.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+        Err(_) => None,
+    }
 }
 
 #[cfg(windows)]
@@ -226,47 +250,53 @@ pub fn open_as(target: &str, admin: bool) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub fn shortcuts(launcher: State<'_, Launcher>) -> Result<Vec<ShortcutView>, String> {
-    let items = launcher.items.lock().map_err(|e| e.to_string())?.clone();
-    Ok(items
-        .into_iter()
-        .map(|item| ShortcutView {
-            icon: if is_link(&item.target) {
-                None
-            } else {
-                icon(&item.target)
-            },
-            name: item.name,
-            target: item.target,
-        })
-        .collect())
+    aside(|| {
+        let items = launcher.items.lock().map_err(|e| e.to_string())?.clone();
+        Ok(items
+            .into_iter()
+            .map(|item| ShortcutView {
+                icon: if is_link(&item.target) {
+                    None
+                } else {
+                    icon(&item.target)
+                },
+                name: item.name,
+                target: item.target,
+            })
+            .collect())
+    })
 }
 
 /// Запускает только то, что уже есть в лаунчере.
 #[tauri::command(async)]
 pub fn shortcut_open(index: usize, launcher: State<'_, Launcher>) -> Result<(), String> {
-    let target = launcher
-        .items
-        .lock()
-        .map_err(|e| e.to_string())?
-        .get(index)
-        .map(|item| item.target.clone())
-        .ok_or("Нет такого ярлыка")?;
-    open(&target)
+    aside(|| {
+        let target = launcher
+            .items
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(index)
+            .map(|item| item.target.clone())
+            .ok_or("Нет такого ярлыка")?;
+        open(&target)
+    })
 }
 
 #[tauri::command(async)]
 pub fn shortcut_pick(app: AppHandle, launcher: State<'_, Launcher>) -> Result<(), String> {
-    let Some(file) = app.dialog().file().set_title("Добавить в лаунчер").blocking_pick_file()
-    else {
-        return Ok(());
-    };
-    let path = file.into_path().map_err(|e| e.to_string())?;
-    let name = path
-        .file_stem()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let target = path.to_string_lossy().into_owned();
-    launcher.change(|items| items.push(Shortcut { name, target }))
+    aside(|| {
+        let Some(file) = app.dialog().file().set_title("Добавить в лаунчер").blocking_pick_file()
+        else {
+            return Ok(());
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        let name = path
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let target = path.to_string_lossy().into_owned();
+        launcher.change(|items| items.push(Shortcut { name, target }))
+    })
 }
 
 #[tauri::command(async)]

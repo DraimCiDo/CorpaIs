@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use hidapi::{HidApi, HidDevice};
 use serde::Serialize;
 
+use crate::patience::{aside, Lane};
 use crate::system;
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -257,36 +258,39 @@ pub fn read_all() -> Vec<Peripheral> {
 
 #[tauri::command(async)]
 pub fn peripherals() -> Vec<Peripheral> {
-    read_all()
+    static LANE: Lane = Lane::new();
+    LANE.ask(Duration::from_secs(9), read_all).unwrap_or_default()
 }
 
 /// Список HID-интерфейсов производителей: без серийных номеров и путей.
 /// Нужен, чтобы добавить поддержку устройства, которого у разработчика нет.
 #[tauri::command(async)]
 pub fn device_report() -> Result<String, String> {
-    let api = HidApi::new().map_err(|e| e.to_string())?;
-    let mut lines: Vec<String> = api
-        .device_list()
-        .map(|d| {
-            format!(
-                "{:04X}:{:04X} page={:04X} usage={:04X} if={} {} | {}",
-                d.vendor_id(),
-                d.product_id(),
-                d.usage_page(),
-                d.usage(),
-                d.interface_number(),
-                d.manufacturer_string().unwrap_or(""),
-                d.product_string().unwrap_or(""),
-            )
-        })
-        .collect();
-    lines.sort();
-    lines.dedup();
-    let mut report = format!("CorpaIs {} · HID\n{}\n\nЗаряд, который видит CorpaIs:\n", env!("CARGO_PKG_VERSION"), lines.join("\n"));
-    for p in read_all() {
-        report.push_str(&format!("{} {}% ({})\n", p.name, p.level, p.kind));
-    }
-    Ok(report)
+    aside(|| {
+        let api = HidApi::new().map_err(|e| e.to_string())?;
+        let mut lines: Vec<String> = api
+            .device_list()
+            .map(|d| {
+                format!(
+                    "{:04X}:{:04X} page={:04X} usage={:04X} if={} {} | {}",
+                    d.vendor_id(),
+                    d.product_id(),
+                    d.usage_page(),
+                    d.usage(),
+                    d.interface_number(),
+                    d.manufacturer_string().unwrap_or(""),
+                    d.product_string().unwrap_or(""),
+                )
+            })
+            .collect();
+        lines.sort();
+        lines.dedup();
+        let mut report = format!("CorpaIs {} · HID\n{}\n\nЗаряд, который видит CorpaIs:\n", env!("CARGO_PKG_VERSION"), lines.join("\n"));
+        for p in read_all() {
+            report.push_str(&format!("{} {}% ({})\n", p.name, p.level, p.kind));
+        }
+        Ok(report)
+    })
 }
 
 #[cfg(test)]

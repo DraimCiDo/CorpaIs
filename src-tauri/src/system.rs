@@ -1,7 +1,7 @@
 //! Вкладка «Управление»: радио, тема, яркость, нагрузка и питание.
 
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::State;
@@ -35,6 +35,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
 use winreg::RegKey;
 
+use crate::patience::Lane;
+
 const THEME_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
 #[derive(Serialize)]
@@ -46,6 +48,17 @@ pub struct Switches {
     dark: bool,
 }
 
+/// Столько ждём Windows. Радиомодули она опрашивает внутри самого вызова,
+/// поэтому ограничить можно только весь вызов целиком.
+const RADIO: Duration = Duration::from_secs(5);
+const NETWORK: Duration = Duration::from_secs(3);
+/// Устройств бывает много, и спящие отвечают не сразу.
+pub const DEVICES: Duration = Duration::from_secs(9);
+
+static RADIOS: Lane = Lane::new();
+static NETWORKS: Lane = Lane::new();
+static BLUETOOTH: Lane = Lane::new();
+
 fn radio(kind: RadioKind) -> windows::core::Result<Option<Radio>> {
     for radio in Radio::GetRadiosAsync()?.join()? {
         if radio.Kind()? == kind {
@@ -55,9 +68,37 @@ fn radio(kind: RadioKind) -> windows::core::Result<Option<Radio>> {
     Ok(None)
 }
 
-fn radio_on(kind: RadioKind) -> Option<bool> {
-    let radio = radio(kind).ok()??;
-    Some(radio.State().ok()? == RadioState::On)
+/// Включены ли Wi-Fi и Bluetooth; `None`, если такого радио нет.
+type Radios = (Option<bool>, Option<bool>);
+
+fn read_radios() -> Radios {
+    let mut found = (None, None);
+    for radio in Radio::GetRadiosAsync().and_then(|all| all.join()).into_iter().flatten() {
+        let (Ok(kind), Ok(state)) = (radio.Kind(), radio.State()) else { continue };
+        let place = match kind {
+            RadioKind::WiFi => &mut found.0,
+            RadioKind::Bluetooth => &mut found.1,
+            _ => continue,
+        };
+        place.get_or_insert(state == RadioState::On);
+    }
+    found
+}
+
+/// Пока Windows молчит, показывается последнее известное.
+fn radios() -> Radios {
+    static LAST: Mutex<Radios> = Mutex::new((None, None));
+    let found = RADIOS.ask(RADIO, read_radios);
+    let Ok(mut last) = LAST.lock() else { return found.unwrap_or_default() };
+    if let Some(found) = found {
+        *last = found;
+    }
+    *last
+}
+
+fn network() -> String {
+    let name = || NetworkInformation::GetInternetConnectionProfile()?.ProfileName();
+    NETWORKS.ask(NETWORK, move || name().map(|n| n.to_string()).unwrap_or_default()).unwrap_or_default()
 }
 
 fn dark_theme() -> bool {
@@ -69,13 +110,11 @@ fn dark_theme() -> bool {
 
 #[tauri::command(async)]
 pub fn switches() -> Switches {
+    let (wifi, bluetooth) = radios();
     Switches {
-        wifi: radio_on(RadioKind::WiFi),
-        bluetooth: radio_on(RadioKind::Bluetooth),
-        network: NetworkInformation::GetInternetConnectionProfile()
-            .and_then(|profile| profile.ProfileName())
-            .map(|name| name.to_string())
-            .unwrap_or_default(),
+        wifi,
+        bluetooth,
+        network: network(),
         dark: dark_theme(),
     }
 }
@@ -87,7 +126,7 @@ pub fn set_radio(kind: String, on: bool) -> Result<(), String> {
         "bluetooth" => RadioKind::Bluetooth,
         _ => return Err("Неизвестное радио".into()),
     };
-    let run = || -> windows::core::Result<bool> {
+    let run = move || -> windows::core::Result<bool> {
         let Some(radio) = radio(kind)? else {
             return Ok(false);
         };
@@ -96,7 +135,7 @@ pub fn set_radio(kind: String, on: bool) -> Result<(), String> {
             .join()?;
         Ok(true)
     };
-    match run() {
+    match RADIOS.ask(RADIO, run).ok_or("Windows не отвечает")? {
         Ok(true) => Ok(()),
         Ok(false) => Err("Такого адаптера нет".into()),
         Err(e) => Err(e.message()),
@@ -246,6 +285,10 @@ pub fn paired() -> windows::core::Result<Vec<Paired>> {
 
 #[tauri::command(async)]
 pub fn bluetooth_devices() -> Vec<Device> {
+    BLUETOOTH.ask(DEVICES, known_devices).unwrap_or_default()
+}
+
+fn known_devices() -> Vec<Device> {
     let levels = batteries();
     let mut devices: Vec<Device> = paired()
         .unwrap_or_default()

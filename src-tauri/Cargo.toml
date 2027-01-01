@@ -25,7 +25,7 @@ futures-util = "0.3.34"
 tiny_http = "0.12"
 getrandom = "0.3"
 sha2 = "0.10"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 whisper-rs = "0.16"
 tauri-plugin-updater = "2"
 
