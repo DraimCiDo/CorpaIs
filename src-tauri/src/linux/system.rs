@@ -18,6 +18,8 @@ pub struct Switches {
     wifi: Option<bool>,
     bluetooth: Option<bool>,
     network: String,
+    #[serde(rename = "wifiName")]
+    wifi_name: Option<String>,
     dark: bool,
 }
 
@@ -82,15 +84,24 @@ fn wifi() -> Option<bool> {
         .map(|state| state.trim() == "enabled")
 }
 
-/// Имя первого настоящего подключения: провод или Wi-Fi.
-fn network() -> String {
-    let list = output("nmcli", &["-t", "-f", "TYPE,NAME", "connection", "show", "--active"])
-        .unwrap_or_default();
-    list.lines()
-        .filter_map(|line| line.split_once(':'))
-        .find(|(kind, _)| kind.contains("wireless") || kind.contains("ethernet"))
-        .map(|(_, name)| name.replace("\\:", ":"))
-        .unwrap_or_default()
+/// По одному снимку nmcli отделяем Wi-Fi от Ethernet и VPN.
+fn connection_names(list: &str) -> (String, Option<String>) {
+    let mut network = None;
+    let mut wlan = None;
+    for (kind, escaped) in list.lines().filter_map(|line| line.split_once(':')) {
+        let wifi = matches!(kind, "wifi" | "802-11-wireless");
+        if !wifi && !matches!(kind, "ethernet" | "802-3-ethernet") {
+            continue;
+        }
+        let name = escaped.replace("\\:", ":").replace("\\\\", "\\");
+        if !name.is_empty() {
+            network.get_or_insert_with(|| name.clone());
+            if wifi && wlan.is_none() {
+                wlan = Some(name);
+            }
+        }
+    }
+    (network.unwrap_or_default(), wlan)
 }
 
 fn dark_theme() -> bool {
@@ -106,10 +117,14 @@ fn dark_theme() -> bool {
 #[tauri::command(async)]
 pub fn switches() -> Switches {
     let adapters = adapters();
+    let list = output("nmcli", &["-t", "-f", "TYPE,NAME", "connection", "show", "--active"])
+        .unwrap_or_default();
+    let (network, wifi_name) = connection_names(&list);
     Switches {
         wifi: wifi(),
         bluetooth: (!adapters.is_empty()).then(|| adapters.iter().any(|(_, on)| *on)),
-        network: network(),
+        network,
+        wifi_name,
         dark: dark_theme(),
     }
 }
@@ -569,6 +584,14 @@ pub fn sleep_computer() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wired_or_vpn_connection_is_not_a_wifi_name() {
+        let list = "vpn:Work\n802-3-ethernet:Wired\n802-11-wireless:Home\\:5G";
+        assert_eq!(connection_names(list), ("Wired".into(), Some("Home:5G".into())));
+        assert_eq!(connection_names("ethernet:LAN"), ("LAN".into(), None));
+        assert_eq!(connection_names("vpn:Work"), (String::new(), None));
+    }
 
     #[test]
     fn reads_proc_files() {

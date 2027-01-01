@@ -10,7 +10,7 @@ use windows::Devices::Bluetooth::{
     BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice,
 };
 use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
-use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
 use windows::Foundation::IPropertyValue;
 use windows::Networking::Connectivity::NetworkInformation;
 use windows_collections::IIterable;
@@ -26,7 +26,7 @@ use windows::Win32::System::Performance::{
     PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
 };
-use windows::Win32::System::Power::SetSuspendState;
+use windows::Win32::System::Power::{GetSystemPowerStatus, SetSuspendState, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -43,6 +43,10 @@ pub struct Switches {
     wifi: Option<bool>,
     bluetooth: Option<bool>,
     network: String,
+    #[serde(rename = "wifiName")]
+    wifi_name: Option<String>,
+    #[serde(rename = "energySaver")]
+    energy_saver: Option<bool>,
     dark: bool,
 }
 
@@ -67,13 +71,38 @@ fn dark_theme() -> bool {
         .is_ok_and(|light| light == 0)
 }
 
+fn saver_flag(flag: u8) -> Option<bool> {
+    match flag {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+fn energy_saver() -> Option<bool> {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: буфер жив до возврата функции, при ошибке его не читаем.
+    unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
+    saver_flag(status.SystemStatusFlag)
+}
+
 #[tauri::command(async)]
 pub fn switches() -> Switches {
+    let profile = NetworkInformation::GetInternetConnectionProfile().ok();
+    // Имя Ethernet/VPN и название профиля подключения — не SSID Wi-Fi.
+    let wifi_name = profile
+        .as_ref()
+        .filter(|p| p.IsWlanConnectionProfile().ok() == Some(true))
+        .and_then(|p| p.WlanConnectionProfileDetails().ok()?.GetConnectedSsid().ok())
+        .map(|ssid| ssid.to_string())
+        .filter(|ssid| !ssid.is_empty());
     Switches {
         wifi: radio_on(RadioKind::WiFi),
         bluetooth: radio_on(RadioKind::Bluetooth),
-        network: NetworkInformation::GetInternetConnectionProfile()
-            .and_then(|profile| profile.ProfileName())
+        wifi_name,
+        energy_saver: energy_saver(),
+        network: profile
+            .and_then(|p| p.ProfileName().ok())
             .map(|name| name.to_string())
             .unwrap_or_default(),
         dark: dark_theme(),
@@ -87,19 +116,27 @@ pub fn set_radio(kind: String, on: bool) -> Result<(), String> {
         "bluetooth" => RadioKind::Bluetooth,
         _ => return Err("Неизвестное радио".into()),
     };
-    let run = || -> windows::core::Result<bool> {
-        let Some(radio) = radio(kind)? else {
-            return Ok(false);
-        };
-        radio
-            .SetStateAsync(if on { RadioState::On } else { RadioState::Off })?
-            .join()?;
-        Ok(true)
-    };
-    match run() {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("Такого адаптера нет".into()),
-        Err(e) => Err(e.message()),
+    let adapter = radio(kind)
+        .map_err(|e| e.message())?
+        .ok_or("Такого адаптера нет")?;
+    let status = adapter
+        .SetStateAsync(if on { RadioState::On } else { RadioState::Off })
+        .and_then(|op| op.join())
+        .map_err(|e| e.message())?;
+    radio_result(status)
+}
+
+fn radio_result(status: RadioAccessStatus) -> Result<(), String> {
+    // Завершённая WinRT-операция может содержать отказ, а не только Allowed.
+    match status {
+        RadioAccessStatus::Allowed => Ok(()),
+        RadioAccessStatus::DeniedByUser => {
+            Err("Доступ к радиомодулю не разрешён пользователем".into())
+        }
+        RadioAccessStatus::DeniedBySystem => {
+            Err("Windows не разрешила изменить состояние радиомодуля".into())
+        }
+        _ => Err("Не удалось подтвердить переключение радиомодуля".into()),
     }
 }
 
@@ -506,5 +543,29 @@ pub fn sleep_computer() -> Result<(), String> {
         Ok(())
     } else {
         Err("Windows не разрешила сон".into())
+    }
+}
+
+#[cfg(test)]
+mod quick_controls_tests {
+    use super::*;
+
+    #[test]
+    fn only_accepted_radio_requests_succeed() {
+        assert!(radio_result(RadioAccessStatus::Allowed).is_ok());
+        for status in [
+            RadioAccessStatus::DeniedBySystem,
+            RadioAccessStatus::DeniedByUser,
+            RadioAccessStatus::Unspecified,
+        ] {
+            assert!(radio_result(status).is_err());
+        }
+    }
+
+    #[test]
+    fn unknown_energy_saver_state_is_not_off() {
+        assert_eq!(saver_flag(0), Some(false));
+        assert_eq!(saver_flag(1), Some(true));
+        assert_eq!(saver_flag(255), None);
     }
 }

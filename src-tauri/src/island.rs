@@ -4,6 +4,9 @@
 //! Окно всегда одного размера и в основном прозрачное. Клики оно принимает,
 //! только пока курсор внутри области, которую прислал интерфейс.
 
+mod geometry;
+pub(crate) use geometry::horizontal_origin;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -135,10 +138,8 @@ pub fn place(
     window.set_size(LogicalSize::new(WIDTH * zoom, HEIGHT * zoom))?;
     window.set_zoom(zoom)?;
     let scale = zoom * chosen.scale_factor();
-    let free = (work.size.width as i32 - (SPAN * scale).round() as i32).max(0);
-    let side = ((WIDTH - SPAN) / 2.0 * scale).round() as i32;
-    let shift = (f64::from(free) * (0.5 + offset.clamp(-50.0, 50.0) / 100.0)).round() as i32;
-    window.set_position(PhysicalPosition::new(work.position.x + shift - side, top))
+    let left = horizontal_origin(work.size.width as i32, scale, offset);
+    window.set_position(PhysicalPosition::new(work.position.x + left, top))
 }
 
 /// Что сейчас впереди: по этому интерфейс решает, прятать ли остров.

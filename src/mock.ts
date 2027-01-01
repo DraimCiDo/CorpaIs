@@ -1,6 +1,7 @@
 import { manager } from "./taskmgr/mock";
 import { files } from "./files/mock";
 import { fileName } from "./platform";
+import type { Devices, Screen, Switches, Volume, AppVolume } from "./bridge";
 // Примеры данных для просмотра интерфейса в браузере.
 const minutes = (n: number) => Date.now() - n * 60_000;
 
@@ -16,7 +17,7 @@ export const answers: Record<string, unknown> = {
   media: { key: "demo", source: "demo.exe", title: "Название трека", artist: "Исполнитель", playing: true, position: 85, duration: 215, art: null },
   volume: { level: 62, muted: false, device: "Динамики" },
   shortcuts: ["Проводник", "Блокнот", "PowerShell"].map((name) => ({ name, target: name, icon: null })),
-  switches: { wifi: true, bluetooth: true, network: "Домашняя сеть", dark: true },
+  switches: { wifi: true, bluetooth: true, network: "Домашняя сеть", wifiName: "Домашняя сеть", energySaver: false, dark: true },
   bluetooth_devices: [{ name: "Наушники", connected: true, battery: 80 }],
   brightness: [{ name: "Монитор", level: 40 }],
   load_meter: { cpu: 39, memory: 61, gpu: 12, down: 2_300_000, up: 165_000 },
@@ -124,6 +125,32 @@ const stored: Record<string, string> = {
 export function mock(command: string, payload?: unknown): Promise<unknown> {
   const args = (payload ?? {}) as { name?: string; data?: string; paths?: string[]; service?: string; config?: object; key?: string; id?: string; shown?: boolean };
   switch (command) {
+    // All changes here affect the in-memory browser preview only.
+    case "set_radio": {
+      const { kind, on } = args as unknown as { kind: "wifi" | "bluetooth"; on: boolean };
+      (answers.switches as Switches)[kind] = on;
+      return Promise.resolve();
+    }
+    case "set_dark":
+      (answers.switches as Switches).dark = (args as { on: boolean }).on;
+      return Promise.resolve();
+    case "set_volume":
+      Object.assign(answers.volume as Volume, args);
+      return Promise.resolve();
+    case "set_brightness": {
+      const { index, level } = args as unknown as { index: number | null; level: number };
+      (answers.brightness as Screen[]).forEach((s, i) => { if (index === null || i === index) s.level = level; });
+      return Promise.resolve();
+    }
+    case "set_default_output":
+      (answers.audio_devices as Devices).outputs.forEach((d) => { d.default = d.id === args.id; });
+      return Promise.resolve();
+    case "set_app_volume": {
+      const update = args as Partial<AppVolume>;
+      const app = (answers.app_volumes as AppVolume[]).find((a) => a.pid === update.pid);
+      if (app) Object.assign(app, update);
+      return Promise.resolve();
+    }
     // Браузерный предпросмотр не принимает и не сохраняет настоящие ключи.
     case "qbit_connect":
     case "qbit_forget":
