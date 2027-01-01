@@ -192,8 +192,9 @@ fn stop(mut active: Active) -> Result<PathBuf, String> {
         return Err(crate::i18n::tr("Файл записи не появился", "Recording file was not created").into());
     }
     if !finished_well(active.program, status) {
-        return Err(format!(
-            crate::i18n::tr("{} завершился с ошибкой, запись может быть повреждена: {}", "{} exited with an error; the recording may be corrupted: {}"),
+        return Err(crate::trf!(
+            "{} завершился с ошибкой, запись может быть повреждена: {}",
+            "{} exited with an error; the recording may be corrupted: {}",
             active.program,
             active.path.display()
         ));
