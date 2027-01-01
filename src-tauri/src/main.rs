@@ -30,6 +30,7 @@ mod linux;
 mod media;
 #[cfg_attr(target_os = "linux", path = "linux/ocr.rs")]
 mod ocr;
+mod patience;
 mod periph;
 mod phone;
 mod phonelink;

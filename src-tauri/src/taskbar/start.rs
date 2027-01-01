@@ -1,6 +1,7 @@
 //! Данные для своего Пуска: недавние файлы, учётная запись, закреплённое в
 //! Windows, обои и недавно поставленные программы.
 
+use crate::patience::aside;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,24 +48,26 @@ fn roaming() -> PathBuf {
 /// Последние открытые файлы, свежие сверху.
 #[tauri::command(async)]
 pub fn recent_files() -> Vec<Recent> {
-    links(&roaming().join(r"Microsoft\Windows\Recent"))
-        .into_iter()
-        .take(60)
-        .filter_map(|(time, link)| {
-            let (_, path) = icons::identify(&link.to_string_lossy());
-            let file = Path::new(&path);
-            // Сетевые пути не проверяются: недоступный сервер задержал бы весь список.
-            if path.starts_with(r"\\") || !file.is_file() {
-                return None;
-            }
-            Some(Recent {
-                name: file.file_name()?.to_string_lossy().into_owned(),
-                time: time.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_millis() as u64,
-                path,
+    aside(|| {
+        links(&roaming().join(r"Microsoft\Windows\Recent"))
+            .into_iter()
+            .take(60)
+            .filter_map(|(time, link)| {
+                let (_, path) = icons::identify(&link.to_string_lossy());
+                let file = Path::new(&path);
+                // Сетевые пути не проверяются: недоступный сервер задержал бы весь список.
+                if path.starts_with(r"\\") || !file.is_file() {
+                    return None;
+                }
+                Some(Recent {
+                    name: file.file_name()?.to_string_lossy().into_owned(),
+                    time: time.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_millis() as u64,
+                    path,
+                })
             })
-        })
-        .take(12)
-        .collect()
+            .take(12)
+            .collect()
+    })
 }
 
 /// Закреплённое на панели задач Windows: с этого начинает и своя.
@@ -138,23 +141,25 @@ fn picture(profile: &str) -> Option<String> {
 
 #[tauri::command(async)]
 pub fn account() -> Account {
-    let profile = std::env::var("USERPROFILE").unwrap_or_default();
-    let folder = |name: &str, id: &str| (name.to_string(), format!("shell:{id}"));
-    Account {
-        name: std::env::var("USERNAME").unwrap_or_default(),
-        picture: picture(&profile),
-        hibernate: RegKey::predef(HKEY_LOCAL_MACHINE)
-            .open_subkey(r"SYSTEM\CurrentControlSet\Control\Power")
-            .and_then(|k| k.get_value::<u32, _>("HibernateEnabled"))
-            .is_ok_and(|on| on == 1),
-        folders: vec![
-            folder(crate::i18n::tr("Документы", "Documents"), "Personal"),
-            folder(crate::i18n::tr("Загрузки", "Downloads"), "Downloads"),
-            folder(crate::i18n::tr("Изображения", "Pictures"), "My Pictures"),
-            folder(crate::i18n::tr("Музыка", "Music"), "My Music"),
-            folder(crate::i18n::tr("Видео", "Videos"), "My Video"),
-        ],
-    }
+    aside(|| {
+        let profile = std::env::var("USERPROFILE").unwrap_or_default();
+        let folder = |name: &str, id: &str| (name.to_string(), format!("shell:{id}"));
+        Account {
+            name: std::env::var("USERNAME").unwrap_or_default(),
+            picture: picture(&profile),
+            hibernate: RegKey::predef(HKEY_LOCAL_MACHINE)
+                .open_subkey(r"SYSTEM\CurrentControlSet\Control\Power")
+                .and_then(|k| k.get_value::<u32, _>("HibernateEnabled"))
+                .is_ok_and(|on| on == 1),
+            folders: vec![
+                folder(crate::i18n::tr("Документы", "Documents"), "Personal"),
+                folder(crate::i18n::tr("Загрузки", "Downloads"), "Downloads"),
+                folder(crate::i18n::tr("Изображения", "Pictures"), "My Pictures"),
+                folder(crate::i18n::tr("Музыка", "Music"), "My Music"),
+                folder(crate::i18n::tr("Видео", "Videos"), "My Video"),
+            ],
+        }
+    })
 }
 
 #[derive(Serialize)]
@@ -207,15 +212,17 @@ unsafe fn main_wallpaper() -> Option<String> {
 /// (`known`), или их нет вовсе.
 #[tauri::command(async)]
 pub fn wallpaper(known: String) -> Option<Wallpaper> {
-    let path = engine_wallpaper()
-        .or_else(|| unsafe { main_wallpaper() }.filter(|p| !p.is_empty()))
-        .or_else(|| RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Control Panel\Desktop").ok()?.get_value("WallPaper").ok())?;
-    let changed = fs::metadata(&path).ok()?.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
-    let key = format!("{path}|{}", changed.as_secs());
-    if key == known {
-        return None;
-    }
-    Some(Wallpaper { picture: launcher::picture(&path, 800)?, key })
+    aside(|| {
+        let path = engine_wallpaper()
+            .or_else(|| unsafe { main_wallpaper() }.filter(|p| !p.is_empty()))
+            .or_else(|| RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Control Panel\Desktop").ok()?.get_value("WallPaper").ok())?;
+        let changed = fs::metadata(&path).ok()?.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        let key = format!("{path}|{}", changed.as_secs());
+        if key == known {
+            return None;
+        }
+        Some(Wallpaper { picture: launcher::picture(&path, 800)?, key })
+    })
 }
 
 const DAY: Duration = Duration::from_secs(86_400);
@@ -255,30 +262,32 @@ fn newest(apps: Vec<(Found, SystemTime)>, first: SystemTime) -> Vec<Found> {
 /// обычных смотрится ярлык, у программ из Магазина — папка с их данными.
 #[tauri::command(async)]
 pub fn apps_added(index: State<'_, Index>) -> Vec<Found> {
-    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).unwrap_or_default();
-    let mut shortcuts = HashMap::new();
-    for root in [folder("ProgramData"), roaming()] {
-        note_shortcuts(&root.join(r"Microsoft\Windows\Start Menu\Programs"), 4, &mut shortcuts);
-    }
-    let packages = folder("LOCALAPPDATA").join("Packages");
-    let dated = files::all_apps(index)
-        .into_iter()
-        .filter_map(|app| {
-            let id = app.target.strip_prefix(r"shell:AppsFolder\")?;
-            let at = match id.split_once('!') {
-                Some((family, _)) => fs::metadata(packages.join(family)).ok()?.created().ok()?,
-                None => *shortcuts.get(&app.name.to_lowercase())?,
-            };
-            Some((app, at))
-        })
-        .collect();
-    // Всё, что пришло вместе с Windows, новым не считается.
-    let windows: u32 = RegKey::predef(HKEY_LOCAL_MACHINE)
-        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
-        .and_then(|k| k.get_value("InstallDate"))
-        .unwrap_or(0);
-    let installed = SystemTime::UNIX_EPOCH + Duration::from_secs(windows.into());
-    newest(dated, (SystemTime::now() - 30 * DAY).max(installed + DAY))
+    aside(|| {
+        let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).unwrap_or_default();
+        let mut shortcuts = HashMap::new();
+        for root in [folder("ProgramData"), roaming()] {
+            note_shortcuts(&root.join(r"Microsoft\Windows\Start Menu\Programs"), 4, &mut shortcuts);
+        }
+        let packages = folder("LOCALAPPDATA").join("Packages");
+        let dated = files::all_apps(index)
+            .into_iter()
+            .filter_map(|app| {
+                let id = app.target.strip_prefix(r"shell:AppsFolder\")?;
+                let at = match id.split_once('!') {
+                    Some((family, _)) => fs::metadata(packages.join(family)).ok()?.created().ok()?,
+                    None => *shortcuts.get(&app.name.to_lowercase())?,
+                };
+                Some((app, at))
+            })
+            .collect();
+        // Всё, что пришло вместе с Windows, новым не считается.
+        let windows: u32 = RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+            .and_then(|k| k.get_value("InstallDate"))
+            .unwrap_or(0);
+        let installed = SystemTime::UNIX_EPOCH + Duration::from_secs(windows.into());
+        newest(dated, (SystemTime::now() - 30 * DAY).max(installed + DAY))
+    })
 }
 
 #[cfg(test)]

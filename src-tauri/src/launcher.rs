@@ -1,5 +1,8 @@
 //! Ярлыки на «Главной» и запуск программ.
 
+use crate::patience::aside;
+#[cfg(windows)]
+use crate::patience::Slots;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -142,9 +145,20 @@ pub fn file_image(path: &str, size: i32, content: bool) -> Option<String> {
 
 #[cfg(windows)]
 fn shell_image(path: &str, size: i32, flags: SIIGBF) -> Option<String> {
-    // Свой поток: в общем другая команда могла включить режим COM, в котором
-    // оболочка вместо значка игры отдаёт пустой лист.
-    std::thread::scope(|scope| scope.spawn(|| read_image(path, size, flags)).join().ok().flatten())
+    // A slow Shell extension must not create unlimited workers. Reserve a
+    // slot before starting, then release it only when the worker actually exits.
+    static IMAGE_WORKERS: Slots = Slots::new(8);
+    let permit = IMAGE_WORKERS.try_take()?;
+    // The dedicated thread also keeps its own COM apartment.
+    let (answer, wait) = std::sync::mpsc::channel();
+    let path = path.to_string();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let _permit = permit;
+            let _ = answer.send(read_image(&path, size, flags));
+        })
+        .ok()?;
+    wait.recv_timeout(std::time::Duration::from_secs(8)).ok().flatten()
 }
 
 #[cfg(windows)]
@@ -242,54 +256,60 @@ pub fn open_as(target: &str, admin: bool) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub fn shortcuts(launcher: State<'_, Launcher>) -> Result<Vec<ShortcutView>, String> {
-    let items = {
-        let items = launcher.items.lock().map_err(|e| e.to_string())?;
-        let mut items = items.clone();
-        if launcher.defaults_only.load(Ordering::Relaxed) {
-            for item in &mut items { item.name = default_label(&item.name); }
-        }
-        items
-    };
-    Ok(items
-        .into_iter()
-        .map(|item| ShortcutView {
-            icon: if is_link(&item.target) {
-                None
-            } else {
-                icon(&item.target)
-            },
-            name: item.name,
-            target: item.target,
-        })
-        .collect())
+    aside(|| {
+        let items = {
+            let items = launcher.items.lock().map_err(|e| e.to_string())?;
+            let mut items = items.clone();
+            if launcher.defaults_only.load(Ordering::Relaxed) {
+                for item in &mut items { item.name = default_label(&item.name); }
+            }
+            items
+        };
+        Ok(items
+            .into_iter()
+            .map(|item| ShortcutView {
+                icon: if is_link(&item.target) {
+                    None
+                } else {
+                    icon(&item.target)
+                },
+                name: item.name,
+                target: item.target,
+            })
+            .collect())
+    })
 }
 
 /// Запускает только то, что уже есть в лаунчере.
 #[tauri::command(async)]
 pub fn shortcut_open(index: usize, launcher: State<'_, Launcher>) -> Result<(), String> {
-    let target = launcher
-        .items
-        .lock()
-        .map_err(|e| e.to_string())?
-        .get(index)
-        .map(|item| item.target.clone())
-        .ok_or(crate::i18n::tr("Нет такого ярлыка", "Shortcut not found"))?;
-    open(&target)
+    aside(|| {
+        let target = launcher
+            .items
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(index)
+            .map(|item| item.target.clone())
+            .ok_or(crate::i18n::tr("Нет такого ярлыка", "Shortcut not found"))?;
+        open(&target)
+    })
 }
 
 #[tauri::command(async)]
 pub fn shortcut_pick(app: AppHandle, launcher: State<'_, Launcher>) -> Result<(), String> {
-    let Some(file) = app.dialog().file().set_title(crate::i18n::tr("Добавить в лаунчер", "Add to launcher")).blocking_pick_file()
-    else {
-        return Ok(());
-    };
-    let path = file.into_path().map_err(|e| e.to_string())?;
-    let name = path
-        .file_stem()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let target = path.to_string_lossy().into_owned();
-    launcher.change(|items| items.push(Shortcut { name, target }))
+    aside(|| {
+        let Some(file) = app.dialog().file().set_title(crate::i18n::tr("Добавить в лаунчер", "Add to launcher")).blocking_pick_file()
+        else {
+            return Ok(());
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        let name = path
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let target = path.to_string_lossy().into_owned();
+        launcher.change(|items| items.push(Shortcut { name, target }))
+    })
 }
 
 #[tauri::command(async)]

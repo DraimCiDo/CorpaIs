@@ -1,6 +1,7 @@
 //! Преобразование файлов: средствами самой Windows, а в Linux — через ffmpeg.
 //! Результат ложится рядом с исходным файлом, сам он не меняется.
 
+use crate::patience::aside;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -16,41 +17,45 @@ const FORMATS: [&str; 10] = ["mp3", "wav", "m4a", "flac", "mp4", "png", "jpg", "
 /// Преобразует файл и возвращает путь к новому. Ход сообщает событием `convert-progress`.
 #[tauri::command(async)]
 pub fn convert(path: String, to: String, app: AppHandle) -> Result<String, String> {
-    if !FORMATS.contains(&to.as_str()) {
-        return Err(crate::trf!("Неизвестный формат: {to}", "Unknown format: {to}"));
-    }
-    if !Path::new(&path).is_file() {
-        return Err(crate::i18n::tr("Файл не найден", "File not found").into());
-    }
-    if BUSY.swap(true, Ordering::SeqCst) {
-        return Err(crate::i18n::tr("Дождитесь конца прошлого преобразования", "Wait for the previous conversion to finish").into());
-    }
-    STOP.store(false, Ordering::SeqCst);
-    // Свой поток: в общем другая команда могла включить режим COM, в котором
-    // ответа от кодеков не дождаться.
-    let done = std::thread::spawn(move || {
-        system::convert(&path, &to, move |percent| {
-            let _ = app.emit("convert-progress", percent);
+    aside(|| {
+        if !FORMATS.contains(&to.as_str()) {
+            return Err(crate::trf!("Неизвестный формат: {to}", "Unknown format: {to}"));
+        }
+        if !Path::new(&path).is_file() {
+            return Err(crate::i18n::tr("Файл не найден", "File not found").into());
+        }
+        if BUSY.swap(true, Ordering::SeqCst) {
+            return Err(crate::i18n::tr("Дождитесь конца прошлого преобразования", "Wait for the previous conversion to finish").into());
+        }
+        STOP.store(false, Ordering::SeqCst);
+        // Свой поток: в общем другая команда могла включить режим COM, в котором
+        // ответа от кодеков не дождаться.
+        let done = std::thread::spawn(move || {
+            system::convert(&path, &to, move |percent| {
+                let _ = app.emit("convert-progress", percent);
+            })
         })
+        .join()
+        .unwrap_or_else(|_| Err(crate::i18n::tr("Преобразование прервалось", "Conversion interrupted").into()));
+        BUSY.store(false, Ordering::SeqCst);
+        done
     })
-    .join()
-    .unwrap_or_else(|_| Err(crate::i18n::tr("Преобразование прервалось", "Conversion interrupted").into()));
-    BUSY.store(false, Ordering::SeqCst);
-    done
 }
 
 /// Окно выбора файлов. Пустой список — человек передумал.
 #[tauri::command(async)]
 pub fn convert_pick(app: AppHandle) -> Vec<String> {
-    app.dialog()
-        .file()
-        .set_title(crate::i18n::tr("Что преобразовать", "Select files to convert"))
-        .blocking_pick_files()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|file| file.into_path().ok())
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect()
+    aside(|| {
+        app.dialog()
+            .file()
+            .set_title(crate::i18n::tr("Что преобразовать", "Select files to convert"))
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|file| file.into_path().ok())
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect()
+    })
 }
 
 #[tauri::command]

@@ -1,5 +1,6 @@
 //! Плеер: то, что Windows знает о проигрываемом сейчас.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -10,14 +11,15 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as Manager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
-use windows::core::HSTRING;
-use windows_future::AsyncStatus;
-use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
+use windows::core::{Error, Interface, Result, RuntimeType, HSTRING};
+use windows_future::{AsyncStatus, IAsyncOperation};
+use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference, IRandomAccessStreamWithContentType};
 use windows::Win32::Foundation::E_ABORT;
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
 
 use crate::image;
+use crate::patience::Lane;
 use crate::settings::Current;
 
 #[derive(Serialize)]
@@ -36,22 +38,42 @@ pub struct Track {
 
 /// Столько ждём ответа плеера. Бывает, что он не отвечает никогда.
 const PATIENCE: Duration = Duration::from_millis(1500);
+/// Столько — всех вместе.
+const ALL: Duration = Duration::from_secs(6);
 
-/// Ждёт ответ Windows, но не вечно: `join` на замолчавшем плеере не вернулся бы,
-/// и музыка пропала бы с острова до перезапуска.
-macro_rules! wait {
-    ($operation:expr) => {{
-        let operation = $operation;
-        let started = Instant::now();
-        while operation.Status()? == AsyncStatus::Started {
-            if started.elapsed() > PATIENCE {
-                let _ = operation.Cancel();
-                return Err(windows::core::Error::new(E_ABORT, crate::i18n::tr("Плеер не отвечает", "The player is not responding")));
-            }
-            std::thread::sleep(Duration::from_millis(4));
+static LANE: Lane = Lane::new();
+
+type Unanswered = Box<dyn Fn() -> bool + Send>;
+/// Запросы, на которые ещё не ответили. Отмена их не останавливает: поток Windows
+/// так и ждёт внутри, а новый запрос занял бы ещё один — и так до последнего.
+static SILENT: Mutex<BTreeMap<String, Unanswered>> = Mutex::new(BTreeMap::new());
+
+/// Ждёт ответ Windows, но не вечно, и не спрашивает снова, пока молчит прошлый запрос.
+fn wait<T: RuntimeType + 'static>(what: &str, start: impl FnOnce() -> Result<IAsyncOperation<T>>) -> Result<T> {
+    let silence = || Error::new(E_ABORT, crate::i18n::tr("Плеер не отвечает", "The player is not responding"));
+    {
+        let mut silent = SILENT.lock().map_err(|_| silence())?;
+        if silent.get(what).is_some_and(|unanswered| unanswered()) {
+            return Err(silence());
         }
-        operation.GetResults()
-    }};
+        silent.remove(what);
+    }
+    let operation = start()?;
+    let started = Instant::now();
+    while operation.Status()? == AsyncStatus::Started {
+        if started.elapsed() > PATIENCE {
+            if let Ok(mut silent) = SILENT.lock() {
+                silent.insert(what.into(), Box::new(move || operation.Status().map_or(true, |status| status == AsyncStatus::Started)));
+            }
+            return Err(silence());
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    operation.GetResults()
+}
+
+fn manager() -> Result<Manager> {
+    wait("плееры", Manager::RequestAsync)
 }
 
 fn preferences(app: &AppHandle) -> (String, Vec<String>) {
@@ -125,8 +147,8 @@ fn is_playing(session: &Session) -> bool {
 }
 
 /// Все видимые плееры, первый — самый подходящий.
-fn sessions(app: &AppHandle) -> windows::core::Result<Vec<Session>> {
-    let manager = wait!(Manager::RequestAsync()?)?;
+fn sessions(app: &AppHandle) -> Result<Vec<Session>> {
+    let manager = manager()?;
     let (preferred, hidden) = preferences(app);
     let shown = SHOWN.lock().map(|s| s.clone()).unwrap_or_default();
     let current = manager.GetCurrentSession().map(|s| source_of(&s)).unwrap_or_default();
@@ -145,21 +167,25 @@ fn sessions(app: &AppHandle) -> windows::core::Result<Vec<Session>> {
 }
 
 /// Управляется тот плеер, который сейчас виден на острове.
-fn session(app: &AppHandle) -> windows::core::Result<Session> {
+fn session(app: &AppHandle) -> Result<Session> {
     let shown = SHOWN.lock().map(|s| s.clone()).unwrap_or_default();
     let all = sessions(app)?;
     all.iter()
         .find(|s| source_of(s) == shown)
         .or_else(|| all.first())
         .cloned()
-        .ok_or_else(windows::core::Error::empty)
+        .ok_or_else(Error::empty)
 }
 
 /// Все плееры, о которых знает Windows, вместе со скрытыми.
 #[tauri::command(async)]
 pub fn media_players() -> Vec<Player> {
-    let list = || -> windows::core::Result<Vec<String>> {
-        let mut found: Vec<String> = wait!(Manager::RequestAsync()?)?
+    LANE.ask(ALL, players).unwrap_or_default()
+}
+
+fn players() -> Vec<Player> {
+    let list = || -> Result<Vec<String>> {
+        let mut found: Vec<String> = manager()?
             .GetSessions()?
             .into_iter()
             .map(|s| source_of(&s))
@@ -200,19 +226,19 @@ mod tests {
     }
 }
 
-fn read_art(reference: IRandomAccessStreamReference) -> windows::core::Result<String> {
-    let stream = wait!(reference.OpenReadAsync()?)?;
+fn read_art(source: &str, reference: IRandomAccessStreamReference) -> Result<String> {
+    let stream = wait(&format!("обложка {source}"), || reference.OpenReadAsync()?.cast::<IAsyncOperation<IRandomAccessStreamWithContentType>>())?;
     let size = stream.Size()?.min(4_000_000) as u32;
     let mime = stream.ContentType()?.to_string();
     let reader = DataReader::CreateDataReader(&stream)?;
-    wait!(reader.LoadAsync(size)?)?;
+    wait(&format!("картинка {source}"), || reader.LoadAsync(size)?.cast::<IAsyncOperation<u32>>())?;
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes)?;
     Ok(image::data_url(&mime, &bytes))
 }
 
 /// Место в треке и его длина, секунды.
-fn timeline(session: &Session, playing: bool) -> windows::core::Result<(f64, f64)> {
+fn timeline(session: &Session, playing: bool) -> Result<(f64, f64)> {
     let timeline = session.GetTimelineProperties()?;
     let start = timeline.StartTime()?.Duration;
     let duration = (timeline.EndTime()?.Duration - start) as f64 / 1e7;
@@ -235,9 +261,9 @@ fn windows_now() -> i64 {
     (unix.as_nanos() / 100) as i64 + 116_444_736_000_000_000
 }
 
-fn read(session: &Session, known: &str) -> windows::core::Result<Track> {
+fn read(session: &Session, known: &str) -> Result<Track> {
     let source = source_of(session);
-    let properties = wait!(session.TryGetMediaPropertiesAsync()?)?;
+    let properties = wait(&format!("трек {source}"), || session.TryGetMediaPropertiesAsync())?;
     let title = properties.Title()?.to_string();
     let artist = properties.Artist().map(|a| a.to_string()).unwrap_or_default();
     let playing = is_playing(session);
@@ -247,7 +273,7 @@ fn read(session: &Session, known: &str) -> windows::core::Result<Track> {
     let art = if key == known {
         None
     } else {
-        properties.Thumbnail().and_then(read_art).ok()
+        properties.Thumbnail().and_then(|picture| read_art(&source, picture)).ok()
     };
     Ok(Track {
         key,
@@ -265,28 +291,38 @@ fn read(session: &Session, known: &str) -> windows::core::Result<Track> {
 /// браузера, ещё не загруженный трек) не закрывает собой остальные.
 #[tauri::command(async)]
 pub fn media(known: String, app: AppHandle) -> Option<Track> {
-    let track = sessions(&app)
-        .ok()?
-        .iter()
-        .filter_map(|session| read(session, &known).ok())
-        .find(|track| !track.title.is_empty())?;
-    if let Ok(mut shown) = SHOWN.lock() {
-        shown.clone_from(&track.source);
-    }
-    Some(track)
+    LANE.ask(ALL, move || {
+        let track = sessions(&app)
+            .ok()?
+            .iter()
+            .filter_map(|session| read(session, &known).ok())
+            .find(|track| !track.title.is_empty())?;
+        if let Ok(mut shown) = SHOWN.lock() {
+            shown.clone_from(&track.source);
+        }
+        Some(track)
+    })?
 }
 
 #[tauri::command(async)]
-pub fn media_control(action: String, app: AppHandle) -> Result<(), String> {
-    let run = || -> windows::core::Result<()> {
+pub fn media_control(action: String, app: AppHandle) -> std::result::Result<(), String> {
+    // As before, unknown actions must not change playback.
+    if !matches!(action.as_str(), "toggle" | "next" | "previous") {
+        return Ok(());
+    }
+    let deadline = Instant::now() + ALL;
+    let run = move || -> Result<()> {
         let session = session(&app)?;
-        match action.as_str() {
-            "toggle" => wait!(session.TryTogglePlayPauseAsync()?)?,
-            "next" => wait!(session.TrySkipNextAsync()?)?,
-            "previous" => wait!(session.TrySkipPreviousAsync()?)?,
-            _ => false,
-        };
+        if Instant::now() >= deadline {
+            return Err(Error::new(E_ABORT, crate::i18n::tr("Плеер не отвечает", "The player is not responding")));
+        }
+        wait(&format!("кнопка {}", source_of(&session)), || match action.as_str() {
+            "next" => session.TrySkipNextAsync(),
+            "previous" => session.TrySkipPreviousAsync(),
+            "toggle" => session.TryTogglePlayPauseAsync(),
+            _ => unreachable!(),
+        })?;
         Ok(())
     };
-    run().map_err(|e| e.message())
+    LANE.ask(ALL, run).ok_or(crate::i18n::tr("Плеер не отвечает", "The player is not responding"))?.map_err(|e| e.message())
 }

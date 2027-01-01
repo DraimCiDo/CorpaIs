@@ -11,6 +11,7 @@ use windows::Win32::UI::Input::XboxController::{
 };
 use windows_collections::IIterable;
 
+use crate::patience::Lane;
 use crate::periph::{self, Peripheral};
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -217,7 +218,8 @@ pub fn list() -> Vec<Connected> {
 
 #[tauri::command(async)]
 pub fn connected_devices() -> Vec<Connected> {
-    list()
+    static LANE: Lane = Lane::new();
+    LANE.ask(crate::system::DEVICES, list).unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ mod game_links;
 #[cfg(any(windows, test))]
 pub(crate) mod game_icons;
 
+use crate::patience::aside;
 use std::fs;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -53,22 +54,24 @@ pub struct FileInfo {
 
 #[tauri::command(async)]
 pub fn file_info(paths: Vec<String>) -> Vec<FileInfo> {
-    paths
-        .into_iter()
-        .map(|path| {
-            let meta = fs::metadata(&path).ok();
-            FileInfo {
-                name: Path::new(&path)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.clone()),
-                exists: meta.is_some(),
-                size: meta.as_ref().map(|m| m.len()).unwrap_or_default(),
-                icon: meta.and_then(|_| launcher::preview(&path)),
-                path,
-            }
-        })
-        .collect()
+    aside(|| {
+        paths
+            .into_iter()
+            .map(|path| {
+                let meta = fs::metadata(&path).ok();
+                FileInfo {
+                    name: Path::new(&path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.clone()),
+                    exists: meta.is_some(),
+                    size: meta.as_ref().map(|m| m.len()).unwrap_or_default(),
+                    icon: meta.and_then(|_| launcher::preview(&path)),
+                    path,
+                }
+            })
+            .collect()
+    })
 }
 
 #[derive(Clone, Serialize)]
@@ -227,19 +230,23 @@ fn default_folders() -> Vec<PathBuf> {
 
 #[tauri::command(async)]
 pub fn find_apps(query: String, limit: Option<usize>, index: State<'_, Index>) -> Vec<Match> {
-    if query.trim().is_empty() {
-        return Vec::new();
-    }
-    matches(&index.apps.get(&[], true, installed_apps), &query, limit)
+    aside(|| {
+        if query.trim().is_empty() {
+            return Vec::new();
+        }
+        matches(&index.apps.get(&[], true, installed_apps), &query, limit)
+    })
 }
 
 /// Все программы для своего Пуска, по алфавиту.
 #[tauri::command(async)]
 pub fn all_apps(index: State<'_, Index>) -> Vec<Found> {
-    let catalog = index.apps.get(&[], true, installed_apps);
-    let mut apps: Vec<_> = catalog.apps().cloned().collect();
-    apps.sort_by_key(|a| a.name.to_lowercase());
-    apps
+    aside(|| {
+        let catalog = index.apps.get(&[], true, installed_apps);
+        let mut apps: Vec<_> = catalog.apps().cloned().collect();
+        apps.sort_by_key(|a| a.name.to_lowercase());
+        apps
+    })
 }
 
 #[tauri::command(async)]
@@ -249,71 +256,81 @@ pub fn find_files(
     index: State<'_, Index>,
     settings: State<'_, Current>,
 ) -> Vec<Match> {
-    if query.trim().chars().count() < 2 {
-        return Vec::new();
-    }
-    let folders = settings
-        .0
-        .lock()
-        .map(|s| s.search_folders.clone())
-        .unwrap_or_default();
-    matches(&index.files.get(&folders, false, || user_files(&folders)), &query, limit)
+    aside(|| {
+        if query.trim().chars().count() < 2 {
+            return Vec::new();
+        }
+        let folders = settings
+            .0
+            .lock()
+            .map(|s| s.search_folders.clone())
+            .unwrap_or_default();
+        matches(&index.files.get(&folders, false, || user_files(&folders)), &query, limit)
+    })
 }
 
 #[tauri::command(async)]
 pub fn open_target(target: String, admin: bool) -> Result<(), String> {
-    launcher::open_as(&target, admin)
+    aside(|| {
+        launcher::open_as(&target, admin)
+    })
 }
 
 #[cfg(windows)]
 /// Показывает файл в Проводнике.
 #[tauri::command(async)]
 pub fn reveal(path: String) -> Result<(), String> {
-    // Кавычка в имени файла в Windows невозможна, значит это не путь.
-    if path.contains('"') {
-        return Err(crate::i18n::tr("Неверный путь", "Invalid path").into());
-    }
-    Command::new("explorer")
-        .raw_arg(format!("/select,\"{path}\""))
-        .spawn()
-        .map(drop)
-        .map_err(|e| e.to_string())
+    aside(|| {
+        // Кавычка в имени файла в Windows невозможна, значит это не путь.
+        if path.contains('"') {
+            return Err(crate::i18n::tr("Неверный путь", "Invalid path").into());
+        }
+        Command::new("explorer")
+            .raw_arg(format!("/select,\"{path}\""))
+            .spawn()
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[cfg(windows)]
 /// Строка после «>» в командной строке: человек набрал её сам.
 #[tauri::command(async)]
 pub fn run_console(line: String) -> Result<(), String> {
-    Command::new("cmd")
-        .raw_arg(format!("/k {line}"))
-        .creation_flags(CREATE_NEW_CONSOLE)
-        .spawn()
-        .map(drop)
-        .map_err(|e| e.to_string())
+    aside(|| {
+        Command::new("cmd")
+            .raw_arg(format!("/k {line}"))
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[cfg(windows)]
 #[tauri::command(async)]
 pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
-    let delay = seconds.min(7 * 86400).to_string();
-    let (program, args): (&str, Vec<&str>) = match action.as_str() {
-        "shutdown" => ("shutdown", vec!["/s", "/t", &delay]),
-        "restart" => ("shutdown", vec!["/r", "/t", &delay]),
-        "cancel" => ("shutdown", vec!["/a"]),
-        "hibernate" => ("shutdown", vec!["/h"]),
-        "signout" => ("shutdown", vec!["/l"]),
-        "lock" => ("rundll32", vec!["user32.dll,LockWorkStation"]),
-        _ => return Err(crate::i18n::tr("Неизвестная команда", "Unknown command").into()),
-    };
-    let status = Command::new(program)
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(crate::i18n::tr("Windows отклонила команду", "Windows rejected the command").into());
-    }
-    Ok(())
+    aside(|| {
+        let delay = seconds.min(7 * 86400).to_string();
+        let (program, args): (&str, Vec<&str>) = match action.as_str() {
+            "shutdown" => ("shutdown", vec!["/s", "/t", &delay]),
+            "restart" => ("shutdown", vec!["/r", "/t", &delay]),
+            "cancel" => ("shutdown", vec!["/a"]),
+            "hibernate" => ("shutdown", vec!["/h"]),
+            "signout" => ("shutdown", vec!["/l"]),
+            "lock" => ("rundll32", vec!["user32.dll,LockWorkStation"]),
+            _ => return Err(crate::i18n::tr("Неизвестная команда", "Unknown command").into()),
+        };
+        let status = Command::new(program)
+            .args(args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err(crate::i18n::tr("Windows отклонила команду", "Windows rejected the command").into());
+        }
+        Ok(())
+    })
 }
 
 #[cfg(windows)]
@@ -343,19 +360,25 @@ fn installed_apps() -> Vec<Found> {
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn reveal(path: String) -> Result<(), String> {
-    os::reveal(&path)
+    aside(|| {
+        os::reveal(&path)
+    })
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn run_console(line: String) -> Result<(), String> {
-    os::run_console(&line)
+    aside(|| {
+        os::run_console(&line)
+    })
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn power_action(action: String, seconds: u32) -> Result<(), String> {
-    os::power_action(&action, seconds)
+    aside(|| {
+        os::power_action(&action, seconds)
+    })
 }
 
 #[cfg(target_os = "linux")]

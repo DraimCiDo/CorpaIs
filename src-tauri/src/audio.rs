@@ -32,6 +32,10 @@ use windows::Win32::System::Com::{
 #[cfg(windows)]
 use windows_core::{interface, IUnknown, IUnknown_Vtbl, GUID, HRESULT};
 
+use crate::patience::Lane;
+
+// These read commands are polled repeatedly, not only on direct user input.
+const AUDIO_READ: std::time::Duration = std::time::Duration::from_secs(3);
 #[cfg(windows)]
 use crate::island;
 #[cfg(windows)]
@@ -56,7 +60,7 @@ pub struct Device {
     pub default: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct Devices {
     pub outputs: Vec<Device>,
     pub inputs: Vec<Device>,
@@ -155,28 +159,32 @@ fn describe(flow: EDataFlow) -> Vec<Device> {
 #[cfg(windows)]
 #[tauri::command(async)]
 pub fn audio_devices() -> Devices {
-    Devices {
+    static LANE: Lane = Lane::new();
+    LANE.ask(AUDIO_READ, || Devices {
         outputs: describe(eRender),
         inputs: describe(eCapture),
-    }
+    }).unwrap_or_default()
 }
 
 #[cfg(windows)]
 /// `None`, если в системе нет устройства вывода.
 #[tauri::command(async)]
 pub fn volume(app: AppHandle) -> Option<Volume> {
-    let read = || -> windows::core::Result<Volume> {
-        let device = chosen(&app, eRender, eMultimedia)?;
-        let endpoint = endpoint(&device)?;
-        unsafe {
-            Ok(Volume {
-                level: (endpoint.GetMasterVolumeLevelScalar()? * 100.0).round() as u8,
-                muted: endpoint.GetMute()?.as_bool(),
-                device: name_of(&device),
-            })
-        }
-    };
-    read().ok()
+    static LANE: Lane = Lane::new();
+    LANE.ask(AUDIO_READ, move || {
+        let read = || -> windows::core::Result<Volume> {
+            let device = chosen(&app, eRender, eMultimedia)?;
+            let endpoint = endpoint(&device)?;
+            unsafe {
+                Ok(Volume {
+                    level: (endpoint.GetMasterVolumeLevelScalar()? * 100.0).round() as u8,
+                    muted: endpoint.GetMute()?.as_bool(),
+                    device: name_of(&device),
+                })
+            }
+        };
+        read().ok()
+    }).flatten()
 }
 
 #[cfg(windows)]
@@ -306,7 +314,8 @@ fn sessions(
 #[cfg(windows)]
 #[tauri::command(async)]
 pub fn app_volumes(app: AppHandle) -> Vec<AppVolume> {
-    sessions(&app, None).unwrap_or_default()
+    static LANE: Lane = Lane::new();
+    LANE.ask(AUDIO_READ, move || sessions(&app, None).unwrap_or_default()).unwrap_or_default()
 }
 
 #[cfg(windows)]
@@ -461,13 +470,15 @@ pub fn spectrum_set(on: bool, app: AppHandle, state: State<'_, Spectrum>) {
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn audio_devices() -> Devices {
-    os::devices()
+    static LANE: Lane = Lane::new();
+    LANE.ask(AUDIO_READ, os::devices).unwrap_or_default()
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn volume(app: AppHandle) -> Option<Volume> {
-    os::volume(&app)
+    static LANE: Lane = Lane::new();
+    LANE.ask(AUDIO_READ, move || os::volume(&app)).flatten()
 }
 
 #[cfg(target_os = "linux")]
@@ -489,7 +500,8 @@ pub fn set_default_output(id: String) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 #[tauri::command(async)]
 pub fn app_volumes(app: AppHandle) -> Vec<AppVolume> {
-    os::app_volumes(&app)
+    static LANE: Lane = Lane::new();
+    LANE.ask(AUDIO_READ, move || os::app_volumes(&app)).unwrap_or_default()
 }
 
 #[cfg(target_os = "linux")]
