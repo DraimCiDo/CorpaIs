@@ -640,6 +640,7 @@ pub fn settings_save(settings: Settings, app: AppHandle) -> Result<Vec<String>, 
         // snapshot from another monitor cannot undo a completed move.
         settings.dock.tray_shown.clone_from(&current.dock.tray_shown);
         settings.dock.tray_hidden.clone_from(&current.dock.tray_hidden);
+        settings.dock.keep_pin_groups(&current.dock);
         // Язык также меняется отдельной командой; старый снимок не отменяет выбор.
         settings.language = current.language;
         settings.island_enabled = current.island_enabled;
@@ -737,6 +738,60 @@ fn refresh_volume_hook(app: &AppHandle) {
     if let Ok(settings) = app.state::<Current>().0.lock() {
         crate::volkeys::set_enabled(settings.island_enabled && settings.popups && settings.ev_volume && settings.volume_only_island);
     }
+}
+
+#[cfg(any(windows, test))]
+fn persist_pin_settings(path: &std::path::Path, next: &Settings) -> Result<(), String> {
+    let temporary = path.with_extension("pins.tmp");
+    let data = serde_json::to_vec_pretty(next).map_err(|e| e.to_string())?;
+    let result = fs::write(&temporary, data).and_then(|_| fs::rename(&temporary, path));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+/// Persist one pin mutation against the latest state under the same ordered
+/// write lock used by settings, language, island and tray edits.
+#[cfg(windows)]
+pub fn save_pin_edit(
+    app: &AppHandle,
+    scope: taskbar::config::PinScope,
+    operation: taskbar::config::PinOperation,
+    native: Option<Result<Vec<taskbar::Pin>, String>>,
+) -> Result<(), String> {
+    use taskbar::config::{PinError, PinOperation, PinScope};
+    let _write = SETTINGS_WRITES.lock().map_err(|e| e.to_string())?;
+    let state = app.state::<Current>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    // Another window may have imported or explicitly added pins while the
+    // native read ran. Only surface its error if we still require that read.
+    let native = if scope == PinScope::Taskbar && matches!(operation, PinOperation::Import)
+        && !current.dock.imported && current.dock.pins.is_empty()
+    {
+        native.transpose()?
+    } else {
+        None
+    };
+    let mut next = current.clone();
+    let changed = next.dock.edit_pins(scope, operation, native).map_err(|e| match e {
+        PinError::InvalidTarget => i18n::tr("Неверная цель ярлыка", "Invalid shortcut target"),
+        PinError::Full => i18n::tr("В этой группе уже 60 закреплений", "This group already contains 60 pins"),
+        PinError::Missing => i18n::tr("Список закреплений изменился. Повторите действие", "The pin list changed. Try again"),
+        PinError::Ambiguous => i18n::tr("Несколько совпадающих закреплений. Выберите точный ярлык", "Several pins match. Choose the exact shortcut"),
+        PinError::ImportScope => i18n::tr("Закрепления Windows можно импортировать только в панель задач", "Windows taskbar pins can only be imported to the taskbar"),
+        PinError::ImportUnavailable => i18n::tr("Не удалось прочитать закрепления Windows. Повторите импорт", "Could not read Windows taskbar pins. Retry import"),
+    }.to_string())?;
+    if changed {
+        let path = app.state::<DataDir>().0.join("settings.json");
+        persist_pin_settings(&path, &next)?;
+        *current = next.clone();
+    }
+    drop(current);
+    // Emit even on idempotent no-op so stale renderers receive the actual lists.
+    // Pin-only edits don't need to reconfigure taskbar, island or hotkeys.
+    app.emit("settings", &next).map_err(|e| e.to_string())
 }
 
 /// Placement is a narrow edit to the current settings (not a stale copy of
@@ -840,6 +895,33 @@ pub fn quit(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pin_settings_write_atomically_and_keep_legacy_preferences() {
+        use crate::taskbar::config::{Pin, PinOperation, PinScope};
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let folder = std::env::temp_dir().join(format!("corpais-pins-test-{}-{stamp}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("settings.json");
+        fs::write(&path, r#"{"language":"en","scale":140,"dock":{"pins":[{"target":"old"}],"startPins":[]}}"#).unwrap();
+        let mut saved: Settings = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        saved.dock.edit_pins(PinScope::Search, PinOperation::Add { pin: Pin { target: "new".into(), ..Pin::default() } }, None).unwrap();
+        persist_pin_settings(&path, &saved).unwrap();
+        let restored: Settings = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(restored.language, Locale::En);
+        assert_eq!(restored.scale, 140);
+        assert_eq!(restored.dock.pins[0].target, "old");
+        assert!(restored.dock.start_pins.is_empty());
+        assert_eq!(restored.dock.search_pins[0].target, "new");
+        let blocked = folder.join("blocked.json");
+        fs::create_dir(&blocked).unwrap();
+        assert!(persist_pin_settings(&blocked, &saved).is_err());
+        assert!(blocked.is_dir());
+        assert!(!blocked.with_extension("pins.tmp").exists());
+        fs::remove_dir(blocked).unwrap();
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(folder).unwrap();
+    }
+
     use super::*;
 
     #[test]

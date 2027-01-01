@@ -433,6 +433,12 @@
 
 .start-strip {
   padding: 12px 10px 4px;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .start-strip h2 {
@@ -441,9 +447,23 @@
   color: var(--dim);
 }
 
-.start-strip div {
+.search-overview > section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 4px;
+}
+
+.search-strip-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* Respect the configured icon size at a narrow search width: fixed seven
+     columns clipped large tiles. Vertical scroll exposes every favorite. */
+  grid-template-columns: repeat(auto-fill, minmax(max(64px, calc(58px * var(--zoom) + 10px)), 1fr));
+}
+
+.search-pin-marker {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
 }
 
 .start-found {
@@ -612,6 +632,9 @@
   position: absolute;
   z-index: 3;
   min-width: 210px;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 8px);
+  overflow: auto;
   padding: 6px;
   border-radius: 16px;
   background: var(--solid);

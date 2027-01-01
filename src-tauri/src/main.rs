@@ -316,6 +316,8 @@ fn main() {
             #[cfg(windows)]
             taskbar::dock_pin,
             #[cfg(windows)]
+            taskbar::dock_pins_update,
+            #[cfg(windows)]
             taskbar::dock_windows_pins,
             #[cfg(windows)]
             taskbar::dock_system,

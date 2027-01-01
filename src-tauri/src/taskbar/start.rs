@@ -68,20 +68,46 @@ pub fn recent_files() -> Vec<Recent> {
 }
 
 /// Закреплённое на панели задач Windows: с этого начинает и своя.
+fn pins_from_links(mut links: Vec<(SystemTime, PathBuf)>) -> Vec<Pin> {
+    links.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
+    links.reverse();
+    links.into_iter().filter_map(|(_, link)| {
+        let target = link.to_string_lossy().into_owned();
+        let (app, exe) = icons::identify(&target);
+        let name = link.file_stem()?.to_string_lossy().into_owned();
+        // Ярлык в этой папке пропадёт вместе с закреплением: лучше сама программа.
+        let target = if app.is_empty() { target } else { icons::apps_folder(&app) };
+        Some(Pin { name, target, app, exe, game_url: None })
+    }).collect()
+}
+
+/// A missing OS pin folder is legitimately empty; an unreadable folder is not.
+/// Don't mark the one-time import complete on read failure.
+pub fn windows_pins_checked() -> Result<Vec<Pin>, String> {
+    let root = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .ok_or(crate::i18n::tr("Папка APPDATA недоступна", "APPDATA directory unavailable"))?;
+    let folder = root.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+            let time = entry.metadata().and_then(|meta| meta.modified()).map_err(|e| e.to_string())?;
+            found.push((time, path));
+        }
+    }
+    Ok(pins_from_links(found))
+}
+
 pub fn windows_pins() -> Vec<Pin> {
-    let mut found = links(&roaming().join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"));
-    found.reverse();
-    found
-        .into_iter()
-        .filter_map(|(_, link)| {
-            let target = link.to_string_lossy().into_owned();
-            let (app, exe) = icons::identify(&target);
-            let name = link.file_stem()?.to_string_lossy().into_owned();
-            // Ярлык в этой папке пропадёт вместе с закреплением: лучше сама программа.
-            let target = if app.is_empty() { target } else { icons::apps_folder(&app) };
-            Some(Pin { name, target, app, exe })
-        })
-        .collect()
+    // Keep the older read-only command available for existing clients.
+    windows_pins_checked().unwrap_or_default()
 }
 
 #[derive(Serialize)]

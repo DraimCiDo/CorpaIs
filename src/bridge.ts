@@ -10,6 +10,7 @@ import type { Front } from "./behavior";
 import type { Day } from "./screenTime";
 import type { ServiceId } from "./services";
 import type { DockState, TaskTarget, Pin } from "./dock/groups";
+import type { PinScope, PinOperation } from "./dock/pinModel";
 import type * as Manager from "./taskmgr/model";
 import type * as Past from "./taskmgr/history";
 import type * as Explorer from "./files/model";
@@ -206,6 +207,7 @@ type Commands = {
   dock_tray_place: [{ id: string; key: string; shown: boolean }, void];
   dock_pin: [{ name: string; target: string }, Pin];
   dock_windows_pins: [undefined, Pin[]];
+  dock_pins_update: [{ scope: PinScope; operation: PinOperation }, void];
   dock_system: [{ what: "start" | "search" | "desktop" | "network" | "sound" | "clock" | "taskmgr" }, void];
   dock_watch_outside: [{ on: boolean; dragging?: boolean; revision?: number }, void];
   start_toggle: [{ view: "start" | "search"; x: number; inset: number }, void];
@@ -337,7 +339,7 @@ export function call<K extends keyof Commands>(
 ): Promise<Commands[K][1]> {
   const payload = args[0] as Record<string, unknown> | undefined;
   return (inTauri ? invoke(command, payload) : mock(command, payload).then((value) => {
-    if (command === "dock_tray_place" || command === "settings_set_language" || command === "settings_set_island_enabled" || command === "settings_save") announce("settings", answers.settings_get);
+    if (command === "dock_pins_update" || command === "dock_tray_place" || command === "settings_set_language" || command === "settings_set_island_enabled" || command === "settings_save") announce("settings", answers.settings_get);
     return value;
   })) as Promise<Commands[K][1]>;
 }

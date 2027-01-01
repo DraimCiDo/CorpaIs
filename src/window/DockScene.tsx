@@ -16,7 +16,7 @@ import "./dock-page.css";
 export type DockView = "dock" | "start" | "search" | "switcher";
 const VIEWS = (): [DockView, string][] => [["dock", tr("Панель", "Taskbar")], ["start", tr("Пуск", "Start")], ["search", tr("Поиск", "Search")], ["switcher", "Alt+Tab"]];
 /** Кнопки «Пуск» и «Поиск» стоят на панели. */
-const BUTTONS: (keyof DockSettings)[] = ["start", "startLook", "startImage", "startTint", "search", "searchTint", "startOpens", "searchOpens", "startPins"];
+const BUTTONS: (keyof DockSettings)[] = ["start", "startLook", "startImage", "startTint", "search", "searchTint", "startOpens", "searchOpens"];
 
 /** Что показать, когда поменяли эту настройку. */
 export function viewOf(before: DockSettings, after: DockSettings): DockView | null {
@@ -29,7 +29,7 @@ export function viewOf(before: DockSettings, after: DockSettings): DockView | nu
 
 const PinIcon = ({ pin, size }: { pin?: Pin; size: number }) => {
   if (!pin) return <AppWindow size={size * 0.8} strokeWidth={1.4} />;
-  const [app, exe] = pin.app || pin.exe ? [pin.app, pin.exe] : iconSource(pin.target);
+  const [app, exe] = pin.game_url ? [pin.app, pin.game_url] : pin.app || pin.exe ? [pin.app, pin.exe] : iconSource(pin.target);
   return <AppIcon app={app} exe={exe} size={size} />;
 };
 const painted = (color: string) => (color ? { "data-theme": isLight(color) ? "light" : "dark", style: { "--bg": color, "--solid": color } as CSSProperties } : {});
@@ -52,7 +52,7 @@ export function DockScene({ settings, view, setView }: { settings: Settings; vie
   } as CSSProperties;
   const icon = (dock.size * 0.56 * dock.icon) / 100;
   const pins = (list: Pin[], count: number): (Pin | undefined)[] => Array.from({ length: count }, (_, i) => (list.length ? list[i % list.length] : undefined));
-  const startPins = dock.startPins.length ? dock.startPins : dock.pins;
+  const startPins = dock.startPins;
   const festive = settings.holiday !== "off" && settings.holidayPlace !== "island";
   // Экран в миниатюре: снизу место для переключателя видов.
   const screen = { width: room.width, height: room.height - 46 };
@@ -96,7 +96,7 @@ export function DockScene({ settings, view, setView }: { settings: Settings; vie
           <div className="mini-search" {...painted(dock.searchColor)}>
             <div style={{ width: dock.searchWidth, top: `${dock.searchTop * 0.6}%`, transform: "translateX(-50%) scale(0.62)" }}>
               <span><i className="mini-field"><Search size={18} /></i>{dock.searchButtons && [1, 2, 3].map((n) => <i key={n} className="mini-round" />)}</span>
-              {dock.searchStrip && <i className="mini-strip">{pins(dock.pins, 7).map((p, i) => <PinIcon key={i} pin={p} size={(34 * dock.searchIcon) / 100} />)}</i>}
+              {(dock.searchStrip || dock.searchPins.length > 0) && <i className="mini-strip">{pins(dock.searchPins, 7).map((p, i) => <PinIcon key={i} pin={p} size={(34 * dock.searchIcon) / 100} />)}</i>}
             </div>
           </div>
         )}

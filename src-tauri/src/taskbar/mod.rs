@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 pub use config::{Dock, Pin};
+use config::{PinOperation, PinScope};
 
 use crate::data::DataDir;
 use crate::island::Rect;
@@ -490,12 +491,27 @@ pub fn dock_tray_click(id: String, kind: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn dock_pin(name: String, target: String) -> Pin {
     let (app, exe) = icons::identify(&target);
-    Pin { name, target, app, exe }
+    Pin { name, target, app, exe, game_url: None }
 }
 
 #[tauri::command(async)]
 pub fn dock_windows_pins() -> Vec<Pin> {
     start::windows_pins()
+}
+
+/// One scoped pin operation. Resolve native imports before holding the settings
+/// lock; a slow Shell service must not block other windows' settings writes.
+#[tauri::command(async)]
+pub fn dock_pins_update(scope: PinScope, operation: PinOperation, app: AppHandle) -> Result<(), String> {
+    let native = if scope == PinScope::Taskbar
+        && matches!(operation, PinOperation::Import)
+        && dock(&app).is_some_and(|dock| !dock.imported && dock.pins.is_empty())
+    {
+        Some(start::windows_pins_checked())
+    } else {
+        None
+    };
+    crate::settings::save_pin_edit(&app, scope, operation, native)
 }
 
 /// Системное: «start», «search», «desktop», «network», «quick», «taskmgr».

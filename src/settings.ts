@@ -73,6 +73,7 @@ export type DockSettings = {
   middleCloses: boolean;
   pins: Pin[];
   startPins: Pin[];
+  searchPins: Pin[];
   recent: boolean;
   imported: boolean;
 };
@@ -269,6 +270,7 @@ export const DOCK: DockSettings = {
   middleCloses: true,
   pins: [],
   startPins: [],
+  searchPins: [],
   recent: true,
   imported: false,
 };

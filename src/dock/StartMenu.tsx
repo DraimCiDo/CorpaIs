@@ -1,11 +1,11 @@
 import { locale, tr } from "../i18n";
 // Свои Пуск и Поиск: одно окно, два вида.
-import { CSSProperties, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, ArrowLeft, ChevronLeft, ChevronRight, Clock3, Download, FileText, Files, Folder, Image, LayoutGrid, Lock, LogOut, Moon, Music, Music2, Pause, Pin as PinIcon, PinOff, Play, Power, RotateCcw, Search, Settings, Settings2, ShieldAlert, SkipBack, SkipForward, UserRound, Video, X, Zap } from "lucide-react";
 import QRCode from "qrcode";
 import { Account, Found, Recent, announce, call, subscribe } from "../bridge";
 import type { Result } from "../commands";
-import { DockSettings, useSettings } from "../settings";
+import { useSettings } from "../settings";
 import { openSettings } from "../settingsPage";
 import { formatClock, isLight } from "../behavior";
 import { Kind, useSearch } from "../useSearch";
@@ -14,7 +14,9 @@ import { useTrack } from "../useTrack";
 import { coverColor } from "../wave";
 import { ago } from "../tabs/PhoneLink";
 import { AppIcon, iconSource, toneOf } from "./AppIcon";
-import { Pin, move } from "./groups";
+import type { Pin } from "./groups";
+import { hasPin, pinIndex, pinLaunch, pinsOf, pinTarget, reorderPin, togglePin, updatePins, type PinScope } from "./pins";
+import { SearchOverview, pinnedSearchResult } from "./SearchOverview";
 import "./start.css";
 
 type View = "start" | "search";
@@ -43,9 +45,8 @@ const FOLDERS: Record<string, [typeof Folder, string, () => string]> = {
 const CLEARED = "start-recent-since";
 
 export function StartMenu() {
-  const { settings, save } = useSettings();
+  const { settings } = useSettings();
   const dock = settings.dock;
-  const change = (next: Partial<DockSettings>) => void save({ dock: { ...dock, ...next } });
   const latest = useRef(dock);
   latest.current = dock;
   const input = useRef<HTMLInputElement>(null);
@@ -62,6 +63,20 @@ export function StartMenu() {
   const paper = useRef("");
   const [since, setSince] = useState(() => Number(localStorage.getItem(CLEARED)) || 0);
   const [menu, setMenu] = useState<Menu | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Fit the real translated menu, including independent pin actions and arrows.
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current) return;
+    const rect = menuRef.current.getBoundingClientRect();
+    const x = Math.max(4, Math.min(menu.x, window.innerWidth - rect.width - 4));
+    const y = Math.max(4, Math.min(menu.y, window.innerHeight - rect.height - 4));
+    if (x !== menu.x || y !== menu.y) setMenu({ ...menu, x, y });
+  });
+  const menuOpen = menu !== null;
+  useEffect(() => {
+    if (menuOpen) menuRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    else if (shown) input.current?.focus({ preventScroll: true });
+  }, [menuOpen]);
   const [apps, setApps] = useState<Found[]>([]);
   const [recent, setRecent] = useState<Recent[]>([]);
   const [account, setAccount] = useState<Account | null>(null);
@@ -135,6 +150,9 @@ export function StartMenu() {
       else if (kind) setKind(null);
       else if (all && dock.startFirst === "pins") setAll(false);
       else hide();
+    } else if (menu || card) {
+      // Let the focused menu button receive Enter, never run a search hit.
+      return;
     } else if (e.key === "Backspace" && !query && kind) {
       setKind(null);
     } else if (listed && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -146,16 +164,10 @@ export function StartMenu() {
     }
   };
 
-  // Пока в Пуске ничего не закрепили, в нём то же, что на панели.
-  const pins: Pin[] = dock.startPins.length ? dock.startPins : dock.pins;
-  const pinned = (target: string) => pins.some((p) => p.target === target);
-  const pinStart = async (app: Found) => {
-    change({ startPins: pinned(app.target) ? pins.filter((p) => p.target !== app.target) : [...pins, await call("dock_pin", { ...app })] });
-  };
-  const pinDock = async (app: Found) => {
-    const there = dock.pins.some((p) => p.target === app.target);
-    change({ pins: there ? dock.pins.filter((p) => p.target !== app.target) : [...dock.pins, await call("dock_pin", { ...app })] });
-  };
+  // У Пуска — собственный список, даже если он пуст.
+  const pins = dock.startPins;
+  const pinned = (target: string) => hasPin(pins, target);
+  const pinAction = (scope: PinScope, app: Found) => void togglePin(scope, pinsOf(dock, scope), app).catch(fail);
   const sections = useMemo(() => {
     const map = new Map<string, Found[]>();
     for (const app of apps) map.set(sectionOf(app.name), [...(map.get(sectionOf(app.name)) ?? []), app]);
@@ -163,7 +175,7 @@ export function StartMenu() {
   }, [apps]);
   const context = (app: Found) => (e: React.MouseEvent) => {
     e.preventDefault();
-    setMenu({ app, x: Math.min(e.clientX, window.innerWidth - 240), y: Math.min(e.clientY, window.innerHeight - 190) });
+    setMenu({ app, x: e.clientX, y: e.clientY });
   };
 
   const files = dock.recent ? recent.filter((f) => f.time > since) : [];
@@ -196,10 +208,13 @@ export function StartMenu() {
             className={i === selected ? "is-selected" : undefined}
             onPointerMove={() => select(i)}
             onClick={() => void run(result)}
-            onContextMenu={result.source === "apps" && result.target ? context({ name: result.title, target: result.target }) : undefined}
+            onContextMenu={result.source === "apps" && result.target ? context({ name: result.title, target: result.target, game_url: result.gameUrl }) : undefined}
           >
             <span className="start-icon">{result.target ? <LazyIcon target={result.target} game={result.source === "apps" ? result.gameUrl : undefined} size={Math.round(24 * zoom)} /> : <result.icon size={Math.round(20 * zoom)} />}</span>
             <b className="line">{result.title}</b>
+            {view === "search" && pinnedSearchResult(dock.searchPins, result) && (
+              <span className="search-pin-marker" role="img" aria-label={tr("Закреплено в Поиске", "Pinned in Search")} title={tr("Закреплено в Поиске", "Pinned in Search")}><PinIcon size={15} /></span>
+            )}
             <small className="line">{armed === result.id ? tr("Нажмите ещё раз", "Press again") : result.hint}</small>
           </button>
         </li>
@@ -214,12 +229,12 @@ export function StartMenu() {
           <h3>{letter}</h3>
           <div className={tiled ? "start-tiles" : undefined}>
             {list.map((app) => tiled ? (
-              <button key={app.target} className="start-app" title={app.name} onClick={() => open(app.target)} onContextMenu={context(app)}>
+              <button key={app.target} className="start-app" title={app.name} onClick={() => open(app.game_url || app.target)} onContextMenu={context(app)}>
                 <span className="start-tile"><LazyIcon target={app.target} game={app.game_url} size={Math.round(34 * zoom)} /></span>
                 {dock.startNames && <span className="start-name">{app.name}</span>}
               </button>
             ) : (
-              <button key={app.target} onClick={() => open(app.target)} onContextMenu={context(app)}>
+              <button key={app.target} onClick={() => open(app.game_url || app.target)} onContextMenu={context(app)}>
                 <LazyIcon target={app.target} game={app.game_url} size={Math.round(24 * zoom)} /><span className="line">{app.name}</span>
               </button>
             ))}
@@ -250,16 +265,11 @@ export function StartMenu() {
       {listed ? <section className="start-isle start-drop">{found}</section>
         : kind === "apps" ? <section className="start-isle start-drop">{everyApp}</section>
           : kind === "files" ? <section className="start-isle start-drop">{fileList}</section>
-            : dock.searchStrip && (files.length || pins.length) ? (
-              <section className="start-isle start-strip">
-                <h2>{files.length ? tr("Недавно открытые", "Recently opened") : tr("Закреплённые", "Pinned")}</h2>
-                <div>
-                  {files.length
-                    ? files.slice(0, 7).map((f) => <Tile look={tile} key={f.path} name={f.name} app="" exe={f.path} onClick={() => open(f.path)} />)
-                    : pins.slice(0, 7).map((p) => <PinTile look={tile} key={p.target} pin={p} open={open} context={context} />)}
-                </div>
-              </section>
-            ) : null}
+            : (
+              <SearchOverview pins={dock.searchPins} recent={files} showRecent={dock.searchStrip}
+                renderPin={(pin, index) => <PinTile look={tile} key={JSON.stringify([pin.target, index])} pin={pin} open={open} context={context} />}
+                renderRecent={(f) => <Tile look={tile} key={f.path} name={f.name} app="" exe={f.path} onClick={() => open(f.path)} />} />
+            )}
     </>
   );
 
@@ -285,7 +295,7 @@ export function StartMenu() {
             <section className="start-isle start-main" style={dock.startAside ? undefined : WHOLE}>
               <header><h2>{tr("Закреплённые", "Pinned")}</h2><button className="start-chip" onClick={() => setAll(true)}>{tr("Все программы", "All apps")}<ChevronRight size={14} /></button></header>
               <div className="start-scroll">
-                {pins.length ? <div className="start-tiles">{pins.map((p) => <PinTile look={tile} key={p.target} pin={p} open={open} context={context} />)}</div> : (
+                {pins.length ? <div className="start-tiles">{pins.map((p, index) => <PinTile look={tile} key={JSON.stringify([p.target, index])} pin={p} open={open} context={context} />)}</div> : (
                   <button className="start-hint" onClick={() => setAll(true)}><LayoutGrid size={18} />{tr("Откройте «Все программы» и закрепите нужное правой кнопкой", "Open All apps and right-click an app to pin it")}</button>
                 )}
                 {fresh.length > 0 && (
@@ -340,7 +350,18 @@ export function StartMenu() {
     </>
   );
 
-  const place = menu ? pins.findIndex((p) => p.target === menu.app.target) : -1;
+  const menuScope: PinScope = view;
+  const menuPins = pinsOf(dock, menuScope);
+  const place = menu ? pinIndex(menuPins, pinTarget(menu.app)) : -1;
+  const canMove = view === "start" ? !all && !query : !listed && !kind;
+  const shiftPin = (to: number) => {
+    const operation = reorderPin(menuPins, place, to);
+    if (operation) void updatePins(menuScope, operation).catch(fail);
+  };
+  const pinButton = (scope: PinScope, app: Found, add: string, remove: string) => {
+    const there = hasPin(pinsOf(dock, scope), pinTarget(app));
+    return <button onClick={() => pinAction(scope, app)}>{there ? <PinOff size={16} /> : <PinIcon size={16} />}{there ? remove : add}</button>;
+  };
   const color = view === "search" ? dock.searchColor : dock.startColor;
   return (
     <div
@@ -362,15 +383,16 @@ export function StartMenu() {
       {view === "search" ? spot : start}
       {error && <p className="start-error start-isle">{error}</p>}
       {menu && (
-        <div className="start-menu" style={{ left: menu.x, top: menu.y }} onClick={() => setMenu(null)}>
-          <button onClick={() => void pinStart(menu.app).catch(fail)}>{pinned(menu.app.target) ? <PinOff size={16} /> : <PinIcon size={16} />}{pinned(menu.app.target) ? tr("Убрать из Пуска", "Unpin from Start") : tr("Закрепить в Пуске", "Pin to Start")}</button>
-          {view === "start" && !all && !query && place >= 0 && (
+        <div ref={menuRef} className="start-menu" style={{ left: menu.x, top: menu.y }} onClick={() => setMenu(null)}>
+          {pinButton("taskbar", menu.app, tr("Закрепить на панели задач", "Pin to taskbar"), tr("Убрать с панели задач", "Unpin from taskbar"))}
+          {pinButton("start", menu.app, tr("Закрепить в Пуске", "Pin to Start"), tr("Убрать из Пуска", "Unpin from Start"))}
+          {pinButton("search", menu.app, tr("Закрепить в Поиске", "Pin to Search"), tr("Убрать из Поиска", "Unpin from Search"))}
+          {canMove && place >= 0 && (
             <span className="start-move">
-              <button disabled={place === 0} onClick={() => change({ startPins: move(pins, place, place - 1) })}><ChevronLeft size={16} />{tr("Левее", "Move left")}</button>
-              <button disabled={place === pins.length - 1} onClick={() => change({ startPins: move(pins, place, place + 1) })}>{tr("Правее", "Move right")}<ChevronRight size={16} /></button>
+              <button disabled={place === 0} onClick={() => shiftPin(place - 1)}><ChevronLeft size={16} />{tr("Левее", "Move left")}</button>
+              <button disabled={place === menuPins.length - 1} onClick={() => shiftPin(place + 1)}>{tr("Правее", "Move right")}<ChevronRight size={16} /></button>
             </span>
           )}
-          <button onClick={() => void pinDock(menu.app).catch(fail)}>{dock.pins.some((p) => p.target === menu.app.target) ? <PinOff size={16} /> : <PinIcon size={16} />}{dock.pins.some((p) => p.target === menu.app.target) ? tr("Убрать с панели задач", "Unpin from taskbar") : tr("Закрепить на панели задач", "Pin to taskbar")}</button>
           <button onClick={() => open(menu.app.target, true)}><ShieldAlert size={16} />{tr("Запустить от имени администратора", "Run as administrator")}</button>
         </div>
       )}
@@ -437,8 +459,8 @@ function Tile({ name, app, exe, look, onClick, onContextMenu }: { name: string; 
 }
 
 function PinTile({ pin, look, open, context }: { pin: Pin; look: TileLook; open: (target: string) => void; context: (app: Found) => (e: React.MouseEvent) => void }) {
-  const [app, exe] = pin.app || pin.exe ? [pin.app, pin.exe] : iconSource(pin.target);
-  return <Tile look={look} name={pin.name} app={app} exe={exe} onClick={() => open(pin.target)} onContextMenu={context(pin)} />;
+  const [app, exe] = pin.game_url ? [pin.app, pin.game_url] : pin.app || pin.exe ? [pin.app, pin.exe] : iconSource(pin.target);
+  return <Tile look={look} name={pin.name} app={app} exe={exe} onClick={() => open(pinLaunch(pin))} onContextMenu={context(pin)} />;
 }
 
 const Round = ({ title, color, icon: Icon, onClick }: { title: string; color: string; icon: typeof Lock; onClick: () => void }) => (

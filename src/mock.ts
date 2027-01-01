@@ -2,6 +2,9 @@ import { manager } from "./taskmgr/mock";
 import { files } from "./files/mock";
 import { fileName } from "./platform";
 import type { Devices, Screen, Switches, Volume, AppVolume } from "./bridge";
+import type { Pin } from "./dock/groups";
+import type { DockSettings } from "./settings";
+import { pinIndex, pinKey, type PinOperation, type PinScope } from "./dock/pinModel";
 // Примеры данных для просмотра интерфейса в браузере.
 const minutes = (n: number) => Date.now() - n * 60_000;
 
@@ -138,9 +141,63 @@ export function mock(command: string, payload?: unknown): Promise<unknown> {
       return Promise.resolve();
     }
     case "settings_save": {
-      const current = answers.settings_get as { language?: string; islandEnabled?: boolean };
-      answers.settings_get = { ...(payload as { settings: object }).settings, language: current.language ?? "ru", islandEnabled: current.islandEnabled ?? true };
+      const current = answers.settings_get as { language?: string; islandEnabled?: boolean; dock?: Partial<DockSettings> };
+      const next = (payload as { settings: { dock?: Partial<DockSettings> } }).settings;
+      answers.settings_get = {
+        ...next, language: current.language ?? "ru", islandEnabled: current.islandEnabled ?? true,
+        dock: {
+          ...next.dock, pins: current.dock?.pins ?? [], startPins: current.dock?.startPins ?? [], searchPins: current.dock?.searchPins ?? [],
+          imported: current.dock?.imported ?? false,
+          trayShown: current.dock?.trayShown ?? [], trayHidden: current.dock?.trayHidden ?? [],
+        },
+      };
       return Promise.resolve([]);
+    }
+    case "dock_pin": {
+      const { name, target } = payload as { name: string; target: string };
+      const shell = /^shell:AppsFolder\\/i.test(target);
+      return Promise.resolve({ name, target, app: shell ? target.slice("shell:AppsFolder\\".length) : "", exe: shell ? "" : target });
+    }
+    case "dock_pins_update": {
+      const { scope, operation } = payload as { scope: PinScope; operation: PinOperation };
+      const current = answers.settings_get as { dock?: Partial<DockSettings> };
+      const dock = { ...current.dock };
+      const key = pinKey(scope);
+      let list = [...(dock[key] ?? [])];
+      switch (operation.kind) {
+        case "import":
+          if (scope !== "taskbar") return Promise.reject("Import is only available for the taskbar");
+          if (!dock.imported) {
+            if (!list.length) list = [...(answers.dock_windows_pins as Pin[] ?? [])].slice(0, 60);
+            dock.imported = true;
+          }
+          break;
+        case "add":
+          if (!operation.pin.target.trim()) return Promise.reject("Missing pin target");
+          if (pinIndex(list, operation.pin.target) < 0) {
+            if (list.length >= 60) return Promise.reject("Pin group is full");
+            list.push(operation.pin);
+          }
+          break;
+        case "remove": {
+          const at = pinIndex(list, operation.target);
+          if (at >= 0) list.splice(at, 1);
+          break;
+        }
+        case "move": {
+          const at = pinIndex(list, operation.target);
+          const before = operation.before === null ? list.length : pinIndex(list, operation.before);
+          if (at < 0 || before < 0) return Promise.reject("Missing pin or anchor");
+          if (at !== before) {
+            const [pin] = list.splice(at, 1);
+            list.splice(before > at ? before - 1 : before, 0, pin);
+          }
+          break;
+        }
+      }
+      dock[key] = list;
+      answers.settings_get = { ...current, dock };
+      return Promise.resolve();
     }
     // All changes here affect the in-memory browser preview only.
     case "set_radio": {

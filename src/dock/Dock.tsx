@@ -14,6 +14,7 @@ import { ClockPanel } from "./ClockPanel";
 import { DockHoliday } from "./DockHoliday";
 import { WindowCards } from "./WindowCards";
 import { Action, DockState, Group, TaskTarget, taskTargets, trayClickKind, clickAction, groupWindows, isShown, middleAction, move, nameOf, numberAction } from "./groups";
+import { pinLaunch, pinIndex, updatePins } from "./pins";
 import { SoundPanel } from "./SoundPanel";
 import { StartLogo } from "./StartLogo";
 import { dockRegion, dockRects } from "./region";
@@ -36,9 +37,8 @@ const middleOf = (element: Element) => {
 };
 
 export function Dock() {
-  const { settings, save } = useSettings();
+  const { settings } = useSettings();
   const dock = settings.dock;
-  const change = (next: Partial<DockSettings>) => void save({ dock: { ...dock, ...next } });
   const [state, setState] = useState<DockState>(NOTHING);
   const [tray, setTray] = useState<TrayView[]>([]);
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -100,7 +100,10 @@ export function Dock() {
   }, [failure]);
 
   // Порядок на время перетаскивания: сохраняется, когда кнопку отпустят.
-  const [dragged, setDragged] = useState<{ pins: DockSettings["pins"]; at: number } | null>(null);
+  type Dragged = { pins: DockSettings["pins"]; at: number };
+  const [dragged, setDragged] = useState<Dragged | null>(null);
+  const draggedLatest = useRef<Dragged | null>(null);
+  const previewDrag = (next: Dragged | null) => { draggedLatest.current = next; setDragged(next); };
   const pins = dragged?.pins ?? dock.pins;
   const windows = useMemo(
     () => (dock.ownWindows && dock.screens === "all" ? state.windows.filter((w) => w.screen === SCREEN) : state.windows),
@@ -209,10 +212,15 @@ export function Dock() {
     return () => { stale = true; };
   }, [gone]);
 
-  const launch = (group: Group) =>
-    void call("open_target", { target: group.pin?.target ?? (group.app ? `shell:AppsFolder\\${group.app}` : group.exe), admin: false })
-      .catch(() => group.exe ? call("open_target", { target: group.exe, admin: false }) : Promise.reject(new Error(tr("Не удалось открыть", "Could not open"))))
+  const launch = (group: Group) => {
+    const target = group.pin ? pinLaunch(group.pin) : group.app ? `shell:AppsFolder\\${group.app}` : group.exe;
+    // A verified game alias is a client launch URI; its original Shell target
+    // remains the identity/fallback rather than starting an arbitrary binary.
+    const fallback = group.pin?.game_url ? group.pin.target !== target ? group.pin.target : "" : group.exe !== target ? group.exe : "";
+    return void call("open_target", { target, admin: false })
+      .catch(() => fallback ? call("open_target", { target: fallback, admin: false }) : Promise.reject(new Error(tr("Не удалось открыть", "Could not open"))))
       .catch(fail);
+  };
   const chooser = (group: Group, x: number, hover = false): Popup =>
     ({ kind: "windows", key: group.key, x, hover, at: Math.max(0, group.windows.findIndex((w) => w.active)) });
   /** Колесо над программой или её окнами выбирает окно, нажатие колеса его открывает. */
@@ -278,24 +286,38 @@ export function Dock() {
   );
 
   // Перетаскивание закреплённых. Отпускание без сдвига — обычный щелчок.
-  const press = useRef<{ x: number; at: number; moved: boolean } | null>(null);
+  const press = useRef<{ x: number; at: number; target: string; moved: boolean } | null>(null);
   const dragPin = (e: PointerEvent<HTMLButtonElement>) => {
     const from = press.current;
-    if (!from || from.at < 0) return;
+    if (!from || !from.target) return;
     if (!from.moved && Math.abs(e.clientX - from.x) < 8) return;
-    if (!from.moved) e.currentTarget.setPointerCapture(e.pointerId);
-    from.moved = true;
+    const list = draggedLatest.current?.pins ?? dock.pins;
+    if (!from.moved) {
+      from.at = pinIndex(list, from.target);
+      if (from.at < 0) return;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { return; }
+      from.moved = true;
+    }
     setTip(null);
     const step = e.currentTarget.offsetWidth;
-    const to = Math.max(0, Math.min(pins.length - 1, from.at + Math.round((e.clientX - from.x) / step)));
-    if (to === from.at) return void (dragged ?? setDragged({ pins, at: from.at }));
+    const to = Math.max(0, Math.min(list.length - 1, from.at + Math.round((e.clientX - from.x) / step)));
+    if (to === from.at) {
+      if (!draggedLatest.current) previewDrag({ pins: list, at: from.at });
+      return;
+    }
     from.x += (to - from.at) * step;
-    setDragged({ pins: move(pins, from.at, to), at: to });
+    previewDrag({ pins: move(list, from.at, to), at: to });
     from.at = to;
   };
-  const drop = () => {
-    if (press.current?.moved && dragged) change({ pins: dragged.pins });
-    setDragged(null);
+  const drop = (e: PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    const from = press.current, final = draggedLatest.current;
+    if (from?.moved && final) {
+      // Send a stable target + its next neighbor, not a stale full list.
+      const before = final.pins[final.at + 1]?.target ?? null;
+      void updatePins("taskbar", { kind: "move", target: from.target, before }).catch(fail);
+    }
+    previewDrag(null);
   };
 
   const trayHere = dock.tray === "all" || (dock.tray === "primary" && SCREEN === 0);
@@ -489,11 +511,12 @@ export function Dock() {
                   }}
                   onWheel={(e) => roll(group, e.deltaY || e.deltaX, middleOf(e.currentTarget))}
                   onPointerDown={(e) => {
-                    press.current = e.button === 0 ? { x: e.clientX, at: group.pin ? i : -1, moved: false } : null;
+                    press.current = e.button === 0 ? { x: e.clientX, at: group.pin ? i : -1, target: group.pin?.target ?? "", moved: false } : null;
                   }}
                   onPointerMove={(e) => e.buttons === 1 && dragPin(e)}
                   onPointerUp={drop}
-                  onPointerCancel={() => setDragged(null)}
+                  onPointerCancel={() => previewDrag(null)}
+                  onLostPointerCapture={() => { if (draggedLatest.current) previewDrag(null); }}
                   onClick={(e) => {
                     if (press.current?.moved) return;
                     act(group, e.shiftKey ? { do: "launch" } : clickAction(group), middleOf(e.currentTarget));
@@ -510,7 +533,7 @@ export function Dock() {
                     setPopup({ kind: "app", key: group.key, x: middleOf(e.currentTarget) });
                   }}
                 >
-                  <AppIcon app={group.app || (group.pin && !group.exe ? group.pin.target : "")} exe={group.exe} window={group.windows[0]?.id} size={Math.round(dock.size * 0.56 * (dock.icon / 100))} />
+                  <AppIcon app={group.app || (group.pin && !group.exe ? group.pin.target : "")} exe={group.pin?.game_url || group.exe} window={group.windows[0]?.id} size={Math.round(dock.size * 0.56 * (dock.icon / 100))} />
                   {group.windows.length > 0 && <span className="dock-marks">{group.windows.slice(0, 3).map((w) => <i key={w.id} />)}</span>}
                 </button>
               </span>
@@ -574,9 +597,9 @@ export function Dock() {
           )}
           {opened && popup.kind === "app" && (
             <>
-              {item(<AppIcon app={opened.app} exe={opened.exe} window={opened.windows[0]?.id} size={18} />, () => launch(opened), nameOf(opened, names))}
+              {item(<AppIcon app={opened.app} exe={opened.pin?.game_url || opened.exe} window={opened.windows[0]?.id} size={18} />, () => launch(opened), nameOf(opened, names))}
               {opened.pin ? (
-                item(<PinOff size={16} />, () => change({ pins: dock.pins.filter((p) => p !== opened.pin) }), tr("Открепить", "Unpin"))
+                item(<PinOff size={16} />, () => updatePins("taskbar", { kind: "remove", target: opened.pin!.target }), tr("Открепить", "Unpin"))
               ) : (
                 item(<PinIcon size={16} />, () => pinGroup(opened), tr("Закрепить", "Pin"))
               )}
@@ -610,7 +633,8 @@ export function Dock() {
 
   function pinGroup(group: Group) {
     const known = group.app && names.has(group.app.toLowerCase());
-    change({ pins: [...dock.pins, { name: nameOf(group, names), target: known || !group.exe ? `shell:AppsFolder\\${group.app}` : group.exe, app: group.app, exe: group.exe }] });
+    if (!group.app && !group.exe) throw new Error(tr("Нет цели запуска", "No launch target"));
+    return updatePins("taskbar", { kind: "add", pin: { name: nameOf(group, names), target: known || !group.exe ? `shell:AppsFolder\\${group.app}` : group.exe, app: group.app, exe: group.exe } });
   }
 
   function item(icon: ReactNode, run: () => unknown, text: string) {
@@ -619,7 +643,7 @@ export function Dock() {
         className="dock-item"
         onClick={() => {
           setPopup(null);
-          void Promise.resolve(run()).catch(fail);
+          void Promise.resolve().then(run).catch(fail);
         }}
       >
         {icon}<span className="line">{text}</span>

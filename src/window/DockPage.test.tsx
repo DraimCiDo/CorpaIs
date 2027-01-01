@@ -44,3 +44,15 @@ it("finds moved settings in the new page using the existing search context", () 
   expect(result).toContain('aria-label="Start icon size"');
   expect(result).not.toContain('aria-label="Names under icons"');
 });
+
+
+it("each settings editor displays only its own pinned apps in both languages", () => {
+  const pin = (name: string) => ({ name, target: name, app: "", exe: "" });
+  const own = ["Dock only 001", "Start only 002", "Search only 003"];
+  const data = props({ pins:[pin(own[0])], startPins:[pin(own[1])], searchPins:[pin(own[2])] });
+  for (const language of ["ru", "en"] as const) {
+    setLanguage(language);
+    const pages = [DockPage, DockStartPage, DockSearchPage].map((Page) => renderToStaticMarkup(<Page {...data} />));
+    own.forEach((name, i) => expect(pages.map((html) => html.includes(name))).toEqual(own.map((_, at) => at === i)));
+  }
+});

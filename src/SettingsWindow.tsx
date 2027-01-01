@@ -859,7 +859,7 @@ const PAGES = (): Page[] => [
   // Панель задач Linux принадлежит рабочей среде.
   ...(linux ? [] : ([
     { id: "dock", name: tr("Панель задач", "Taskbar"), icon: PanelBottom, body: DockPage, dockPreview: "dock", group: "Windows" },
-    { id: "dock-start", name: tr("Пуск", "Start"), icon: AppWindow, body: DockStartPage, dockPreview: "dock", group: "Windows" },
+    { id: "dock-start", name: tr("Пуск", "Start"), icon: AppWindow, body: DockStartPage, dockPreview: "start", group: "Windows" },
     { id: "dock-start-layout", name: tr("Вид Пуска", "Start layout"), icon: LayoutTemplate, body: DockStartLayoutPage, dockPreview: "start", group: "Windows" },
     { id: "dock-search", name: tr("Поиск", "Search"), icon: SearchIcon, body: DockSearchPage, dockPreview: "search", group: "Windows" },
     { id: "dock-switcher", name: "Alt+Tab", icon: Layers, body: DockSwitcherPage, dockPreview: "switcher", group: "Windows" },
